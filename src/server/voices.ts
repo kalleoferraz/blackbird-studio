@@ -212,11 +212,16 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     // speak Portuguese, say). Only voices whose own language is the chosen one are kept; to fill a page, up to six
     // pages of the library are read. `nextPage` is where the next search continues.
     const own = (v: { language: string | null }) => !l.language || (v.language ?? '').toLowerCase().split(/[-_]/)[0] === l.language;
+    // Voices already in the account are under "My account", not here: the library marks them, and the voices this
+    // project's characters use are left out too.
+    const used = new Set((await withDb((db) => db.select({ v: character.voiceId }).from(character).where(eq(character.projectId, projectId))))
+      .map((r) => r.v).filter((v): v is string => !!v));
+    const notMine = (v: { voiceId: string; isAddedByUser: boolean | null }) => !v.isAddedByUser && !used.has(v.voiceId);
     const voices: Awaited<ReturnType<typeof client.sharedVoices>>['voices'] = [];
     let at = page, hasMore = true;
-    for (let read = 0; read < (l.language ? 6 : 1) && hasMore && voices.length < 30; read++, at++) {
+    for (let read = 0; read < 6 && hasMore && voices.length < 30; read++, at++) {
       const r = await client.sharedVoices({ language: l.language ?? undefined, search: q.search?.slice(0, 100) || undefined, page: at, pageSize: 30, filters });
-      voices.push(...r.voices.filter((v) => own(v) && !out.has(v.voiceId)));
+      voices.push(...r.voices.filter((v) => own(v) && notMine(v) && !out.has(v.voiceId)));
       hasMore = r.hasMore;
     }
     return { ...l, voices, hasMore, nextPage: at };

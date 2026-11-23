@@ -857,3 +857,13 @@ label.vs-check { display: flex; gap: 8px; align-items: center; margin: .5em 0; }
 /* Lists with radio buttons (Voice Design alternatives): the radio keeps its own size and the player gets room */
 .voice-list li input[type=radio] { width: auto; flex: none; margin: 0; }
 .voice-list li audio.sample-audio { min-width: 180px; flex: 1 1 auto; }
+/* Voice rows on the phone too: one row, the name and info vertically centred between the icons (2026-11-21) */
+.voice-list li { align-items: center; } .voice-list li > .grow { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .voice-list li { display: flex; gap: 6px; align-items: center; }
+  .voice-list li .voice-acts { grid-column: auto; grid-row: auto; flex-wrap: nowrap; gap: 4px; }
+  .voice-list li .voice-x { grid-column: auto; grid-row: auto; }
+  .dialog .voice-list li .voice-ic, .dialog .voice-list li .voice-play, .voice-list li .voice-acts button.voice-ic { width: 30px; height: 30px; }
+  .dialog .voice-list li .voice-x { width: 26px; height: 26px; }
+  .voice-list li .muted.small { font-size: .74rem; }
+}

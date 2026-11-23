@@ -306,7 +306,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
           info: [x.featured ? '★ featured' : '', x.locale ?? x.language, x.gender, x.age?.replace(/_/g, ' '), x.accent, x.descriptive, x.useCase?.replace(/_/g, ' '), x.category?.replace(/_/g, ' '),
             x.clonedByCount ? `cloned ${x.clonedByCount.toLocaleString()}×` : ''].filter(Boolean).join(' · '),
           added: !!x.isAddedByUser,
-          note: [x.freeUsersAllowed === false ? 'not open to free plans' : '', x.isAddedByUser ? 'already in the account' : ''].filter(Boolean).join(' · ') || undefined }));
+          note: x.freeUsersAllowed === false ? 'not open to free plans' : undefined }));
         next = r.hasMore ? { page: r.nextPage } : null;
       }
       setRows((old) => (append ? [...old, ...got] : got)); setMore(next);
