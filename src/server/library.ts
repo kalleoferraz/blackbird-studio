@@ -11,6 +11,7 @@ import { kickAudioJobs, retryAudio } from '../audio/jobs.js';
 import { blobStore, cleanPath, PATH_MAX } from '../storage/blob-store.js';
 import { CHARACTERS, MANAGED_ROOTS, VOICE_SAMPLES, isCharactersRoot, isStoryline, pictureFolder } from '../library/managed.js';
 import { touchProject } from '../db/touch.js';
+import { readCoverCrop } from '../shared/cover.js';
 import { addFitTasks } from './replaced.js';
 import { accessTo, accessToEntity, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
@@ -583,6 +584,23 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
       const a = await useEarlierCover(db, projectId, assetId);
       await touchProject(db, projectId, request.account!.id);
       return { coverAssetId: a.id };
+    });
+  });
+
+  // The part of the cover shown in the Projects list; a null crop goes back to the centred default.
+  app.put('/api/projects/:id/cover/crop', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const projectId = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    const assetId = checkId(body.assetId);
+    const crop = body.crop === null ? null : readCoverCrop(body.crop);
+    if (body.crop !== null && !crop) throw badRequest('invalid_crop');
+    return withDb(async (db) => {
+      await accessTo(db, request.account!.id, projectId, { edit: true });
+      const p = (await db.select({ cover: project.coverAssetId }).from(project).where(eq(project.id, projectId)).limit(1))[0];
+      if (p?.cover !== assetId) throw new HttpError(409, 'cover_changed', 'The cover was changed in the meantime. Reload the page and try again.');
+      await db.update(project).set({ coverCrop: crop && { assetId, ...crop }, updatedAt: new Date() }).where(eq(project.id, projectId));
+      await touchProject(db, projectId, request.account!.id);
+      return { coverCrop: crop };
     });
   });
 

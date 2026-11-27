@@ -251,6 +251,18 @@ describe('cover', () => {
     assert.equal((await call('ann', 'GET', `/api/projects/${ids.p}`)).body.coverAssetId, null);
   });
 
+  it('keeps the list view area of the current cover only', async () => {
+    const set = await put('ann', `/api/projects/${ids.p}/cover?name=crop.png`, png(800, 600, 9));
+    const assetId = set.body.coverAssetId, url = `/api/projects/${ids.p}/cover/crop`;
+    const crop = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
+    assert.equal((await call('ann', 'PUT', url, { assetId, crop: { ...crop, w: 0.95 } })).status, 400);
+    assert.equal((await call('ann', 'PUT', url, { assetId, crop })).status, 200);
+    assert.deepEqual((await call('ann', 'GET', `/api/projects/${ids.p}`)).body.coverCrop, crop);
+    await put('ann', `/api/projects/${ids.p}/cover?name=other.png`, png(800, 600, 10));
+    assert.equal((await call('ann', 'GET', `/api/projects/${ids.p}`)).body.coverCrop, null);
+    assert.equal((await call('ann', 'PUT', url, { assetId, crop })).status, 409);
+  });
+
   it('limits pictures to 10 MB', async () => {
     const r = await put('ann', `/api/projects/${ids.p}/cover?name=big.png`, Buffer.alloc(10 * 1024 * 1024 + 10, 1));
     assert.ok(r.status === 413 || r.status === 400, String(r.status));

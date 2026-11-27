@@ -6,6 +6,8 @@ import type { Language, Me, ProjectCard } from './types.ts';
 import { ago, formatBytes } from './format.ts';
 import { Brand } from './Brand.tsx';
 import { InstallButton } from './install.tsx';
+import { cropStyle } from './CoverCrop.tsx';
+import { CARD_COVER_RATIO } from '../../src/shared/cover.ts';
 import { Dialog, errorText } from './ui.tsx';
 import { PROJECT_FILE, RestoreLibrary } from './RestoreLibrary.tsx';
 import { readZipEntry, readZipIndex } from './zip.ts';
@@ -73,7 +75,7 @@ export function Projects({ me, onLogout, onAccount }: { me: Me; onLogout: () => 
         <div className="grid">
           {list.map((p) => (
             <a key={p.id} className="project-card" href={`#/p/${p.id}/s`}>
-              {p.coverAssetId && <div className="pc-cover"><img src={assetUrl(p.coverAssetId, true)} alt="" loading="lazy" /></div>}
+              {p.coverAssetId && <div className="pc-cover" style={{ aspectRatio: CARD_COVER_RATIO }}><img src={assetUrl(p.coverAssetId, true)} alt="" loading="lazy" style={p.coverCrop ? cropStyle(p.coverCrop) : undefined} /></div>}
               <div className="pc-type">{TYPES.find((t) => t.id === p.type)?.label ?? p.type} · {p.language}{p.role === 'viewer' && ' · view only'}</div>
               <div className="pc-title">{p.title}</div>
               {p.subtitle && <div className="pc-sub">{p.subtitle}</div>}

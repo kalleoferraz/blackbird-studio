@@ -1,3 +1,4 @@
+import type { CoverCrop } from '../../src/shared/cover.ts';
 export interface Me {
   user: { id: string; email: string; displayName: string; isAdmin: boolean; mustChangePassword: boolean };
 }
@@ -22,6 +23,8 @@ export interface ProjectCard {
   openTaskCount: number;
   repoFolder: string | null;
   coverAssetId: string | null;
+  /** The part of the cover shown in the Projects list; null shows the centred default. */
+  coverCrop: CoverCrop | null;
 }
 
 export interface Language { code: string; label: string; name: string; flag: string }

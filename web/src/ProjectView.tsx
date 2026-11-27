@@ -8,6 +8,7 @@ import { BlackbirdIcon } from './Brand.tsx';
 import { AccountMenu } from './AccountMenu.tsx';
 import { Confirm, Dialog, errorText } from './ui.tsx';
 import { RestoreLibrary } from './RestoreLibrary.tsx';
+import { CoverCropDialog } from './CoverCrop.tsx';
 
 /** The local time for the exported file's name: DD.MM.YY HH:mm. */
 function stamp(): string {
@@ -87,6 +88,7 @@ function Cover({ p, author, setError, reload }: { p: ProjectCard; author: boolea
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [earlier, setEarlier] = useState<string | null>(null);
+  const [cropping, setCropping] = useState(false);
   const send = async (f: File) => {
     setBusy(true);
     try { await uploadFile('PUT', `/api/projects/${p.id}/cover?name=${encodeURIComponent(f.name)}`, f); setError(''); await reload(); }
@@ -102,10 +104,12 @@ function Cover({ p, author, setError, reload }: { p: ProjectCard; author: boolea
       {p.coverAssetId ? <img src={assetUrl(p.coverAssetId, true)} alt="Cover" /> : <span className="muted">No cover</span>}
       {author && <div className="cover-actions">
         <button disabled={busy} onClick={() => input.current?.click()}>{p.coverAssetId ? 'Replace cover' : 'Add cover'}</button>
+        {p.coverAssetId && <button disabled={busy} title="Choose the part of the cover shown in the Projects list" onClick={() => setCropping(true)}>List view area</button>}
         {p.coverAssetId && <button disabled={busy} onClick={() => void act(() => api('DELETE', `/api/projects/${p.id}/cover`))}>Remove</button>}
       </div>}
       <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void send(f); e.target.value = ''; }} />
+      {cropping && p.coverAssetId && <CoverCropDialog projectId={p.id} assetId={p.coverAssetId} crop={p.coverCrop} onSaved={reload} onClose={() => setCropping(false)} />}
       {earlier && <Confirm title="Earlier cover" confirmLabel="Use it again"
         message="This image is an earlier cover of this project. Swap it back in? The current cover becomes an earlier one."
         onConfirm={() => act(() => api('POST', `/api/projects/${p.id}/cover/use`, { assetId: earlier }))} onClose={() => setEarlier(null)} />}

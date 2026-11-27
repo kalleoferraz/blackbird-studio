@@ -7,6 +7,7 @@ import { touchProject } from '../db/touch.js';
 import { asset, assetPeaks, chapter, character, clip, cue, cueSfx, generation, voiceExclusion, lane, membership, note, project, scene, segment } from '../db/schema.js';
 import { parseVoiceSettings } from '../voice/character-voice.js';
 import { isOutputFormat, type VoiceSettings } from '../shared/voice.js';
+import { readCoverCrop } from '../shared/cover.js';
 import { PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, cleanPoints, type VolumePoint } from '../shared/audio-settings.js';
 import { COLOUR_PATTERN } from '../shared/palette.js';
 import { languageProfile } from '../shared/languages.js';
@@ -147,6 +148,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
     project: {
       type: p.type, title: p.title, subtitle: p.subtitle, language: p.language, repoFolder: p.repoFolder,
       speechUnits: p.speechUnits, speechMs: p.speechMs, cover: p.coverAssetId === null ? null : assetNo.get(p.coverAssetId) ?? null,
+      coverCrop: p.coverCrop && p.coverCrop.assetId === p.coverAssetId ? readCoverCrop(p.coverCrop) : null,
       voiceModel: p.voiceModel, voiceOutputFormat: p.voiceOutputFormat,
     },
     assets: assets.map((a) => ({
@@ -291,6 +293,7 @@ export function parseBundle(raw: unknown) {
     voiceOutputFormat: typeof p.voiceOutputFormat === 'string' && isOutputFormat(p.voiceOutputFormat) ? p.voiceOutputFormat : null,
     speechMs: int(p.speechMs ?? 0, 'project.speechMs', 0, Number.MAX_SAFE_INTEGER),
     cover: optInt(p.cover, 'project.cover', 0, 1_000_000),
+    coverCrop: readCoverCrop(p.coverCrop), // optional; an invalid one is dropped
   };
   if (!languageProfile(proj.language)) fail('project.language', 'unknown language');
 
@@ -528,7 +531,10 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       const withPeaks = assets.map((a, i) => ({ a, i })).filter((x) => x.a.peaks);
       for (const { a, i } of withPeaks) await tx.insert(assetPeaks).values({ assetId: assetIds[i]!, stepMs: a.peaks!.stepMs, data: a.peaks!.data, createdAt: now });
     }
-    if (proj.cover !== null) await tx.update(project).set({ coverAssetId: assetIds[proj.cover]! }).where(eq(project.id, projectId));
+    if (proj.cover !== null) {
+      const coverAssetId = assetIds[proj.cover]!;
+      await tx.update(project).set({ coverAssetId, coverCrop: proj.coverCrop && { assetId: coverAssetId, ...proj.coverCrop } }).where(eq(project.id, projectId));
+    }
 
     // Characters keep the file's order (the list is ordered by creation time).
     const charIds: string[] = [];

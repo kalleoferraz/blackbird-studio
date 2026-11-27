@@ -159,12 +159,24 @@ textarea.cue-text { resize: none; overflow: hidden; padding: 0; background: tran
 a.button { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; color: var(--text); }
 .avatar { width: 28px; height: 28px; flex: none; border-radius: 50%; border: 2px solid; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; } .avatar.big { width: 72px; height: 72px; font-size: .75rem; } .picture-row { align-items: center; gap: 10px; }
-.pc-cover { margin: -16px -16px 12px; height: 230px; overflow: hidden; border-radius: var(--radius) var(--radius) 0 0; background: rgba(0,0,0,.25); } .pc-cover img { width: 100%; height: 100%; object-fit: cover; }
+.pc-cover { position: relative; margin: -16px -16px 12px; overflow: hidden; border-radius: var(--radius) var(--radius) 0 0; background: rgba(0,0,0,.25); } .pc-cover img { width: 100%; height: 100%; object-fit: cover; }
 .head { align-items: flex-start; gap: 18px; }
 .cover { position: relative; width: 300px; flex: none; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; background: rgba(255,255,255,.05); display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); }
 .cover img { width: 100%; height: 100%; object-fit: cover; }
 .cover-actions { position: absolute; inset: auto 0 0 0; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 18px 8px 8px; font-size: .82rem; background: linear-gradient(transparent, rgba(0,0,0,.75)); opacity: 0; transition: opacity .12s; }
 .cover:hover .cover-actions, .cover.empty .cover-actions, .cover:focus-within .cover-actions { opacity: 1; } .cover-actions button { white-space: nowrap; padding: 4px 10px; background: rgba(14,12,14,.88); color: var(--text); } .cover.empty .cover-actions { background: none; inset: 0; justify-content: center; }
+/* The frame that chooses the part of the cover shown in the Projects list */
+.crop-stage { display: flex; justify-content: center; margin: 10px 0 14px; }
+.crop-frame { position: relative; user-select: none; line-height: 0; }
+.crop-frame img { display: block; max-width: 100%; max-height: 56vh; min-width: 160px; }
+.crop-area { position: absolute; box-sizing: border-box; border: 2px solid var(--primary); cursor: move; touch-action: none; }
+.crop-shade { position: absolute; inset: 0; overflow: hidden; pointer-events: none; } /* darkens what is outside the frame; the handles may reach past the picture */
+.crop-shade div { position: absolute; box-shadow: 0 0 0 100vmax rgba(0,0,0,.62); }
+.crop-handle { position: absolute; width: 22px; height: 22px; touch-action: none; }
+.crop-handle::after { content: ''; position: absolute; inset: 5px; background: var(--primary); border-radius: 2px; }
+.crop-handle.nw { left: -11px; top: -11px; cursor: nwse-resize; } .crop-handle.ne { right: -11px; top: -11px; cursor: nesw-resize; }
+.crop-handle.sw { left: -11px; bottom: -11px; cursor: nesw-resize; } .crop-handle.se { right: -11px; bottom: -11px; cursor: nwse-resize; }
+.crop-reset { margin-right: auto; }
 label.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: .9rem; } label.check input { margin-top: 3px; }
 
 .splitter { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 5; } .splitter:hover, body.resizing .splitter { background: color-mix(in srgb, var(--primary) 45%, transparent); }

@@ -7,6 +7,7 @@ import { isAdminEmail, normalizeEmail } from '../auth/accounts.js';
 import { asset, chapter, character, clip, cue, lane, membership, note, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
 import { NARRATOR_COLOUR } from '../shared/palette.js';
 import { LANGUAGES, languageProfile } from '../shared/languages.js';
+import { readCoverCrop } from '../shared/cover.js';
 import { accessTo, checkId, levelOf } from './access.js';
 import { authenticate } from './auth-routes.js';
 import { blobStore } from '../storage/blob-store.js';
@@ -111,6 +112,7 @@ async function cards(q: Q, userId: string, onlyProjectId?: string) {
     referenceCount: Number(rf.get(p.id)?.n ?? 0),
     openTaskCount: Number(tk.get(p.id)?.n ?? 0),
     coverAssetId: p.coverAssetId,
+    coverCrop: p.coverCrop && p.coverCrop.assetId === p.coverAssetId ? readCoverCrop(p.coverCrop) : null,
     repoFolder: p.repoFolder,
   }));
 }

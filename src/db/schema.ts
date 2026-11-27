@@ -127,6 +127,8 @@ export const project = mysqlTable('project', {
   coverAssetId: ulid('cover_asset_id').references((): AnyMySqlColumn => asset.id, {
     onDelete: 'set null',
   }),
+  // The part of the cover shown in the Projects list. It counts only while assetId is still the cover.
+  coverCrop: json('cover_crop').$type<{ assetId: string; x: number; y: number; w: number; h: number }>(),
   // Increased by the touch helper on every write; a push clears dirtySince only if the revision is unchanged.
   revision: bigint('revision', { mode: 'number', unsigned: true }).notNull().default(0),
   dirtySince: ts('dirty_since'),

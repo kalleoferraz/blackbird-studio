@@ -85,6 +85,13 @@
       "when": 1795220719251,
       "tag": "0011_character_voice_designed",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "5",
+      "when": 1795794310880,
+      "tag": "0012_cover_crop",
+      "breakpoints": true
     }
   ]
 }
