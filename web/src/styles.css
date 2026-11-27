@@ -139,8 +139,9 @@ textarea.cue-text { resize: none; overflow: hidden; padding: 0; background: tran
 
 .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; color: var(--text); }
 .brand .logo { width: 28px; height: 28px; flex: none; }
-.card.narrow h1.brand { justify-content: center; font-size: 1.5rem; }
-.card.narrow h1.brand .logo { width: 44px; height: 44px; }
+.card.narrow h1.brand { display: flex; flex-direction: column; justify-content: center; gap: 14px; margin-top: 8px; font-size: 1.5rem; text-align: center; }
+.card.narrow h1.brand .logo { width: 160px; height: 160px; }
+@media (max-height: 640px) { .card.narrow h1.brand { gap: 8px; } .card.narrow h1.brand .logo { width: 96px; height: 96px; } }
 .copy-row { display: flex; align-items: center; gap: 10px; }
 .copy-btn { display: inline-flex; align-items: center; gap: 6px; }
 .copy-btn svg { width: 15px; height: 15px; }
