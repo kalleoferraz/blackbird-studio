@@ -43,7 +43,7 @@ export interface Audio { data: Buffer; contentType: string; requestId: string | 
 interface CallOptions { query?: Record<string, string | number | boolean | string[] | undefined | null>; json?: unknown; form?: FormData; timeoutMs?: number }
 
 /** ElevenLabs answers errors as `{ detail: { status, message } }` or a validation list `{ detail: [{ msg }] }`. */
-function errorOf(status: number, body: unknown, what: string): HttpError {
+export function errorOf(status: number, body: unknown, what: string): HttpError {
   const d = (body as { detail?: unknown } | null)?.detail;
   const code = typeof d === 'object' && d !== null && !Array.isArray(d) ? String((d as { status?: unknown }).status ?? '') : '';
   const msg = Array.isArray(d)

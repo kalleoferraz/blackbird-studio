@@ -217,6 +217,21 @@ describe('clips', () => {
     assert.equal(await where(), first);
   });
 
+  it('says where a take came from', async () => {
+    const cueId = await sfxCue('Where from');
+    const r = await call('ann', 'POST', `/api/cues/${cueId}/recording?device=${encodeURIComponent('Test Mic (USB)')}&rate=48000`, wavFile({ seconds: 1, seed: 77, sampleRate: 48000, channels: 1, bits: 24 }), { 'content-type': 'application/octet-stream' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const info = await call('ann', 'GET', `/api/clips/${r.body.created}/info`);
+    assert.deepEqual(info.body.capture, { device: 'Test Mic (USB)', sampleRate: 48000 });
+    assert.equal(info.body.file.path, r.body.path);
+    assert.equal(info.body.generation, null);
+    assert.ok(cueOf(r.body, cueId).clips[0].createdAt);
+    const other = await sfxCue('Picked');
+    const picked = await call('ann', 'POST', `/api/cues/${other}/clips`, { assetId: info.body.file.assetId });
+    assert.equal(cueOf(picked.body, other).clips[0].origin, 'uploaded');
+    assert.equal((await call('cy', 'GET', `/api/clips/${r.body.created}/info`)).status, 404);
+  });
+
   it('stores a recorded WAV as the master and the worker derives the MP3 copy', async () => {
     const cueId = await sfxCue('Wav take');
     const wav = wavFile({ seconds: 2, seed: 51, sampleRate: 48000, channels: 1, bits: 24 });

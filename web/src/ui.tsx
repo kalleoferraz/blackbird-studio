@@ -1,31 +1,104 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { PALETTE } from '../../src/shared/palette.ts';
 
 export type MenuItem =
-  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: ReactNode; color?: string }
+  /** `info`: an (i) at the item's right edge, with a panel beside the item (shown on hover; on touch, by tapping the (i)). */
+  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: ReactNode; color?: string; info?: (close: () => void) => ReactNode }
+  /** A small title above a group of items. */
+  | { heading: string }
   /** A submenu: its own content (controls such as sliders) opens beside the item, on hover or click, and the menu stays open while it is used. */
   | { label: string; sub: ReactNode | ((close: () => void) => ReactNode); disabled?: boolean }
   | 'sep';
 
-function SubItem({ label, sub, disabled, onClose }: { label: string; sub: ReactNode | ((close: () => void) => ReactNode); disabled?: boolean; onClose: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [left, setLeft] = useState(false);
-  const [up, setUp] = useState(0);
-  const host = useRef<HTMLDivElement>(null);
+/** Which of a menu's panels (a submenu, a take's info) is open: one at a time. */
+interface FlyState { open: boolean; show: () => void; hide: () => void }
+
+/**
+ * A panel of a menu row: to the right of the row, or to the left when the screen ends there. Where neither side has
+ * room (a phone), under the row, or above it, so the row stays free to be tapped again.
+ */
+function Flyout({ host, className, children }: { host: RefObject<HTMLDivElement | null>; className?: string; children: ReactNode }) {
   const pop = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState<CSSProperties>();
   useLayoutEffect(() => {
-    if (!open || !host.current || !pop.current) { setUp(0); return; }
-    const h = host.current.getBoundingClientRect(), w = pop.current.offsetWidth, ph = pop.current.offsetHeight;
-    // Opens to the right of its item, or to the left when the screen ends there; and moves up when its height does not fit below.
-    setLeft(h.right + w + 2 > window.innerWidth - 8 && h.left - w - 2 >= 8);
-    const top = h.top - 5;
-    setUp(Math.max(0, Math.min(top + ph - (window.innerHeight - 8), top - 8)));
-  }, [open]);
+    const place = () => {
+      if (!host.current || !pop.current) return;
+      const h = host.current.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+      let w = pop.current.offsetWidth;
+      const ph = pop.current.scrollHeight + 2;
+      let x: number, y: number, maxHeight = vh - 16, width: number | undefined;
+      const right = h.right + w + 2 <= vw - 8, left = h.left - w - 2 >= 8;
+      if (right || left) {
+        x = right ? h.right + 2 : h.left - w - 2;
+        y = Math.max(8, Math.min(h.top - 5, vh - 8 - ph));
+      } else {
+        width = w = Math.min(Math.max(w, 250), vw - 16);
+        x = Math.max(8, Math.min(h.left + 24, vw - 8 - w));
+        const below = vh - h.bottom - 10, above = h.top - 10;
+        const under = ph <= below || (ph > above && below >= above);
+        maxHeight = under ? below : above;
+        y = under ? h.bottom + 2 : h.top - 2 - Math.min(ph, above);
+      }
+      const next = { left: x - h.left, top: y - h.top, margin: 0, maxHeight, width };
+      setStyle((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    };
+    place();
+    const watch = new ResizeObserver(place); // content that arrives later changes the size
+    watch.observe(pop.current!);
+    return () => watch.disconnect();
+  }, [host]);
+  return <div ref={pop} className={'menu menu-sub' + (className ? ' ' + className : '')} style={style}>{children}</div>;
+}
+
+/**
+ * Opening and closing a row's panel: a mouse opens it by hovering and closes it by moving away; a finger (or the
+ * keyboard) opens and closes it by tapping the same control.
+ */
+function useFlyControls({ open, show, hide }: FlyState) {
+  const pointer = useRef('');
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(leaving.current), []);
+  return {
+    /** For the area the mouse may be in while the panel stays open (the row and the panel). */
+    area: {
+      onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') clearTimeout(leaving.current); },
+      onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') leaving.current = setTimeout(hide, 350); }, // time to cross to the panel
+    },
+    /** For the element that opens it on hover. */
+    hover: { onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') { clearTimeout(leaving.current); show(); } } },
+    /** For the button that opens it on a click or tap. */
+    press: {
+      onPointerDown: (e: React.PointerEvent) => { pointer.current = e.pointerType; },
+      onClick: () => { const mouse = pointer.current === 'mouse'; pointer.current = ''; if (open && !mouse) hide(); else show(); },
+    },
+  };
+}
+
+function SubItem({ label, sub, disabled, onClose, ...fly }: { label: string; sub: ReactNode | ((close: () => void) => ReactNode); disabled?: boolean; onClose: () => void } & FlyState) {
+  const host = useRef<HTMLDivElement>(null);
+  const { area, hover, press } = useFlyControls(fly);
   return (
-    <div ref={host} className="menu-subhost" onMouseEnter={() => !disabled && setOpen(true)} onMouseLeave={() => setOpen(false)}>
-      <button className="menu-item" disabled={disabled} onClick={() => setOpen(true)}><span className="menu-check" />{label}<span className="menu-hint">▸</span></button>
-      {open && <div ref={pop} className={'menu menu-sub' + (left ? ' left' : '')} style={up ? { top: -5 - up } : undefined}>{typeof sub === 'function' ? sub(onClose) : sub}</div>}
+    <div ref={host} className="menu-subhost" {...area} onPointerEnter={(e) => { if (!disabled) hover.onPointerEnter(e); }}>
+      <button className={'menu-item' + (fly.open ? ' open' : '')} disabled={disabled} aria-expanded={fly.open} {...press}><span className="menu-check" />{label}<span className="menu-hint">▸</span></button>
+      {fly.open && <Flyout host={host}>{typeof sub === 'function' ? sub(onClose) : sub}</Flyout>}
+    </div>
+  );
+}
+
+function ItemRow({ item, onClose, ...fly }: { item: Extract<MenuItem, { onClick: () => void }>; onClose: () => void } & FlyState) {
+  const host = useRef<HTMLDivElement>(null);
+  const { area, hover, press } = useFlyControls(fly);
+  return (
+    <div ref={host} className="menu-row menu-subhost" {...(item.info ? area : {})}>
+      <button className={'menu-item' + (item.danger ? ' danger' : '')} disabled={item.disabled}
+        onClick={() => { onClose(); item.onClick(); }}>
+        <span className="menu-check">{item.checked ? '✓' : ''}</span>{item.color ? <span style={{ color: item.color }}>{item.label}</span> : item.label}
+        {item.hint && <span className="menu-hint">{item.hint}</span>}
+      </button>
+      {item.info && <button className={'menu-info' + (fly.open ? ' open' : '')} aria-label={`Info: ${item.label}`} aria-expanded={fly.open} {...hover} {...press}>
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3" /><path d="M8 7.4v3.8M8 4.9h.01" /></svg></button>}
+      {item.info && fly.open && <Flyout host={host} className="take-pop">{item.info(onClose)}</Flyout>}
     </div>
   );
 }
@@ -34,6 +107,8 @@ function SubItem({ label, sub, disabled, onClose }: { label: string; sub: ReactN
 export function Menu({ anchor, items, onClose }: { anchor: HTMLElement | { x: number; y: number }; items: MenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [openItem, setOpenItem] = useState<number | null>(null);
+  const fly = (i: number): FlyState => ({ open: openItem === i, show: () => setOpenItem(i), hide: () => setOpenItem((was) => (was === i ? null : was)) });
   useLayoutEffect(() => {
     const a = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y - 2 };
     const m = ref.current!.getBoundingClientRect();
@@ -52,13 +127,9 @@ export function Menu({ anchor, items, onClose }: { anchor: HTMLElement | { x: nu
   return createPortal(
     <div ref={ref} className="menu" style={{ left: pos?.left ?? -999, top: pos?.top ?? -999 }}>
       {items.map((it, i) =>
-        it === 'sep' ? <div key={i} className="menu-sep" /> : 'sub' in it ? <SubItem key={i} label={it.label} sub={it.sub} disabled={it.disabled} onClose={onClose} /> : (
-          <button key={i} className={'menu-item' + (it.danger ? ' danger' : '')} disabled={it.disabled}
-            onClick={() => { onClose(); it.onClick(); }}>
-            <span className="menu-check">{it.checked ? '✓' : ''}</span>{it.color ? <span style={{ color: it.color }}>{it.label}</span> : it.label}
-            {it.hint && <span className="menu-hint">{it.hint}</span>}
-          </button>
-        ))}
+        it === 'sep' ? <div key={i} className="menu-sep" /> : 'heading' in it ? <div key={i} className="menu-label">{it.heading}</div>
+          : 'sub' in it ? <SubItem key={i} label={it.label} sub={it.sub} disabled={it.disabled} onClose={onClose} {...fly(i)} />
+            : <ItemRow key={i} item={it} onClose={onClose} {...fly(i)} />)}
     </div>,
     document.body,
   );

@@ -47,17 +47,18 @@ export class MicRecorder {
     await new Promise((r) => setTimeout(r, 60)); // the last block is on its way from the audio thread
     const chunks = this.chunks;
     const rate = this.ctx.sampleRate;
+    const device = this.stream.getAudioTracks()[0]?.label; // read before the track is stopped
     this.close();
     const frames = chunks.reduce((n, c) => n + c.length, 0);
     const samples = new Float32Array(frames);
     let at = 0;
     for (const c of chunks) { samples.set(c, at); at += c.length; }
-    return { samples, rate, durationMs: Math.round((frames / rate) * 1000) };
+    return { samples, rate, device, durationMs: Math.round((frames / rate) * 1000) };
   }
 }
 
 /** A finished recording, before it is written. */
-export interface Take { samples: Float32Array; rate: number; durationMs: number }
+export interface Take { samples: Float32Array; rate: number; durationMs: number; /** The microphone's name as the browser gives it. */ device?: string }
 
 /** Writes the part of a take between two times as a mono 24-bit WAV (the master; the server derives the MP3 copy). */
 export function encodeWav(take: Take, fromMs: number, toMs: number): Blob {

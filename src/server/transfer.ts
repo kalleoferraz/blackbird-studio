@@ -125,7 +125,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
                       const g = genOf.get(k.id);
                       return g ? {
                         kind: g.kind, model: g.model, voiceId: g.voiceId, textSent: g.textSent, direction: g.direction, settings: g.settings ?? null,
-                        sourceTake: g.sourceClipId ? clipNumber.get(g.sourceClipId) ?? null : null, outputFormat: g.outputFormat, context: g.context,
+                        sourceTake: g.sourceClipId ? clipNumber.get(g.sourceClipId) ?? null : null, sourceAsset: g.sourceAssetId ? assetNo.get(g.sourceAssetId) ?? null : null, outputFormat: g.outputFormat, context: g.context,
                         requestId: g.requestId, characterCost: g.characterCost, createdAt: iso(g.createdAt),
                       } : null;
                     })(),
@@ -249,15 +249,15 @@ function parseGeneration(v: unknown, w: string): ParsedGeneration | null {
   return {
     kind: oneOf(o.kind, `${w}.kind`, ['speech', 'sfx', 'music', 'voice_change'] as const), model: str(o.model, `${w}.model`, 64), voiceId: optStr(o.voiceId, `${w}.voiceId`, 64),
     textSent: optStr(o.textSent, `${w}.textSent`, 60_000), direction: optStr(o.direction, `${w}.direction`, 500), settings,
-    sourceTake: optInt(o.sourceTake, `${w}.sourceTake`, 1, 65_535), outputFormat: str(o.outputFormat, `${w}.outputFormat`, 40), context: bool(o.context ?? false, `${w}.context`),
+    sourceTake: optInt(o.sourceTake, `${w}.sourceTake`, 1, 65_535), sourceAsset: optInt(o.sourceAsset, `${w}.sourceAsset`, 0, 1_000_000), outputFormat: str(o.outputFormat, `${w}.outputFormat`, 40), context: bool(o.context ?? false, `${w}.context`),
     requestId: optStr(o.requestId, `${w}.requestId`, 64), characterCost: optInt(o.characterCost, `${w}.characterCost`, 0, 1_000_000_000), createdAt: optDate(o.createdAt, `${w}.createdAt`),
   };
 }
 
-interface ParsedClip { asset: number; number: number; offsetMs: number; lengthMs: number; gainDb: number; fadeInMs: number; fadeOutMs: number; loops: number; speed: number; pitchCents: number; volumePoints: VolumePoint[] | null; speedPoints: VolumePoint[] | null; pitchPoints: VolumePoint[] | null; origin: 'human-recorded' | 'generated' | 'voice-converted'; chosen: boolean; createdAt: Date | null; generation: ParsedGeneration | null }
+interface ParsedClip { asset: number; number: number; offsetMs: number; lengthMs: number; gainDb: number; fadeInMs: number; fadeOutMs: number; loops: number; speed: number; pitchCents: number; volumePoints: VolumePoint[] | null; speedPoints: VolumePoint[] | null; pitchPoints: VolumePoint[] | null; origin: 'human-recorded' | 'generated' | 'voice-converted' | 'uploaded'; chosen: boolean; createdAt: Date | null; generation: ParsedGeneration | null }
 interface ParsedGeneration {
   kind: 'speech' | 'sfx' | 'music' | 'voice_change'; model: string; voiceId: string | null; textSent: string | null; direction: string | null; settings: unknown;
-  sourceTake: number | null; outputFormat: string; context: boolean; requestId: string | null; characterCost: number | null; createdAt: Date | null;
+  sourceTake: number | null; sourceAsset: number | null; outputFormat: string; context: boolean; requestId: string | null; characterCost: number | null; createdAt: Date | null;
 }
 interface ParsedCue { lane: number; type: 'speech' | 'sfx' | 'music'; character: number | null; startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clips: ParsedClip[]; sfx: ParsedSfx | null }
 interface ParsedSfx { prompt: string; durationMs: number | null; loop: boolean; promptInfluence: number; model: string }
@@ -386,7 +386,7 @@ export function parseBundle(raw: unknown) {
               asset: assetRef(ko.asset, `${wk}.asset`) ?? fail(`${wk}.asset`, 'a clip needs a file'),
               number: int(ko.number, `${wk}.number`, 1, 65_535), offsetMs: int(ko.offsetMs, `${wk}.offsetMs`, 0, MAX_SCENE_MS), lengthMs: int(ko.lengthMs, `${wk}.lengthMs`, 100, MAX_SCENE_MS),
               gainDb: gain, fadeInMs: int(ko.fadeInMs, `${wk}.fadeInMs`, 0, MAX_SCENE_MS), fadeOutMs: int(ko.fadeOutMs, `${wk}.fadeOutMs`, 0, MAX_SCENE_MS),
-              loops: int(ko.loops, `${wk}.loops`, -1, 1000), origin: oneOf(ko.origin, `${wk}.origin`, ['human-recorded', 'generated', 'voice-converted'] as const),
+              loops: int(ko.loops, `${wk}.loops`, -1, 1000), origin: oneOf(ko.origin, `${wk}.origin`, ['human-recorded', 'generated', 'voice-converted', 'uploaded'] as const),
               chosen: bool(ko.chosen ?? false, `${wk}.chosen`), createdAt: optDate(ko.createdAt, `${wk}.createdAt`),
               generation: parseGeneration(ko.generation, `${wk}.generation`),
             };
@@ -614,6 +614,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       const rows = gens.map(({ g, clipId, cueId }) => ({
         id: newUlid(), projectId, clipId, kind: g.kind, model: g.model, voiceId: g.voiceId, textSent: g.textSent, direction: g.direction, settings: g.settings,
         sourceClipId: g.sourceTake === null ? null : byCueNumber.get(`${cueId}#${g.sourceTake}`) ?? null, outputFormat: g.outputFormat, context: g.context,
+        sourceAssetId: g.sourceAsset === null ? null : assetIds[g.sourceAsset] ?? null,
         requestId: g.requestId, characterCost: g.characterCost, createdByUserId: null, createdAt: g.createdAt ?? now,
       }));
       for (let i = 0; i < rows.length; i += 500) await tx.insert(generation).values(rows.slice(i, i + 500));

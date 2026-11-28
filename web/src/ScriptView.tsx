@@ -8,6 +8,8 @@ import { StoryIndex } from './StoryIndex.tsx';
 import { Writing } from './Writing.tsx';
 import { PlaceholderContext } from './characterArt.tsx';
 import { RightPanel, type CharacterDialogState } from './RightPanel.tsx';
+import { ShowFileContext, type FileRef } from './TakeInfo.tsx';
+import type { LibFocus } from './Library.tsx';
 import { ago, cueCountOrder, inOrder } from './format.ts';
 import { BlackbirdIcon } from './Brand.tsx';
 import { ChangeCount, MenuButton, errorText, useIsLandscape, useIsMobile, useLocalState, type MenuItem } from './ui.tsx';
@@ -40,6 +42,8 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   const [saved, setSaved] = useState('');
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [noteRequest, setNoteRequest] = useState<NoteRequest | null>(null);
+  // A file the Library is asked to show (from a take's info); n makes asking twice for the same file count.
+  const [libFocus, setLibFocus] = useState<LibFocus | null>(null);
   const [addNote, setAddNote] = useState<{ target: { kind: NoteTargetKind; id: string } | null; label: string } | null>(null);
   // On a phone one panel fills the screen at a time; the menu in the top bar chooses it.
   const isMobile = useIsMobile();
@@ -62,6 +66,7 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
     history.pushState({ rsView: v }, '');
     mviewRef.current = v; setMview(v);
   }, []);
+  const showFile = useCallback((file: FileRef) => { setLibFocus({ ...file, n: Date.now() }); showView('library'); }, [showView]);
   useEffect(() => {
     if (!isMobile) return;
     if (history.state?.rsView === undefined) history.replaceState({ ...(history.state ?? {}), rsView: mviewRef.current }, '');
@@ -252,8 +257,9 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
       store: playback, cueId,
       seek: () => playback.seek({ segmentId: c.segment.id, scene: si, ms: q.startMs }),
       review: (take) => new Promise((resolve) => setTrim({ take, text: q.text, resolve })),
-      upload: async (wav) => {
-        onContentRef.current(await uploadFile<SegmentContent>('POST', `/api/cues/${cueId}/recording`, wav));
+      upload: async (wav, mic) => {
+        const from = `?device=${encodeURIComponent(mic.device)}&rate=${mic.rate}`;
+        onContentRef.current(await uploadFile<SegmentContent>('POST', `/api/cues/${cueId}/recording${from}`, wav));
         window.dispatchEvent(new Event('library-changed'));
       },
       onError: setError,
@@ -355,6 +361,7 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   if (!project || !story) return <div className="center muted">Loading…</div>;
 
   return (
+    <ShowFileContext.Provider value={showFile}>
     <NavContext.Provider value={nav}>
     <ContentSink.Provider value={(c) => { if (content && c.segment.id === content.segment.id) onContent(c); else refreshAfterEdit(); }}>
     <LibPlayContext.Provider value={playLib}>
@@ -424,6 +431,7 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
           onCloseEditor={() => closeEditor(!!dialog?.then)}
           onEditorSaved={() => { void loadCharacters(); if (segmentId) void api<SegmentContent>('GET', `/api/segments/${segmentId}`).then(setContent); }}
           notes={notes} story={story} noteFocus={noteFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
+          libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
           mobileTab={isMobile && (mview === 'characters' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>
       {content && project.type !== 'textbook' && fullTimeline && <Timeline follow={follow} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
@@ -442,6 +450,7 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
     </LibPlayContext.Provider>
     </ContentSink.Provider>
     </NavContext.Provider>
+    </ShowFileContext.Provider>
   );
 }
 

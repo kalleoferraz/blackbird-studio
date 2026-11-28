@@ -3,7 +3,7 @@
 // After resizing a speech cue the author is asked whether the later cues move with it (ripple) or stay where they are;
 // sound effects and music never ripple: they only stop where the next cue of their lane begins.
 import { createPortal } from 'react-dom';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, useContext } from 'react';
 import { api } from './api.ts';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';

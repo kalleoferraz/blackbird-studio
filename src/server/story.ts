@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql, desc } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { closeGap, openGap, parkRow } from '../db/positions.js';
 import { touchProject } from '../db/touch.js';
 import { asset, chapter, character, clip, cue, generation, lane, project, segment, scene } from '../db/schema.js';
-import { dropTake, generateForCue, holdTake, pendingTake, type Generated } from '../voice/generate.js';
+import { dropTake, generateForCue, holdTake, pendingTake, spokenText, type Generated } from '../voice/generate.js';
 import { parseVoiceSettings } from '../voice/character-voice.js';
 import { MAX_VARIATIONS, dropVariation, generateVariations, parseSfxSettings, saveSfxSettings, sfxSettings, variation } from '../voice/sfx.js';
 import { kickAudioJobs } from '../audio/jobs.js';
@@ -55,6 +55,13 @@ const MAX_SEGMENTS = 99;
 const CUE_TYPES = ['speech', 'sfx', 'music'] as const;
 
 const indexLabel = chapterIndexLabel;
+
+/** The microphone a recording was made with, as the browser names it (sent with the upload; every part optional). */
+function captureOf(q: Record<string, unknown>): { device: string; sampleRate: number | null } | null {
+  const device = typeof q.device === 'string' ? q.device.trim().slice(0, 200) : '';
+  const rate = Number(q.rate);
+  return device ? { device, sampleRate: Number.isInteger(rate) && rate >= 8000 && rate <= 768_000 ? rate : null } : null;
+}
 
 export async function storyOf(q: Q, projectId: string) {
   const chapters = await q.select().from(chapter).where(eq(chapter.projectId, projectId)).orderBy(asc(chapter.position));
@@ -474,7 +481,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const lengthMs = optInt(body, 'lengthMs', 100, MAX_SCENE_MS);
     const keepCueLength = optBool(body, 'keepCueLength');
     const choose = optBool(body, 'choose');
-    let origin: ClipOrigin | undefined;
+    let origin: ClipOrigin = 'uploaded'; // this route takes a file from the library
     if ('origin' in body) {
       if (typeof body.origin !== 'string' || !CLIP_ORIGIN_LIST.includes(body.origin)) throw badRequest('invalid_origin');
       origin = body.origin as ClipOrigin;
@@ -532,6 +539,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     const data = request.body;
     if (!Buffer.isBuffer(data)) throw badRequest('invalid_body', 'Send the recording as application/octet-stream.');
+    const capture = captureOf(request.query as Record<string, unknown>);
     const { projectId, folder, name } = await withDb(async (db) => {
       const access = await accessToEntity(db, userId(request), 'cue', id, { edit: true });
       const where = await storylineName(db, id, 'R');
@@ -540,6 +548,8 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const loudness = await measureBytes(data); // before the file joins the encoding queue
     const stored = await withDb((db) => storeFile(db, { projectId, folder, name, data, only: ['audio'], maxBytes: MAX_UPLOAD }));
     if (loudness) await saveLoudness(stored.asset.id, loudness);
+    // Before the encoding starts: the worker adds to the media info it finds.
+    if (capture) await withDb((db) => db.update(asset).set({ mediaInfo: { ...((stored.asset.mediaInfo ?? {}) as Record<string, unknown>), capture } }).where(eq(asset.id, stored.asset.id)));
     if (stored.asset.status === 'pending') kickAudioJobs(request.log);
     const level = await autoLevel(projectId, id, loudness);
     const result = await segmentWrite(request, 'cue', id, async (tx) => {
@@ -605,6 +615,62 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     pendingTake(pid, userId(request));
     dropTake(pid);
     return { ok: true };
+  });
+
+  /**
+   * "Regenerate speeches with this voice" (Bible, decision log 2026-11-23): the character's speech cues in script
+   * order, with where they are, the start of their text, their length in characters and their takes.
+   */
+  app.get('/api/characters/:id/speech-cues', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const access = await accessToEntity(db, userId(request), 'character', id, { edit: true });
+      const rows = await db
+        .select({ cueId: cue.id, text: cue.textMd, clipId: cue.clipId, chapterPos: chapter.position, chapterTitle: chapter.title, intro: chapter.introductory,
+          segmentPos: segment.position, segmentTitle: segment.title, scenePos: scene.position, sceneLabel: scene.label })
+        .from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
+        .innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(lane, eq(lane.id, cue.laneId))
+        .where(and(eq(chapter.projectId, access.projectId), eq(cue.characterId, id), eq(cue.type, 'speech')))
+        .orderBy(asc(chapter.position), asc(segment.position), asc(scene.position), asc(cue.startMs), asc(lane.position));
+      const ids = rows.map((r) => r.cueId);
+      const clips = ids.length ? await db.select({ cueId: clip.cueId, id: clip.id, origin: clip.origin }).from(clip).where(inArray(clip.cueId, ids)) : [];
+      const introCount = (await db.select({ n: count() }).from(chapter).where(and(eq(chapter.projectId, access.projectId), eq(chapter.introductory, true))))[0]?.n ?? 0;
+      return {
+        cues: rows.map((r) => {
+          const mine = clips.filter((k) => k.cueId === r.cueId);
+          const spoken = spokenText(r.text);
+          return {
+            cueId: r.cueId, chapter: { index: chapterIndexLabel(r.chapterPos, r.intro, Number(introCount)), title: r.chapterTitle },
+            segment: { position: r.segmentPos, title: r.segmentTitle }, scene: { position: r.scenePos, label: r.sceneLabel },
+            text: spoken.slice(0, 140), chars: spoken.length, takes: mine.length,
+            generatedTakes: mine.filter((k) => k.origin === 'generated' || k.origin === 'voice-converted').length,
+            chosenOrigin: mine.find((k) => k.id === r.clipId)?.origin ?? null,
+          };
+        }),
+      };
+    });
+  });
+
+  /** Generates one cue with a character's voice and the given settings, and stores the take (chosen unless `choose: false`). */
+  app.post('/api/cues/:id/generate/with', { onRequest: authenticate(), bodyLimit: 8192 }, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    const b = asBody(request.body);
+    const characterId = checkId(b.characterId);
+    const direction = optString(b, 'voiceDirection', 2000, { allowNull: true }) ?? null;
+    const settings = 'voiceSettings' in b ? parseVoiceSettings(b.voiceSettings) : null;
+    const { projectId, voiceId } = await withDb(async (db) => {
+      const access = await accessToEntity(db, userId(request), 'cue', id, { edit: true });
+      const ch = (await db.select({ voiceId: character.voiceId, projectId: character.projectId }).from(character).where(eq(character.id, characterId)).limit(1))[0];
+      if (!ch || ch.projectId !== access.projectId) throw badRequest('invalid_characterId');
+      if (!ch.voiceId) throw new HttpError(409, 'no_voice', 'Choose, create or clone a voice first.');
+      const c = (await db.select({ type: cue.type }).from(cue).where(eq(cue.id, id)).limit(1))[0];
+      if (c?.type !== 'speech') throw badRequest('speech_only', 'Only speech cues can be spoken.');
+      return { projectId: access.projectId, voiceId: ch.voiceId };
+    });
+    const made = await withDb((db) => generateForCue(db, id, {
+      mode: 'text', direction: null, context: b.context === true, sourceClipId: null, removeNoise: false, override: { voiceId, direction, settings },
+    }));
+    return reply.code(201).send(await storeGenerated(request, id, projectId, made, b.choose !== false));
   });
 
   /** Keeps a tried take as the cue's next take; `choose` makes the cue play it. */
@@ -738,6 +804,29 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     });
     if (gone) await removeFiles(gone).catch((e) => request.log.error(e));
     return result;
+  });
+
+  /** What the take's (i) shows: its file and where the audio came from. */
+  app.get('/api/clips/:id/info', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const cueId = await cueOfClip(id);
+    return withDb(async (db) => {
+      await accessToEntity(db, userId(request), 'cue', cueId);
+      const row = (await db.select({ k: clip, path: asset.path, mediaInfo: asset.mediaInfo }).from(clip).innerJoin(asset, eq(asset.id, clip.assetId)).where(eq(clip.id, id)).limit(1))[0];
+      if (!row) throw new HttpError(404, 'not_found');
+      const g = (await db.select().from(generation).where(eq(generation.clipId, id)).orderBy(desc(generation.createdAt)).limit(1))[0];
+      let source: { assetId: string; path: string } | null = null;
+      if (g?.kind === 'voice_change') {
+        // Takes converted before the source file was kept still point at the source take, while it exists.
+        const sourceId = g.sourceAssetId ?? (g.sourceClipId ? (await db.select({ a: clip.assetId }).from(clip).where(eq(clip.id, g.sourceClipId)).limit(1))[0]?.a : undefined);
+        if (sourceId) source = (await db.select({ assetId: asset.id, path: asset.path }).from(asset).where(eq(asset.id, sourceId)).limit(1))[0] ?? null;
+      }
+      return {
+        origin: row.k.origin, createdAt: row.k.createdAt.toISOString(), file: { assetId: row.k.assetId, path: row.path },
+        capture: (row.mediaInfo as { capture?: unknown } | null)?.capture ?? null,
+        generation: g ? { kind: g.kind, textSent: g.textSent, direction: g.direction, source } : null,
+      };
+    });
   });
 
   /** Chooses the clip a cue plays; `clipId: null` chooses none. */

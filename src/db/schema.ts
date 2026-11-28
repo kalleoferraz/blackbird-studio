@@ -365,7 +365,7 @@ export const clip = mysqlTable(
     speedPoints: json('speed_points'), // the same for the speed: factors, relative to the Speed setting
     pitchPoints: json('pitch_points'), // and for the pitch: cents added to the Pitch setting
     volumePoints: json('volume_points'), // null, or [[ms from the start of the piece, dB], ...] sorted by time: the volume envelope, linear between points
-    origin: mysqlEnum('origin', ['human-recorded', 'generated', 'voice-converted']).notNull(),
+    origin: mysqlEnum('origin', ['human-recorded', 'generated', 'voice-converted', 'uploaded']).notNull(), // uploaded: audio chosen from the library
     // The level was set automatically when the take was added (auto) and had to stop short of the wanted loudness (limited);
     // null once the level is changed by hand, or when nothing was set automatically.
     levelAuto: mysqlEnum('level_auto', ['auto', 'limited']),
@@ -470,6 +470,8 @@ export const generation = mysqlTable(
     direction: text('direction'), // the custom directions typed for this take, if any
     settings: json('settings'), // the voice settings or the length asked for
     sourceClipId: ulid('source_clip_id').references((): AnyMySqlColumn => clip.id, { onDelete: 'set null' }), // voice change: the take converted
+    // Voice change: the file of the take converted. It outlives that take, as long as the file is in the library.
+    sourceAssetId: ulid('source_asset_id').references((): AnyMySqlColumn => asset.id, { onDelete: 'set null' }),
     outputFormat: asciiVarchar('output_format', { length: 40 }).notNull(),
     context: boolean('context').notNull().default(false), // the neighbouring cues' text was sent
     requestId: asciiVarchar('request_id', { length: 64 }),

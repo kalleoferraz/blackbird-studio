@@ -5,7 +5,8 @@ import type { Cue } from './types.ts';
 import { AudioSliders } from './AudioSettings.tsx';
 import type { NavCtx } from './playback.ts';
 import type { MenuItem } from './ui.tsx';
-import { formatMs } from './format.ts';
+import { formatTakeTime } from './format.ts';
+import { TakeInfo, takeLabel } from './TakeInfo.tsx';
 import { GenerateSub, type GeneratePreset } from './GenerateAudio.tsx';
 import type { VoiceStatus } from './voiceStatus.ts';
 
@@ -26,7 +27,8 @@ export function audioMenuItems(cue: Cue, o: {
 }): MenuItem[] {
   const chosen = cue.clips.find((k) => k.id === cue.clipId) ?? null;
   return [
-    ...cue.clips.map((k): MenuItem => ({ label: `Take ${k.number} · ${k.name}`, hint: formatMs(k.lengthMs), checked: k.id === cue.clipId,
+    ...(cue.clips.length ? [{ heading: 'Takes' }] : []),
+    ...cue.clips.map((k): MenuItem => ({ label: `${takeLabel(k.origin)} ${formatTakeTime(k.createdAt)}`, checked: k.id === cue.clipId, info: (close) => createElement(TakeInfo, { clipId: k.id, lengthMs: k.lengthMs, onDone: close }),
       onClick: () => { if (k.id !== cue.clipId) o.run('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: k.id }); } })),
     ...(cue.clips.length ? ['sep' as const] : []),
     { label: 'Record a take…', disabled: cue.type !== 'speech' || !!o.nav?.store.rec, onClick: () => o.nav?.record(cue.id) },

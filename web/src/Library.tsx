@@ -18,7 +18,10 @@ const MOVE_TYPE = 'application/x-blackbird-asset';
 /** A cue that plays a file, with its place in the story (from `GET /api/assets/:id/cues`). */
 export interface FileCue { cueId: string; sceneId: string; sceneNo: number; segmentId: string; segment: string; chapterId: string; chapter: string; text: string; chosen: boolean }
 
-export function LibraryPanel({ projectId, readOnly, onError, onAssetChanged, notes: allNotes, onOpenCue, root, hideRoot, title, showAlso }: {
+/** A file the panel is asked to show: its folders open, it scrolls into view and is marked. */
+export interface LibFocus { assetId: string; path: string; n: number }
+
+export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, onAssetChanged, notes: allNotes, onOpenCue, root, hideRoot, title, showAlso }: {
   /** `root`: show only this folder (e.g. a character's) as the top of the tree, instead of the whole library. */
   root?: { path: string; name: string };
   /** With `root`: show what is inside it directly (no row for the folder itself), with Add Folder and Upload buttons below. */
@@ -28,6 +31,7 @@ export function LibraryPanel({ projectId, readOnly, onError, onAssetChanged, not
   /** With `root`: a folder below it (or '' for the root itself) to open and re-read each time this number changes (the editor bumps it after a picture is added). */
   showAlso?: { n: number; folder: string };
   projectId: string; readOnly: boolean; onError: (m: string) => void; onAssetChanged: () => void;
+  focus?: LibFocus | null; onFocused?: () => void;
   notes: NoteItem[]; onOpenCue: (c: FileCue) => void;
 }) {
   const rootFolder: LibFolder = root ? { ...ROOT, name: root.name, path: root.path } : ROOT;
@@ -152,6 +156,26 @@ export function LibraryPanel({ projectId, readOnly, onError, onAssetChanged, not
     void reloadOpen([root.path, ...next]);
   }, [showAlso?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [marked, setMarked] = useState<string | null>(null);
+  const toScroll = useRef(false);
+  useEffect(() => {
+    if (!focus) return;
+    const parts = focus.path.split('/').slice(0, -1);
+    const folders = parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+    setOpen([...new Set([...open, ...folders])]);
+    for (const p of [rootFolder.path, ...folders]) void fetchList(p);
+    setMarked(focus.assetId);
+    toScroll.current = true;
+    onFocused?.();
+  }, [focus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Scrolls to the marked file once its row is there (and only once). */
+  const showRow = useCallback((row: HTMLDivElement | null) => {
+    if (!row || !toScroll.current) return;
+    toScroll.current = false;
+    // After the folders above have filled in, so the row is where it will stay.
+    setTimeout(() => row.scrollIntoView({ block: 'center' }), 150);
+  }, []);
+
   const toggle = (path: string) => {
     if (expanded.has(path)) { setOpen(open.filter((o) => o !== path)); return; }
     setOpen([...open, path]);
@@ -229,7 +253,8 @@ export function LibraryPanel({ projectId, readOnly, onError, onAssetChanged, not
             {hideRow && !l.folders.length && !l.files.length && <div className="muted small">Nothing here yet.</div>}
             {l.folders.map((c) => renderFolder(c, depth + 1))}
             {l.files.map((file) => (
-              <div key={file.id} className="tree-row" style={{ paddingLeft: (depth + 1) * 14 }}
+              <div key={file.id} className={'tree-row' + (marked === file.id ? ' marked' : '')} ref={marked === file.id ? showRow : undefined} style={{ paddingLeft: (depth + 1) * 14 }}
+                onPointerDown={() => setMarked(null)}
                 draggable={!readOnly && l.writable}
                 onDragStart={(e) => { e.dataTransfer.setData(MOVE_TYPE, JSON.stringify({ id: file.id, folder: l.folder })); e.dataTransfer.effectAllowed = 'move'; }}>
                 {file.fileState === 'missing' && <span className="lib-missing" role="img" aria-label="File missing" title="The file is missing: it is listed in the project but its bytes are not here. Re-upload it from the menu.">!</span>}

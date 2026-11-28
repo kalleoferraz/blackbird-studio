@@ -29,6 +29,16 @@ export function formatDateTime(at: string | number | Date): string {
   const d = at instanceof Date ? at : new Date(at);
   return `${formatDate(d)} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
+/** dd.mm.yy hh:mm in local time: when a take was added. */
+export function formatTakeTime(at: string): string {
+  return formatDateTime(at).replace(/\//g, '.');
+}
+/** A duration in words, to a tenth of a second: "1 min 12.3 s", "12.3 s". */
+export function formatDurationLong(ms: number): string {
+  const tenths = Math.round(ms / 100);
+  const h = Math.floor(tenths / 36000), min = Math.floor((tenths % 36000) / 600), s = ((tenths % 600) / 10).toFixed(1);
+  return [h ? `${h} h` : '', h || min ? `${min} min` : '', `${s} s`].filter(Boolean).join(' ');
+}
 export function ago(iso: string | null): string {
   if (!iso) return 'never';
   const s = (Date.now() - new Date(iso).getTime()) / 1000;

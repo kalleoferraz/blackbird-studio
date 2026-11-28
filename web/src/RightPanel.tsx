@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
-import { LibraryPanel, type FileCue } from './Library.tsx';
+import { LibraryPanel, type FileCue, type LibFocus } from './Library.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import type { Character, LibListing, NoteFocus, NoteItem, NoteRequest, Story } from './types.ts';
 import { CHARACTER_DRAG, ColourPicker, Confirm, Dialog, errorText, useLocalState } from './ui.tsx';
 import { nextColour } from '../../src/shared/palette.ts';
 import { Initials } from './characterArt.tsx';
 import { CharacterVoice } from './CharacterVoice.tsx';
+import { GenerateImage } from './GenerateImage.tsx';
 
 /** What the Characters tab is editing: null = the list; {} = a new character; {character} = that character. */
 export type CharacterDialogState = null | { character?: Character; then?: (c: Character) => void };
@@ -33,6 +34,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [pictureId, setPictureId] = useState<string | null>(current?.pictureAssetId ?? null);
   const [libShow, setLibShow] = useState(0);
+  const [generate, setGenerate] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!file) { setPreviewUrl(null); return; }
@@ -105,16 +107,21 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   const pictureButton = (
     <>
       <div className={'picture-wrap' + (editingNow ? ' editing' : '')}>
-        <button type="button" className="avatar xl picture-pick" style={{ borderColor: shownColour }} onClick={() => fileInput.current?.click()}
-          title={shownPicture ? 'Replace image' : 'Choose image'}>
+        {/* The circle shows two actions on hover (or when tapped on a phone): pick a file, or generate an image. */}
+        <div className="avatar xl picture-pick" style={{ borderColor: shownColour }} tabIndex={0}>
           {shownPicture ? <img src={shownPicture} alt="" />
             : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={shownName} colour={shownColour} /></>}
-          <span className="pick-overlay">{shownPicture ? 'Replace image' : 'Choose image'}</span>
-        </button>
+          <span className="pick-overlay">
+            <button type="button" onClick={() => fileInput.current?.click()}>{shownPicture ? 'Replace image' : 'Choose image'}</button>
+            {!readOnly && <button type="button" onClick={() => setGenerate(true)}>Generate image</button>}
+          </span>
+        </div>
         {shownPicture && <button type="button" className="picture-remove" title="Remove picture" aria-label="Remove picture" onClick={() => void removePicture()}>×</button>}
       </div>
       <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void choosePicture(f); e.target.value = ''; }} />
+      {generate && <GenerateImage projectId={projectId} name={shownName} description={(editingNow ? description : current?.description) ?? ''}
+        onUse={(f) => choosePicture(f)} onClose={() => setGenerate(false)} />}
     </>);
   return (
     <div className="panel-body char-editor">
@@ -157,7 +164,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   );
 }
 
-export function RightPanel({ projectId, meId, characters, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab }: {
+export function RightPanel({ projectId, meId, characters, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab, libFocus, onLibFocused }: {
   projectId: string; meId: string; characters: Character[]; readOnly: boolean;
   onCharacters: () => void; onError: (m: string) => void;
   openDialog: (s: CharacterDialogState) => void;
@@ -166,6 +173,8 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   notes: NoteItem[]; story: Story; noteFocus: NoteFocus; noteRequest: NoteRequest | null; onNotesChanged: () => void; onAssetChanged: () => void; onOpenCue: (c: FileCue) => void;
   /** On a phone: the panel the menu picked. The tab header is not shown then. */
   mobileTab?: 'characters' | 'library' | 'notes';
+  /** A file to show in the Library tab. */
+  libFocus: LibFocus | null; onLibFocused: () => void;
 }) {
   const [remove, setRemove] = useState<Character | null>(null);
   // An image called profile_placeholder in the Characters folder stands in (faded) for characters without a picture.
@@ -184,6 +193,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   useEffect(() => { if (editor && !mobileTab) setTab('characters'); }, [editor]); // eslint-disable-line react-hooks/exhaustive-deps
   // A cue's notes icon or a Library badge asks for the Notes tab.
   useEffect(() => { if (noteRequest && !mobileTab) setTab('notes'); }, [noteRequest?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (libFocus && !mobileTab) setTab('library'); }, [libFocus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <aside className="right">
       <div className="tabs">
@@ -193,7 +203,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
       </div>
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}
         request={noteRequest} onChanged={onNotesChanged} onError={onError} />}
-      {tab === 'library' && <LibraryPanel projectId={projectId} readOnly={readOnly} onError={onError} onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />}
+      {tab === 'library' && <LibraryPanel focus={libFocus} onFocused={onLibFocused} projectId={projectId} readOnly={readOnly} onError={onError} onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />}
       {tab === 'characters' && editor && !readOnly && (
         <CharacterEditor key={editor.character?.id ?? 'new'} projectId={projectId} state={editor} characters={allCharacters} readOnly={readOnly}
           showBack={false} placeholder={placeholder} onRemove={setRemove} onClose={onCloseEditor} onSaved={onEditorSaved} onError={onError}

@@ -21,7 +21,7 @@ export interface GenerateInput {
 export interface Generated {
   data: Buffer; ext: 'wav' | 'mp3'; origin: 'generated' | 'voice-converted';
   record: { kind: 'speech' | 'sfx' | 'music' | 'voice_change'; model: string; voiceId: string | null; textSent: string | null; direction: string | null;
-    settings: unknown; sourceClipId: string | null; outputFormat: string; context: boolean; requestId: string | null; characterCost: number | null };
+    settings: unknown; sourceClipId: string | null; sourceAssetId?: string | null; outputFormat: string; context: boolean; requestId: string | null; characterCost: number | null };
 }
 
 /** The spoken text of a cue: Markdown removed, and the leading dash of dialogue. */
@@ -100,7 +100,7 @@ export async function generateForCue(q: Q, cueId: string, input: GenerateInput):
     return {
       ...stored(audio, outputFormat), origin: 'voice-converted',
       record: { kind: 'voice_change', model: 'eleven_multilingual_sts_v2', voiceId, textSent: null, direction: null, settings: { voice: settings, removeNoise: input.removeNoise },
-        sourceClipId: src.k.id, outputFormat, context: false, requestId: audio.requestId, characterCost: audio.characterCost },
+        sourceClipId: src.k.id, sourceAssetId: src.a.id, outputFormat, context: false, requestId: audio.requestId, characterCost: audio.characterCost },
     };
   }
 

@@ -613,7 +613,7 @@ export async function createSegment(tx: Tx, chapterId: string, title: string, po
 
 export const DEFAULT_FADE_MS = 100;
 export const MIN_CLIP_MS = 100;
-const CLIP_ORIGINS = ['human-recorded', 'generated', 'voice-converted'] as const;
+const CLIP_ORIGINS = ['human-recorded', 'generated', 'voice-converted', 'uploaded'] as const;
 export type ClipOrigin = (typeof CLIP_ORIGINS)[number];
 
 export interface ClipView {
@@ -634,6 +634,8 @@ export interface ClipView {
   speedPoints: VolumePoint[] | null;
   pitchPoints: VolumePoint[] | null;
   origin: ClipOrigin;
+  /** When the take was added to the cue. */
+  createdAt: string;
   /** The level was set automatically from the lane (auto), or set so but held back by the limits (limited); null otherwise. */
   levelAuto: 'auto' | 'limited' | null;
   assetDurationMs: number | null;
@@ -673,6 +675,7 @@ export async function clipsOfCues(q: Q, cueIds: string[]): Promise<Map<string, C
       speedPoints: clip.speedPoints,
       pitchPoints: clip.pitchPoints,
       origin: clip.origin,
+      createdAt: clip.createdAt,
       levelAuto: clip.levelAuto,
       peaks: assetPeaks.assetId,
     })
@@ -701,6 +704,7 @@ export async function clipsOfCues(q: Q, cueIds: string[]): Promise<Map<string, C
       speedPoints: pointsOf(r.speedPoints),
       pitchPoints: pointsOf(r.pitchPoints),
       origin: r.origin,
+      createdAt: r.createdAt.toISOString(),
       levelAuto: r.levelAuto ?? null,
       assetDurationMs: typeof dur === 'number' ? dur : null,
       status: r.status,

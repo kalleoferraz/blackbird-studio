@@ -1,0 +1,3 @@
+ALTER TABLE `clip` MODIFY COLUMN `origin` enum('human-recorded','generated','voice-converted','uploaded') NOT NULL;--> statement-breakpoint
+ALTER TABLE `generation` ADD `source_asset_id` char(26) character set ascii collate ascii_bin;--> statement-breakpoint
+ALTER TABLE `generation` ADD CONSTRAINT `generation_source_asset_id_asset_id_fk` FOREIGN KEY (`source_asset_id`) REFERENCES `asset`(`id`) ON DELETE set null ON UPDATE no action;

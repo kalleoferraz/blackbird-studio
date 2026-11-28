@@ -2,6 +2,7 @@
 // clone one from the Voice Samples folder, and the "Voice Settings": directions as text plus sliders.
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentSink } from './contentSink.ts';
+import { RegenerateDialog } from './RegenerateSpeeches.tsx';
 import { ApiError, api, uploadFile } from './api.ts';
 import type { Character, LibFile, LibListing, SegmentContent, VoiceSettings } from './types.ts';
 import { Confirm, Dialog, errorText, useLocalState } from './ui.tsx';
@@ -82,6 +83,7 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
   const [clone, setClone] = useState(false);
   const [design, setDesign] = useState(false);
   const [manage, setManage] = useState(false);
+  const [regen, setRegen] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -173,6 +175,8 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
           title={!v ? 'Choose a voice first' : playing ? 'Stop' : pending ? 'Play the take again' : cueId ? 'Play the selected cue in this voice with these settings (uses credits)' : 'Select a cue in the script'}
           aria-label="Play the selected cue in this voice" onClick={() => void tryIt()}>
           {trying ? <span className="ic-wait">…</span> : playing ? ICON.stop : ICON.sample}</button>
+        <button type="button" className="voice-ic voice-try" disabled={!canEdit || !v || !!pending || trying}
+          title={v ? 'Regenerate speeches with this voice…' : 'Choose a voice first'} aria-label="Regenerate speeches with this voice" onClick={() => setRegen(true)}>{ICON.regenerate}</button>
         {pending && <>
           <button type="button" className="voice-ic keep-yes" title="Save this take for the cue" aria-label="Save the take" onClick={() => void keep(true)}>{ICON.check}</button>
           <button type="button" className="voice-ic keep-no" title="Ignore this take" aria-label="Ignore the take" onClick={() => void drop()}>{ICON.exclude}</button>
@@ -185,6 +189,7 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
       {picker && <VoicePicker projectId={projectId} character={character} onClose={() => setPicker(false)} onSaved={(c) => { setPicker(false); onSaved(c); }} onCharacterChanged={onSaved} />}
       {design && <DesignDialog projectId={projectId} character={character} onClose={() => setDesign(false)} onSaved={(c) => { setDesign(false); onSaved(c); }} />}
       {clone && character.folder && <CloneDialog projectId={projectId} character={character} onClose={() => setClone(false)} onSaved={(c) => { setClone(false); onSaved(c); }} />}
+      {regen && <RegenerateDialog projectId={projectId} character={character} direction={direction.trim() || null} settings={clean(settings)} onClose={() => setRegen(false)} />}
       {manage && v && <ManageClone projectId={projectId} voiceId={v.id} character={character} onClose={() => setManage(false)}
         onChanged={(ch) => onSaved(ch === 'removed' ? { ...character, voice: null } : { ...character, voice: { ...v, name: ch.name } })} />}
     </section>
@@ -241,6 +246,8 @@ const ICON = {
   manage: svg(<><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>),
   include: svg(<path d="M9 14l-5-5 5-5M4 9h10.5a5.5 5.5 0 010 11H11" />),
   exclude: svg(<path d="M7 7l10 10M17 7L7 17" />),
+  // Lines of a script with a circular arrow: speak many cues again.
+  regenerate: svg(<><path d="M3.5 6h9M3.5 10.5h7M3.5 15h5" /><path d="M20 13a5 5 0 1 1-1.6-3.7" /><path d="M19.2 6.5l-.6 3.2-3.1-.8" /></>),
 };
 
 /** A round icon button with its meaning in the tooltip and for screen readers. */

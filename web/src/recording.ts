@@ -22,7 +22,8 @@ export async function recordTake(o: {
   seek: () => void;
   /** Shows the recording for trimming; resolves with the part to keep, or null to throw the take away. */
   review: (take: Take) => Promise<{ fromMs: number; toMs: number } | null>;
-  upload: (wav: Blob) => Promise<void>;
+  /** `mic`: the microphone's name and sample rate, to be kept with the file. */
+  upload: (wav: Blob, mic: { device: string; rate: number }) => Promise<void>;
   onError: (message: string) => void;
 }): Promise<void> {
   const { store, cueId } = o;
@@ -89,7 +90,7 @@ export async function recordTake(o: {
     if (take.durationMs < MIN_TAKE_MS) o.onError('That recording was too short to keep.');
     else {
       const keep = await o.review(take);
-      if (keep) await o.upload(encodeWav(take, keep.fromMs, keep.toMs));
+      if (keep) await o.upload(encodeWav(take, keep.fromMs, keep.toMs), { device: take.device ?? '', rate: take.rate });
     }
   } catch (e) {
     o.onError(`The take could not be saved: ${errorText(e)}`);
