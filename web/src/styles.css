@@ -549,29 +549,7 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 .avatar.xl { width: 192px; height: auto; aspect-ratio: 1 / 1; max-width: 100%; font-size: .85rem; border-width: 4px; }
 .picture-pick { padding: 0; position: relative; background: var(--bg, transparent); cursor: pointer; }
 .pick-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); color: #fff; font-size: .9rem; opacity: 0; transition: opacity .15s; }
-.picture-pick:hover .pick-overlay, .picture-pick:focus-within .pick-overlay { opacity: 1; pointer-events: auto; }
-/* Two actions in the circle: hidden ones take no taps, so the first tap on a phone only shows them */
-.pick-overlay { flex-direction: column; gap: 8px; pointer-events: none; border-radius: 50%; }
-.pick-overlay button { min-width: 62%; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.6); background: rgba(0,0,0,.35); color: #fff; font-size: .85rem; cursor: pointer; }
-.pick-overlay button:hover, .pick-overlay button:focus-visible { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-.picture-pick:focus { outline: none; }
-
-/* Generate image dialog */
-.imggen textarea { width: 100%; }
-.imggen-opts { gap: 12px; flex-wrap: wrap; }
-.imggen-opts label { flex: 1; min-width: 160px; }
-.imggen-refs { margin: 10px 0; }
-.imggen-toggle { background: none; border: none; padding: 4px 0; color: var(--text); cursor: pointer; font: inherit; }
-.imggen-filter { width: 100%; margin: 6px 0; }
-.imggen-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-height: 260px; overflow-y: auto; padding: 2px; }
-.imggen-thumb { position: relative; padding: 0; border: 2px solid var(--line); border-radius: 6px; background: var(--bg, transparent); overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
-.imggen-thumb img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; }
-.imggen-thumb.on { border-color: var(--primary); }
-.imggen-thumb:disabled { opacity: .4; cursor: default; }
-.imggen-name { font-size: .7rem; padding: 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.imggen-no { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: .75rem; display: flex; align-items: center; justify-content: center; }
-.imggen-result { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 10px 0; }
-.imggen-result img { max-width: 100%; max-height: 360px; border-radius: 8px; }
+.picture-pick:hover .pick-overlay, .picture-pick:focus-visible .pick-overlay { opacity: 1; }
 .char-section { margin: 18px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); font-size: .95rem; }
 .placeholder-img { opacity: .3; }
 

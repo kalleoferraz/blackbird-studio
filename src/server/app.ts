@@ -12,7 +12,6 @@ import { registerTransferRoutes } from './transfer.js';
 import { registerUi } from './ui.js';
 import { registerVoiceAdminRoutes } from './voice-admin.js';
 import { registerVoiceRoutes } from './voices.js';
-import { registerImageGenerationRoutes } from './image-generation.js';
 
 export function buildApp(): FastifyInstance {
   // The host sits behind a proxy: trust it for the client address (login rate limit). A forged
@@ -37,7 +36,6 @@ export function buildApp(): FastifyInstance {
   registerStoryRoutes(app);
   registerCharacterRoutes(app);
   registerVoiceRoutes(app);
-  registerImageGenerationRoutes(app);
   registerLibraryRoutes(app);
   registerNoteRoutes(app);
   registerSnapshotRoutes(app);

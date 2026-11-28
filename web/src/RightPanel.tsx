@@ -7,7 +7,6 @@ import { CHARACTER_DRAG, ColourPicker, Confirm, Dialog, errorText, useLocalState
 import { nextColour } from '../../src/shared/palette.ts';
 import { Initials } from './characterArt.tsx';
 import { CharacterVoice } from './CharacterVoice.tsx';
-import { GenerateImage } from './GenerateImage.tsx';
 
 /** What the Characters tab is editing: null = the list; {} = a new character; {character} = that character. */
 export type CharacterDialogState = null | { character?: Character; then?: (c: Character) => void };
@@ -34,7 +33,6 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [pictureId, setPictureId] = useState<string | null>(current?.pictureAssetId ?? null);
   const [libShow, setLibShow] = useState(0);
-  const [generate, setGenerate] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!file) { setPreviewUrl(null); return; }
@@ -107,21 +105,16 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   const pictureButton = (
     <>
       <div className={'picture-wrap' + (editingNow ? ' editing' : '')}>
-        {/* The circle shows two actions on hover (or when tapped on a phone): pick a file, or generate an image. */}
-        <div className="avatar xl picture-pick" style={{ borderColor: shownColour }} tabIndex={0}>
+        <button type="button" className="avatar xl picture-pick" style={{ borderColor: shownColour }} onClick={() => fileInput.current?.click()}
+          title={shownPicture ? 'Replace image' : 'Choose image'}>
           {shownPicture ? <img src={shownPicture} alt="" />
             : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={shownName} colour={shownColour} /></>}
-          <span className="pick-overlay">
-            <button type="button" onClick={() => fileInput.current?.click()}>{shownPicture ? 'Replace image' : 'Choose image'}</button>
-            {!readOnly && <button type="button" onClick={() => setGenerate(true)}>Generate image</button>}
-          </span>
-        </div>
+          <span className="pick-overlay">{shownPicture ? 'Replace image' : 'Choose image'}</span>
+        </button>
         {shownPicture && <button type="button" className="picture-remove" title="Remove picture" aria-label="Remove picture" onClick={() => void removePicture()}>×</button>}
       </div>
       <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void choosePicture(f); e.target.value = ''; }} />
-      {generate && <GenerateImage projectId={projectId} name={shownName} description={(editingNow ? description : current?.description) ?? ''}
-        onUse={(f) => choosePicture(f)} onClose={() => setGenerate(false)} />}
     </>);
   return (
     <div className="panel-body char-editor">
