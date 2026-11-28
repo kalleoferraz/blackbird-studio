@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 
@@ -19,6 +19,8 @@ export interface BlobStore {
   listDirs(projectId: string, relPath: string): Promise<string[]>;
   /** Removes a directory and everything in it. */
   removeDir(projectId: string, relPath: string): Promise<void>;
+  /** Removes a directory only when nothing is in it; says whether it did. */
+  removeEmptyDir(projectId: string, relPath: string): Promise<boolean>;
   /** Removes the whole library of a media project. */
   removeProject(projectId: string): Promise<void>;
   /** Every file of a media project's library, as paths relative to it written with `/` (sorted; empty when there is no library). */
@@ -106,6 +108,20 @@ export class LocalDiskBlobStore implements BlobStore {
     const clean = cleanPath(relPath);
     if (!clean) throw new Error('refusing to remove the library root');
     await rm(this.abs(projectId, clean), { recursive: true, force: true });
+  }
+
+  async removeEmptyDir(projectId: string, relPath: string): Promise<boolean> {
+    const clean = cleanPath(relPath);
+    if (!clean) throw new Error('refusing to remove the library root');
+    try {
+      const full = this.abs(projectId, clean);
+      // The file macOS leaves in folders it has shown does not count as content.
+      if ((await readdir(full)).every((n) => n === '.DS_Store')) await rm(path.join(full, '.DS_Store'), { force: true });
+      await rmdir(full);
+      return true;
+    } catch {
+      return false; // not empty, or not there
+    }
   }
 
   async removeProject(projectId: string): Promise<void> {

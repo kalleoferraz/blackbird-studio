@@ -13,6 +13,7 @@ import { MAX_UPLOAD, removeFiles, storeFile, type AssetRow } from '../library/fi
 import { usageOf } from './library.js';
 import { chapterIndexLabel } from '../library/managed.js';
 import { storylineName, takeKind } from '../library/storyline.js';
+import { renameStorylineFolders, storylineState } from '../library/storyline-sync.js';
 import { accessTo, accessToEntity, checkId } from './access.js';
 import { assetLoudness, autoLevel, measureBytes, saveLoudness } from './levels.js';
 import { authenticate } from './auth-routes.js';
@@ -176,14 +177,23 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     id: string,
     fn: (tx: Tx, projectId: string) => Promise<Record<string, unknown> | void>,
   ) {
-    return inTransaction(async (tx) => {
-      let projectId = id;
-      if (kind === 'project') await accessTo(tx, userId(request), id, { edit: true });
-      else projectId = (await accessToEntity(tx, userId(request), kind, id, { edit: true })).projectId;
-      const extra = (await fn(tx, projectId)) ?? {};
-      await touchProject(tx, projectId, userId(request));
-      return { ...(await storyOf(tx, projectId)), ...extra };
-    });
+    let putBack: (() => Promise<void>) | undefined;
+    try {
+      return await inTransaction(async (tx) => {
+        let projectId = id;
+        if (kind === 'project') await accessTo(tx, userId(request), id, { edit: true });
+        else projectId = (await accessToEntity(tx, userId(request), kind, id, { edit: true })).projectId;
+        const storyline = await storylineState(tx, projectId);
+        const extra = (await fn(tx, projectId)) ?? {};
+        // A new title or order renames the Storyline folders with it.
+        putBack = await renameStorylineFolders(tx, projectId, storyline);
+        await touchProject(tx, projectId, userId(request));
+        return { ...(await storyOf(tx, projectId)), ...extra };
+      });
+    } catch (e) {
+      await putBack?.();
+      throw e;
+    }
   }
 
   app.get('/api/projects/:id/story', auth, async (request) => {

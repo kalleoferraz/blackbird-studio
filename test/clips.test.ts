@@ -176,6 +176,47 @@ describe('clips', () => {
     assert.equal((await rec(Buffer.from('not audio at all'))).status >= 400, true);
   });
 
+  it('renames the Storyline folders when a chapter or segment is renamed or moved', async () => {
+    const story = (await call('ann', 'GET', `/api/projects/${ids.p}/story`)).body;
+    const ch = story.chapters[0];
+    const sg = ch.segments[0];
+    const cueId = await sfxCue('Moves along');
+    const r = await call('ann', 'POST', `/api/cues/${cueId}/recording`, wavFile({ seconds: 1, seed: 88, sampleRate: 48000, channels: 1, bits: 24 }), { 'content-type': 'application/octet-stream' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const pathNow = async () => (await call('ann', 'GET', `/api/segments/${sg.id}`)).body.scenes.flatMap((s: any) => s.cues).find((c: any) => c.id === cueId);
+    const where = async () => {
+      const cue = await pathNow();
+      const { withDb } = await import('../src/db/client.js');
+      const { asset, clip } = await import('../src/db/schema.js');
+      const { eq } = await import('drizzle-orm');
+      const row = (await withDb((db) => db.select({ p: asset.path, light: asset.lightweightPath, projectId: asset.projectId }).from(clip).innerJoin(asset, eq(asset.id, clip.assetId)).where(eq(clip.id, cue.clipId))))[0]!;
+      const { blobStore } = await import('../src/storage/blob-store.js');
+      assert.ok((await blobStore().size(row.projectId, row.p)) !== null, `on disk: ${row.p}`);
+      return row.p;
+    };
+    const name = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+    const first = await where();
+    const long = 'A chapter with a rather long title';
+    assert.equal((await call('ann', 'PATCH', `/api/chapters/${ch.id}`, { title: long })).status, 200);
+    const renamed = await where();
+    assert.ok(renamed.startsWith(`Storyline/01 - ${long}/01 - `), renamed);
+    assert.equal(name(renamed), name(first));
+    // Letter case only, then the segment's title.
+    await call('ann', 'PATCH', `/api/chapters/${ch.id}`, { title: long.toUpperCase() });
+    assert.ok((await where()).startsWith(`Storyline/01 - ${long.toUpperCase()}/`));
+    await call('ann', 'PATCH', `/api/segments/${sg.id}`, { title: 'Opening of the story' });
+    assert.ok((await where()).startsWith(`Storyline/01 - ${long.toUpperCase()}/01 - Opening of the story/`));
+    // A new first segment moved above it takes number 01.
+    const added = (await call('ann', 'POST', `/api/chapters/${ch.id}/segments`, { title: 'Prelude' })).body.created;
+    await call('ann', 'POST', `/api/segments/${added}/move`, { chapterId: ch.id, position: 1 });
+    assert.ok((await where()).includes('/02 - Opening of the story/'));
+    assert.equal((await call('ann', 'DELETE', `/api/segments/${added}`)).status, 200);
+    assert.ok((await where()).includes('/01 - Opening of the story/'));
+    await call('ann', 'PATCH', `/api/segments/${sg.id}`, { title: sg.title });
+    await call('ann', 'PATCH', `/api/chapters/${ch.id}`, { title: ch.title });
+    assert.equal(await where(), first);
+  });
+
   it('stores a recorded WAV as the master and the worker derives the MP3 copy', async () => {
     const cueId = await sfxCue('Wav take');
     const wav = wavFile({ seconds: 2, seed: 51, sampleRate: 48000, channels: 1, bits: 24 });

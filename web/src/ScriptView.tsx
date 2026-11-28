@@ -81,6 +81,14 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   const panelCharacters = useMemo(() => inOrder(characters, charOrder.current?.ids ?? []), [characters]);
   const loadStory = useCallback(async () => setStory(await api<Story>('GET', `/api/projects/${projectId}/story`)), [projectId]);
 
+  // A new chapter or segment title or order renames the Storyline folders: the Library reads them again.
+  const folderKey = story ? JSON.stringify(story.chapters.map((c) => [c.index, c.title, c.segments.map((s) => [s.id, s.title])])) : '';
+  const lastFolderKey = useRef('');
+  useEffect(() => {
+    if (lastFolderKey.current && folderKey && lastFolderKey.current !== folderKey) window.dispatchEvent(new Event('library-changed'));
+    lastFolderKey.current = folderKey;
+  }, [folderKey]);
+
   const loadNotes = useCallback(async () => {
     try { setNotes((await api<{ notes: NoteItem[] }>('GET', `/api/projects/${projectId}/notes`)).notes); } catch (e) { setError(errorText(e)); }
   }, [projectId]);

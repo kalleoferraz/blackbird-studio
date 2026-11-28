@@ -305,9 +305,9 @@ storyline/{00A..00Z | 01..99} - {chapter}/{01..99} - {segment}/{01..99}.{MMSS} -
 
 - Chapter index: `00A` to `00Z` for introductory chapters, `01` to `99` for the others. Segment index and scene index start at `01`, with two digits. Alphabetical order is chronological order.
 - `MMSS` is the cue's start within its scene (minutes and seconds). The last part says how the take was made and counts it (2026-11-20): `R` for a recorded take, `G` for a generated one (text to speech, sound effect, music or voice changer), then its number among the cue's takes of that kind, from 1, such as `(R2)` or `(G1)`; a name a kept file already has is skipped. The clip's own number ("Take N" in the menu) is unchanged. Files named before this keep their `({n})` names.
-- Chapter, segment, lane and the text part are sanitized to plain ASCII (accents transliterated, unsafe characters dropped); chapter, segment and lane are cut to 10 characters and the text part to 30 (raised from 10 on 2026-11-20); an empty result becomes "untitled". The path is at most about 110 characters.
+- Chapter, segment, lane and the text part are sanitized to plain ASCII (accents transliterated, unsafe characters dropped); chapter and segment are cut to 80 characters (raised from 10 on 2026-11-28), lane to 10 and the text part to 30 (raised from 10 on 2026-11-20); an empty result becomes "untitled". The path stays within 255 characters.
 - If two names still collide, the app replaces the end of the title part with a short ID so the length cap holds. Paths are unique per media project.
-- Reordering chapters, segments or scenes, and renaming chapters, segments or lanes, rename the folders and files and update the asset paths. A character rename renames its `characters/{name}` folder; a lane keeps the name it copied.
+- Reordering chapters, segments or scenes, and renaming chapters, segments or lanes, rename the folders and files and update the asset paths. Built for chapters and segments (2026-11-28): renaming one, moving it, marking a chapter introductory or removing an earlier one renames the folders of the segments whose name changes, which also gives older folders the current rule. A folder belongs to the segment whose takes use its files (by its name when none do); files keep their names, and a removed segment's files stay where they are. A character rename renames its `characters/{name}` folder; a lane keeps the name it copied.
 
 **Name collisions and Replace**
 
@@ -601,7 +601,7 @@ The Drive spike (listing a folder and uploading a small file with a service acco
 - [ ] Lanes (proposed): no manual lane creation in v1; a renamed lane stops being automatic (recolouring does not); dragging a cue between lanes of the same type changes its character.
 - [ ] Project size: computed on read (proposed) or cached on the project?
 - [ ] Which library folder holds the character pictures? (The cover is decided: `cover.{ext}` at the library root; a dedicated folder may come later.)
-- [ ] Storyline folders and files are not renamed when chapters, segments or scenes are reordered or renamed (section 6 says they are; not built yet).
+- [ ] Storyline file names are not changed when scenes are reordered or lanes renamed (section 6 says they are; chapter and segment folders are renamed since 2026-11-28).
 - [ ] Playback applies no gain above 0 dB (the volume is capped at 1).
 - [ ] The cue's take list in the Script View does not refresh after a take is deleted in the Library, until the next edit or reload.
 - [ ] The timeline panel is not built (built in stages: read-only, then drag, resize, trim and slip, with a record button on the track).

@@ -1,7 +1,7 @@
 /**
  * Where a take made in a cue goes (Bible, section 6, Storyline naming):
  *   Storyline/{chapter index} - {chapter}/{segment no.} - {segment}/{scene no.}.{MMSS} - {lane} - {text} ({R|G}{n}).ext
- * Title parts are plain ASCII: the chapter, segment and lane at most 10 characters, the cue's text at most 30.
+ * Title parts are plain ASCII: the chapter and segment at most 80 characters, the lane at most 10, the cue's text at most 30.
  * R marks a recorded take, G a generated one (text to speech, sound effect, music or voice changer); n counts the
  * cue's takes of that kind (2026-11-20).
  */
@@ -14,6 +14,8 @@ import { STORYLINE, chapterIndexLabel } from './managed.js';
 const PART_MAX = 10;
 /** The cue's text gets more room, so a take's file name says which line it is. */
 export const TEXT_PART_MAX = 30;
+/** Chapter and segment titles are kept whole up to here, which leaves the path within its 255 characters (2026-11-28). */
+export const TITLE_PART_MAX = 80;
 
 /** Plain ASCII, no unsafe characters, at most `max` characters (10 by default); empty becomes "untitled". */
 export function sanitizePart(input: string, max = PART_MAX): string {
@@ -29,6 +31,13 @@ export function sanitizePart(input: string, max = PART_MAX): string {
 }
 
 const two = (n: number) => String(n).padStart(2, '0');
+
+/** The folder of a segment's takes. `chapterIndex` is the label of chapterIndexLabel. */
+export const storylineFolder = (chapterIndex: string, chapterTitle: string, segmentNo: number, segmentTitle: string): string => [
+  STORYLINE,
+  `${chapterIndex} - ${sanitizePart(chapterTitle, TITLE_PART_MAX)}`,
+  `${two(segmentNo)} - ${sanitizePart(segmentTitle, TITLE_PART_MAX)}`,
+].join('/');
 
 export type TakeKind = 'R' | 'G';
 /** R for a recorded take, G for every other origin (generated, voice-converted). */
@@ -69,11 +78,7 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
   );
   const sec = Math.floor(row.startMs / 1000);
   const mmss = two(Math.floor(sec / 60)) + two(sec % 60);
-  const folder = [
-    STORYLINE,
-    `${chapterIndexLabel(row.chapterPos, row.intro, introCount)} - ${sanitizePart(row.chapterTitle)}`,
-    `${two(row.segPos)} - ${sanitizePart(row.segTitle)}`,
-  ].join('/');
+  const folder = storylineFolder(chapterIndexLabel(row.chapterPos, row.intro, introCount), row.chapterTitle, row.segPos, row.segTitle);
   const stem = `${two(row.scenePos)}.${mmss} - ${sanitizePart(row.lane)} - ${sanitizePart(row.text, TEXT_PART_MAX)}`;
   const origins = kind === 'R' ? ['human-recorded'] as const : ['generated', 'voice-converted'] as const;
   const have = Number((await q.select({ n: count() }).from(clip).where(and(eq(clip.cueId, cueId), inArray(clip.origin, [...origins]))))[0]?.n ?? 0);
