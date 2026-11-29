@@ -4,7 +4,7 @@ import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
 import { isAdminEmail, normalizeEmail } from '../auth/accounts.js';
-import { asset, chapter, character, clip, cue, lane, membership, note, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
+import { asset, chapter, character, clip, cue, lane, membership, note, reference, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
 import { NARRATOR_COLOUR } from '../shared/palette.js';
 import { LANGUAGES, languageProfile } from '../shared/languages.js';
 import { readCoverCrop } from '../shared/cover.js';
@@ -227,6 +227,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
       // it is already deleting from (notes: root cascades, reply-to sets null; cues and clips point at each other).
       await tx.update(note).set({ rootNoteId: null, replyToNoteId: null }).where(eq(note.projectId, id));
       await tx.delete(note).where(eq(note.projectId, id));
+      await tx.delete(reference).where(eq(reference.projectId, id));
       const scenes = tx.select({ id: scene.id }).from(scene).innerJoin(segment, eq(scene.segmentId, segment.id)).innerJoin(chapter, eq(segment.chapterId, chapter.id)).where(eq(chapter.projectId, id));
       await tx.update(cue).set({ clipId: null }).where(inArray(cue.sceneId, scenes));
       await tx.delete(clip).where(inArray(clip.cueId, tx.select({ id: cue.id }).from(cue).where(inArray(cue.sceneId, scenes))));

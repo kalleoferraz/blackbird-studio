@@ -13,6 +13,7 @@ export interface Rows {
   cues: Record<string, unknown>[];
   clips: Record<string, unknown>[];
   notes: Record<string, unknown>[];
+  references?: Record<string, unknown>[];
   /** How generated takes were made (optional for callers that predate it). */
   generations?: Record<string, unknown>[];
   /** Sound-effect cues' generation settings. */
@@ -95,7 +96,9 @@ export function buildProjectJson(rows: Rows): string {
     project: omit(rows.project, ['revision', 'dirtySince', 'lastEditedAt', 'activeSessionId']),
     characters: [...(rows.characters as Obj[])].sort((a, b) => Number(b.isNarrator) - Number(a.isNarrator) || a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map((c) => omit(c, ['projectId'])),
     chapters: tree,
-    notes: [...(rows.notes as Obj[])].sort((a, b) => a.id.localeCompare(b.id)).map((n) => omit(n, ['projectId'])),
+    // refKey and link left the note with the references (2026-11-29).
+    notes: [...(rows.notes as Obj[])].sort((a, b) => a.id.localeCompare(b.id)).map((n) => omit(n, ['projectId', 'refKey', 'link'])),
+    references: sortedReferences(rows).map((r) => omit(r, ['projectId'])),
     assets: [...(rows.assets as Obj[])].sort((a, b) => a.path.localeCompare(b.path)).map((a) => omit(a, ['projectId', 'claimedBy', 'claimedAt', 'attempts'])),
     ...(rows.voiceExclusions?.length ? { voiceExclusions: [...(rows.voiceExclusions as Obj[])].sort((a, b) => a.voiceId.localeCompare(b.voiceId)).map((x) => omit(x, ['projectId', 'createdByUserId'])) } : {}),
   });
@@ -150,6 +153,49 @@ export function buildMarkdownFiles(rows: Rows): Record<string, string> {
   return files;
 }
 
+const sortedReferences = (rows: Rows): Obj[] => [...((rows.references ?? []) as Obj[])].sort((a, b) => a.refKey.toLowerCase().localeCompare(b.refKey.toLowerCase()) || a.id.localeCompare(b.id));
+
+/** Where a note sits, in words, for the generated lists. */
+function placeNames(rows: Rows): (n: Obj) => string {
+  const byId = (list: Record<string, unknown>[]) => new Map((list as Obj[]).map((x) => [x.id as string, x]));
+  const chapters = byId(rows.chapters), segments = byId(rows.segments), scenes = byId(rows.scenes), cues = byId(rows.cues);
+  const characters = byId(rows.characters), assets = byId(rows.assets);
+  const indexes = chapterIndexes(rows.chapters as Obj[]);
+  const chapter = (id: string) => `Chapter ${indexes.get(id)} · ${chapters.get(id)?.title ?? ''}`;
+  const segment = (id: string) => `${chapter(segments.get(id)!.chapterId)} › ${segments.get(id)!.title}`;
+  const scene = (id: string) => `${segment(scenes.get(id)!.segmentId)} › Scene ${scenes.get(id)!.position}`;
+  const short = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 60);
+  return (n) => {
+    if (n.chapterId) return chapter(n.chapterId);
+    if (n.segmentId) return segment(n.segmentId);
+    if (n.sceneId) return scene(n.sceneId);
+    if (n.cueId) return `${scene(cues.get(n.cueId)!.sceneId)} › “${short(String(cues.get(n.cueId)!.textMd ?? ''))}”`;
+    if (n.characterId) return `Character ${characters.get(n.characterId)?.name ?? ''}`;
+    if (n.assetId) return `File ${assets.get(n.assetId)?.path ?? ''}`;
+    return 'Media project';
+  };
+}
+
+/** References.md: every source once, sorted by key, with the places that use it. */
+export function buildReferencesMarkdown(rows: Rows): string {
+  const place = placeNames(rows);
+  const out = ['# References'];
+  const notes = [...(rows.notes as Obj[])].sort((a, b) => a.id.localeCompare(b.id));
+  for (const r of sortedReferences(rows)) {
+    out.push('', `## ${r.refKey}`);
+    if (r.link) out.push('', `<${r.link}>`);
+    if (String(r.textMd).trim()) out.push('', String(r.textMd).trim());
+    const uses = notes.filter((n) => n.referenceId === r.id);
+    out.push('');
+    if (!uses.length) out.push('_Unused._');
+    for (const n of uses) {
+      const comment = String(n.textMd ?? '').replace(/\s+/g, ' ').trim();
+      out.push(`- ${place(n)}${comment ? `: ${comment}` : ''}`);
+    }
+  }
+  return out.join('\n') + '\n';
+}
+
 export function buildSnapshotFiles(rows: Rows): Record<string, string> {
-  return { 'Project.json': buildProjectJson(rows), ...buildMarkdownFiles(rows) };
+  return { 'Project.json': buildProjectJson(rows), 'References.md': buildReferencesMarkdown(rows), ...buildMarkdownFiles(rows) };
 }

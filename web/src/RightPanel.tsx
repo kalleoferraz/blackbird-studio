@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { LibraryPanel, type FileCue, type LibFocus } from './Library.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
+import { CharacterNoteIcons, useNotes } from './notesContext.tsx';
 import type { Character, LibListing, NoteFocus, NoteItem, NoteRequest, Story } from './types.ts';
 import { CHARACTER_DRAG, ColourPicker, Confirm, Dialog, errorText, useLocalState } from './ui.tsx';
 import { nextColour } from '../../src/shared/palette.ts';
@@ -34,6 +35,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   const [pictureId, setPictureId] = useState<string | null>(current?.pictureAssetId ?? null);
   const [libShow, setLibShow] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
+  const noteInfo = useNotes();
   useEffect(() => {
     if (!file) { setPreviewUrl(null); return; }
     const u = URL.createObjectURL(file);
@@ -129,8 +131,10 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
             </div>
           </div>
           {error && <p className="error">{error}</p>}
+          <div className="char-notes"><CharacterNoteIcons characterId={current.id} /></div>
           {!readOnly && <div className="row char-view-actions">
             <button type="button" onClick={startEdit}>Edit</button>
+            <button type="button" onClick={() => noteInfo.add({ kind: 'character', id: current.id }, `character “${current.name}”`)}>Add note</button>
           </div>}
         </>
       ) : (
@@ -170,6 +174,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   libFocus: LibFocus | null; onLibFocused: () => void;
 }) {
   const [remove, setRemove] = useState<Character | null>(null);
+  const removeNotes = remove ? notes.filter((n) => !n.rootNoteId && n.target?.kind === 'character' && n.target.id === remove.id).length : 0;
   // An image called profile_placeholder in the Characters folder stands in (faded) for characters without a picture.
   const [placeholder, setPlaceholder] = useState<string | null>(null);
   const loadPlaceholder = () => {
@@ -216,6 +221,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
                     : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={c.name} colour={c.colour} /></>}
                 </span>
                 <div className="char-name">{c.name}</div>
+                <div className="char-notes"><CharacterNoteIcons characterId={c.id} /></div>
               </div>))}
             {!readOnly && (
               <div className="char-card clickable" role="button" tabIndex={0} title="Add character" onClick={() => openDialog({})}
@@ -225,7 +231,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
               </div>)}
           </div>
         </div>)}
-      {remove && <Confirm title="Remove character" danger confirmLabel="Remove" message={`Remove ${remove.name}?`}
+      {remove && <Confirm title="Remove character" danger confirmLabel="Remove" message={`Remove ${remove.name}?${removeNotes ? ` Its ${removeNotes === 1 ? 'note is' : `${removeNotes} notes are`} deleted too.` : ''}`}
         onConfirm={async () => {
           try { await api('DELETE', `/api/characters/${remove.id}`); onCharacters(); if (editor) onCloseEditor(); }
           catch (e: any) { onError(e.code === 'in_use' ? `${remove.name} is still used: ${e.message}` : errorText(e)); }

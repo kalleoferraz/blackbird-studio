@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
-import { asset, assetPeaks, chapter, character, clip, cue, cueSfx, generation, voiceExclusion, lane, membership, note, project, scene, segment } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, cueSfx, generation, voiceExclusion, lane, membership, note, project, reference, scene, segment } from '../db/schema.js';
 import { parseVoiceSettings } from '../voice/character-voice.js';
 import { isOutputFormat, type VoiceSettings } from '../shared/voice.js';
 import { readCoverCrop } from '../shared/cover.js';
@@ -139,7 +139,10 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
     };
   });
   for (const [id, i] of assetNo) targets.set(id, { kind: 'asset', path: [i] });
+  for (const [id, i] of charNo) targets.set(id, { kind: 'character', path: [i] });
   const noteNo = new Map(notes.map((n, i) => [n.id, i]));
+  const references = await q.select().from(reference).where(eq(reference.projectId, projectId)).orderBy(asc(reference.refKey));
+  const referenceNo = new Map(references.map((r, i) => [r.id, i]));
 
   return {
     format: FORMAT,
@@ -163,11 +166,12 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
     })),
     chapters: chapterOut,
     voiceExclusions: excluded.map((x) => ({ voiceId: x.voiceId, source: x.source, name: x.name, info: x.info, publicOwnerId: x.publicOwnerId, previewUrl: x.previewUrl })),
+    references: references.map((r) => ({ refKey: r.refKey, link: r.link, text: r.textMd, createdAt: iso(r.createdAt) })),
     notes: notes.map((n) => {
       const target =
-        n.chapterId ?? n.segmentId ?? n.sceneId ?? n.cueId ?? n.assetId;
+        n.chapterId ?? n.segmentId ?? n.sceneId ?? n.cueId ?? n.assetId ?? n.characterId;
       return {
-        type: n.type, authorKind: n.authorKind, text: n.textMd, refKey: n.refKey, link: n.link,
+        type: n.type, authorKind: n.authorKind, text: n.textMd, reference: n.referenceId === null ? null : referenceNo.get(n.referenceId) ?? null,
         doneAt: iso(n.doneAt), createdAt: iso(n.createdAt), editedAt: iso(n.editedAt), deletedAt: iso(n.deletedAt),
         target: target ? targets.get(target) ?? null : null,
         root: n.rootNoteId === null ? null : noteNo.get(n.rootNoteId) ?? null,
@@ -269,10 +273,11 @@ function parseSfx(v: unknown, w: string): ParsedSfx | null {
   return { prompt: str(o.prompt, `${w}.prompt`, 450), durationMs: optInt(o.durationMs, `${w}.durationMs`, 500, 30_000), loop: bool(o.loop ?? false, `${w}.loop`),
     promptInfluence: pi as number, model: str(o.model, `${w}.model`, 64) };
 }
+interface ParsedReference { refKey: string; link: string | null; text: string; createdAt: Date | null }
 interface ParsedNote {
-  type: 'comment' | 'reference' | 'task'; authorKind: 'user' | 'system' | 'llm'; text: string; refKey: string | null; link: string | null;
+  type: 'comment' | 'reference' | 'task'; authorKind: 'user' | 'system' | 'llm'; text: string; reference: number | null;
   doneAt: Date | null; createdAt: Date; editedAt: Date | null; deletedAt: Date | null;
-  target: { kind: 'chapter' | 'segment' | 'scene' | 'cue' | 'asset'; path: number[] } | null; root: number | null; replyTo: number | null;
+  target: { kind: 'chapter' | 'segment' | 'scene' | 'cue' | 'asset' | 'character'; path: number[] } | null; root: number | null; replyTo: number | null;
 }
 
 export function parseBundle(raw: unknown) {
@@ -423,6 +428,7 @@ export function parseBundle(raw: unknown) {
   const exists = (kind: string, path: number[]): boolean => {
     const [ci, si, sci, qi] = path;
     if (kind === 'asset') return path.length === 1 && ci! < assets.length;
+    if (kind === 'character') return path.length === 1 && ci! < chars.length;
     const ch = chapters[ci!];
     if (kind === 'chapter') return path.length === 1 && !!ch;
     const sg = ch?.segments[si!];
@@ -432,25 +438,48 @@ export function parseBundle(raw: unknown) {
     return kind === 'cue' && path.length === 4 && !!sc?.cues[qi!];
   };
   const seenRef = new Set<string>();
+  const references: ParsedReference[] = [];
+  const addReference = (r: ParsedReference, w: string) => {
+    if (seenRef.has(r.refKey.toLowerCase())) fail(`${w}.refKey`, 'used twice');
+    seenRef.add(r.refKey.toLowerCase());
+    if (r.link !== null && !/^https?:\/\//i.test(r.link)) fail(`${w}.link`, 'expected an http or https address');
+    return references.push(r) - 1;
+  };
+  // Files made before references had a list of their own carry the key and link on the note.
+  const listed = b.references !== undefined && b.references !== null;
+  if (listed) {
+    arr(b.references, 'references', 50_000).forEach((r, i) => {
+      const w = `references[${i}]`, o = obj(r, w);
+      addReference({ refKey: str(o.refKey, `${w}.refKey`, 24), link: optStr(o.link, `${w}.link`, 2048), text: str(o.text ?? '', `${w}.text`, 60_000, 0), createdAt: optDate(o.createdAt, `${w}.createdAt`) }, w);
+    });
+  }
   const notes: ParsedNote[] = arr(b.notes ?? [], 'notes', 50_000).map((n, i) => {
     const w = `notes[${i}]`;
     const o = obj(n, w);
     let target: ParsedNote['target'] = null;
     if (o.target !== null && o.target !== undefined) {
       const t = obj(o.target, `${w}.target`);
-      const kind = oneOf(t.kind, `${w}.target.kind`, ['chapter', 'segment', 'scene', 'cue', 'asset'] as const);
+      const kind = oneOf(t.kind, `${w}.target.kind`, ['chapter', 'segment', 'scene', 'cue', 'asset', 'character'] as const);
       const path = arr(t.path, `${w}.target.path`, 4).map((x, k) => int(x, `${w}.target.path[${k}]`, 0, 1_000_000));
       if (!exists(kind, path)) fail(`${w}.target`, 'points at something that is not in the file');
       target = { kind, path };
     }
-    const refKey = optStr(o.refKey, `${w}.refKey`, 24);
-    if (refKey !== null) {
-      if (seenRef.has(refKey.toLowerCase())) fail(`${w}.refKey`, 'used twice');
-      seenRef.add(refKey.toLowerCase());
+    const type = oneOf(o.type, `${w}.type`, ['comment', 'reference', 'task'] as const);
+    let text = str(o.text, `${w}.text`, 60_000, 0);
+    let ref: number | null = null;
+    if (listed) {
+      ref = optInt(o.reference, `${w}.reference`, 0, 49_999);
+      if (ref !== null && (ref >= references.length || type !== 'reference')) fail(`${w}.reference`, 'refers to a reference that is not in the list');
+    } else {
+      const refKey = optStr(o.refKey, `${w}.refKey`, 24);
+      if (refKey !== null) {
+        ref = addReference({ refKey, link: optStr(o.link, `${w}.link`, 2048), text, createdAt: optDate(o.createdAt, `${w}.createdAt`) }, w);
+        text = '';
+      }
     }
     return {
-      type: oneOf(o.type, `${w}.type`, ['comment', 'reference', 'task'] as const), authorKind: oneOf(o.authorKind ?? 'user', `${w}.authorKind`, ['user', 'system', 'llm'] as const),
-      text: str(o.text, `${w}.text`, 60_000, 0), refKey, link: optStr(o.link, `${w}.link`, 2048), doneAt: optDate(o.doneAt, `${w}.doneAt`),
+      type, authorKind: oneOf(o.authorKind ?? 'user', `${w}.authorKind`, ['user', 'system', 'llm'] as const),
+      text, reference: ref, doneAt: optDate(o.doneAt, `${w}.doneAt`),
       createdAt: date(o.createdAt, `${w}.createdAt`), editedAt: optDate(o.editedAt, `${w}.editedAt`), deletedAt: optDate(o.deletedAt, `${w}.deletedAt`),
       target, root: optInt(o.root, `${w}.root`, 0, 49_999), replyTo: optInt(o.replyTo, `${w}.replyTo`, 0, 49_999),
     };
@@ -459,7 +488,6 @@ export function parseBundle(raw: unknown) {
     if (n.root !== null && (n.root >= i || notes[n.root]!.root !== null)) fail(`notes[${i}].root`, 'a reply must follow its root note');
     if (n.replyTo !== null && n.replyTo >= i) fail(`notes[${i}].replyTo`, 'a reply must follow the note it answers');
     if (n.root !== null && n.type !== 'comment') fail(`notes[${i}]`, 'a reply must be a comment');
-    if (n.link !== null && !/^https?:\/\//i.test(n.link)) fail(`notes[${i}].link`, 'expected an http or https address');
   });
 
   // Optional (older files have none): voices excluded from the project's voice searches.
@@ -471,7 +499,7 @@ export function parseBundle(raw: unknown) {
     return { voiceId, source: oneOf(o.source, `${w}.source`, ['account', 'public'] as const), name: str(o.name, `${w}.name`, 100), info: optStr(o.info, `${w}.info`, 300),
       publicOwnerId: optStr(o.publicOwnerId, `${w}.publicOwnerId`, 100), previewUrl: preview && /^https:\/\//.test(preview) ? preview : null };
   });
-  return { proj, assets, chars, chapters, notes, cueTotal, voiceExclusions };
+  return { proj, assets, chars, chapters, notes, references, cueTotal, voiceExclusions };
 }
 
 // ---- writing it ----------------------------------------------------------------------------
@@ -621,6 +649,10 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
     }
     for (const c of chosen) await tx.update(cue).set({ clipId: c.clipId }).where(eq(cue.id, c.cueId));
 
+    const referenceIds = parsed.references.map(() => newUlid());
+    const referenceRows = parsed.references.map((r, i) => ({ id: referenceIds[i]!, projectId, refKey: r.refKey, link: r.link, textMd: r.text, createdAt: r.createdAt ?? now, updatedAt: now }));
+    for (let i = 0; i < referenceRows.length; i += 500) await tx.insert(reference).values(referenceRows.slice(i, i + 500));
+
     // Notes: roots first, then replies, each in the file's order.
     const noteIds = notes.map(() => newUlid());
     const targetId = (t: NonNullable<(typeof notes)[number]['target']>): string => {
@@ -630,6 +662,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
         case 'segment': return segmentIds[a]![b]!;
         case 'scene': return sceneIds[a]![b]![c]!;
         case 'cue': return cueIds[a]![b]![c]![d]!;
+        case 'character': return charIds[a]!;
         default: return assetIds[a]!;
       }
     };
@@ -638,10 +671,10 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       const n = notes[i]!;
       const t = n.target;
       await tx.insert(note).values({
-        id: noteIds[i]!, projectId, authorUserId: n.authorKind === 'user' ? userId : null, authorKind: n.authorKind, type: n.type, textMd: n.text, refKey: n.refKey, link: n.link,
+        id: noteIds[i]!, projectId, authorUserId: n.authorKind === 'user' ? userId : null, authorKind: n.authorKind, type: n.type, textMd: n.text, referenceId: n.reference === null ? null : referenceIds[n.reference]!,
         doneAt: n.doneAt, doneByUserId: n.doneAt ? userId : null,
         chapterId: t?.kind === 'chapter' ? targetId(t) : null, segmentId: t?.kind === 'segment' ? targetId(t) : null, sceneId: t?.kind === 'scene' ? targetId(t) : null,
-        cueId: t?.kind === 'cue' ? targetId(t) : null, assetId: t?.kind === 'asset' ? targetId(t) : null,
+        cueId: t?.kind === 'cue' ? targetId(t) : null, assetId: t?.kind === 'asset' ? targetId(t) : null, characterId: t?.kind === 'character' ? targetId(t) : null,
         rootNoteId: n.root === null ? null : noteIds[n.root]!, replyToNoteId: n.replyTo === null ? null : noteIds[n.replyTo]!,
         createdAt: n.createdAt, editedAt: n.editedAt, deletedAt: n.deletedAt,
       });

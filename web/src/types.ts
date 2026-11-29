@@ -82,18 +82,22 @@ export interface LibFile {
 export interface LibListing { folder: string; canEdit: boolean; writable: boolean; folders: LibFolder[]; files: LibFile[] }
 
 export type NoteType = 'comment' | 'task' | 'reference';
-export type NoteTargetKind = 'chapter' | 'segment' | 'scene' | 'cue' | 'asset';
+export type NoteTargetKind = 'chapter' | 'segment' | 'scene' | 'cue' | 'asset' | 'character';
 export interface NotePlace {
-  chapterId: string | null; segmentId: string | null; sceneId: string | null; cueId: string | null; assetId: string | null;
+  chapterId: string | null; segmentId: string | null; sceneId: string | null; cueId: string | null; assetId: string | null; characterId: string | null;
   label: string | null; sceneNo: number | null; cueStartMs: number | null;
 }
 export interface NoteItem {
-  id: string; type: NoteType; textMd: string; refKey: string | null; link: string | null;
+  id: string; type: NoteType; textMd: string;
+  /** A reference note: the source it uses. With an empty `textMd` the note shows `refText`, its description. */
+  referenceId: string | null; refKey: string | null; link: string | null; refText: string | null;
   authorKind: 'user' | 'system' | 'llm'; author: { id: string; name: string } | null;
   doneAt: string | null; doneBy: { id: string; name: string } | null;
   target: { kind: NoteTargetKind; id: string } | null; place: NotePlace;
   rootNoteId: string | null; replyToNoteId: string | null; createdAt: string; editedAt: string | null; deleted: boolean;
 }
+/** A source: one per key; reference notes use it. */
+export interface ReferenceItem { id: string; refKey: string; link: string | null; textMd: string; uses: number }
 /** Where the reader is in the script: the Notes panel opens and highlights this path. */
 export interface NoteFocus {
   chapterId: string | null; segmentId: string | null; sceneId: string | null; sceneNo: number | null;
@@ -101,5 +105,5 @@ export interface NoteFocus {
 }
 /** A request to show one place in the Notes panel (from a cue's notes icon or a Library badge). */
 export interface NoteRequest {
-  n: number; chapterId?: string | null; segmentId?: string | null; sceneId?: string | null; cueId?: string | null; assetId?: string | null;
+  n: number; chapterId?: string | null; segmentId?: string | null; sceneId?: string | null; cueId?: string | null; assetId?: string | null; characterId?: string | null;
 }

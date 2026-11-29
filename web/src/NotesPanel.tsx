@@ -2,7 +2,8 @@ import './notes.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { ago, plainIndex } from './format.ts';
-import type { NoteFocus, NoteItem, NoteRequest, NoteTargetKind, NoteType, Story } from './types.ts';
+import type { NoteFocus, NoteItem, NoteRequest, NoteTargetKind, NoteType, ReferenceItem, Story } from './types.ts';
+import { useNotes } from './notesContext.tsx';
 import { Confirm, Dialog, MenuButton, errorText, useLocalState } from './ui.tsx';
 
 const TYPES: NoteType[] = ['comment', 'task', 'reference'];
@@ -30,6 +31,9 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
 }) {
   const [types, setTypes] = useLocalState<NoteType[]>('rs.notesTypes', TYPES);
   const [search, setSearch] = useState('');
+  // Two ways to look: the notes by the place they are on, or the sources with the places that use them.
+  const [view, setView] = useLocalState<'places' | 'sources'>('rs.notesView', 'places');
+  const { references } = useNotes();
   const [openList, setOpenList] = useLocalState<string[]>(`rs.notesOpen.${projectId}`, ['project']);
   const open = useMemo(() => new Set(openList), [openList]);
   const q = search.trim().toLowerCase();
@@ -57,13 +61,14 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!request) return;
+    setView('places');
     const keys = [
       request.chapterId && `chapter:${request.chapterId}`, request.segmentId && `segment:${request.segmentId}`,
       request.sceneId && `scene:${request.sceneId}`, request.cueId && `cue:${request.cueId}`, request.assetId && `asset:${request.assetId}`,
-      request.assetId && 'library',
+      request.assetId && 'library', request.characterId && `character:${request.characterId}`, request.characterId && 'characters',
     ].filter((k): k is string => !!k);
     openKeys(keys);
-    const last = keys.filter((k) => k !== 'library').at(-1);
+    const last = keys.filter((k) => k !== 'library' && k !== 'characters').at(-1);
     setTimeout(() => {
       const el = last && rootRef.current?.querySelector(`[data-note-node="${CSS.escape(last)}"]`);
       if (el) (el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -74,13 +79,13 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
   const threads = useMemo(() => {
     const replies = new Map<string, NoteItem[]>();
     for (const n of notes) if (n.rootNoteId) (replies.get(n.rootNoteId) ?? replies.set(n.rootNoteId, []).get(n.rootNoteId)!).push(n);
-    const text = (n: NoteItem) => `${n.textMd} ${n.refKey ?? ''} ${n.link ?? ''} ${authorName(n, meId)}`.toLowerCase();
+    const text = (n: NoteItem) => `${n.textMd} ${n.refKey ?? ''} ${n.link ?? ''} ${n.refText ?? ''} ${authorName(n, meId)}`.toLowerCase();
     return notes.filter((n) => !n.rootNoteId).map((root): Thread => ({ root, replies: replies.get(root.id) ?? [] }))
       .filter((t) => types.includes(t.root.type) && (!q || [t.root, ...t.replies].some((n) => !n.deleted && text(n).includes(q))));
   }, [notes, types, q, meId]);
 
   // ---- the tree: chapters and segments from the story, scenes and cues from the notes' places ----
-  const { script, project, library } = useMemo(() => {
+  const { script, project, characters, library } = useMemo(() => {
     const map = new Map<string, TNode>();
     const path = new Set(focusKeys);
     const make = (target: Target, title: string, sort: number): TNode => {
@@ -110,13 +115,17 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
       return cn;
     };
     const projectThreads: Thread[] = [];
-    const assets = new Map<string, TNode>();
+    const assets = new Map<string, TNode>(), people = new Map<string, TNode>();
     for (const t of threads) {
       const p = t.root.place, tg = t.root.target;
       if (!tg) { projectThreads.push(t); continue; }
       if (tg.kind === 'asset') {
         const an = assets.get(tg.id) ?? make({ kind: 'asset', id: tg.id }, p.label ?? 'File', 0);
         assets.set(tg.id, an); an.threads.push(t); continue;
+      }
+      if (tg.kind === 'character') {
+        const cn = people.get(tg.id) ?? make({ kind: 'character', id: tg.id }, p.label ?? 'Character', 0);
+        people.set(tg.id, cn); cn.threads.push(t); continue;
       }
       let node: TNode | null | undefined;
       if (tg.kind === 'chapter' || tg.kind === 'segment') node = map.get(keyOf(tg));
@@ -136,12 +145,15 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
     chapters.forEach(finish);
     const shown = chapters.filter((c) => c.count > 0);
     const lib = [...assets.values()].sort((a, b) => a.title.localeCompare(b.title));
-    lib.forEach((n) => { n.count = n.threads.length; });
-    return { script: shown, project: projectThreads, library: lib };
+    const cast = [...people.values()].sort((a, b) => a.title.localeCompare(b.title));
+    [...lib, ...cast].forEach((n) => { n.count = n.threads.length; });
+    return { script: shown, project: projectThreads, characters: cast, library: lib };
   }, [story, threads, filtering, focusSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx: Ctx = { projectId, meId, readOnly, open, toggle, forceOpen: filtering, changed: onChanged, onError };
-  const nothing = script.length === 0 && project.length === 0 && library.length === 0;
+  const nothing = script.length === 0 && project.length === 0 && characters.length === 0 && library.length === 0;
+  const charactersOpen = open.has('characters') || filtering;
+  const charactersTotal = characters.reduce((s, n) => s + n.count, 0);
   const projectOpen = open.has('project') || filtering;
   const libraryOpen = open.has('library') || filtering;
   const projectTotal = project.length;
@@ -150,14 +162,19 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
   return (
     <div className="notes" ref={rootRef}>
       <div className="notes-head">
-        <input type="search" placeholder="Search notes…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <div className="note-filters">
+        <div className="note-views" role="tablist">
+          <button type="button" role="tab" aria-selected={view === 'places'} className={view === 'places' ? 'on' : ''} onClick={() => setView('places')}>Notes</button>
+          <button type="button" role="tab" aria-selected={view === 'sources'} className={view === 'sources' ? 'on' : ''} onClick={() => setView('sources')}>Sources</button>
+        </div>
+        <input type="search" placeholder={view === 'sources' ? 'Search sources…' : 'Search notes…'} value={search} onChange={(e) => setSearch(e.target.value)} />
+        {view === 'places' && <div className="note-filters">
           {TYPES.map((t) => (
             <button key={t} className={'nf ' + t + (types.includes(t) ? ' on' : '')} aria-pressed={types.includes(t)}
               onClick={() => setTypes(types.includes(t) ? types.filter((x) => x !== t) : TYPES.filter((x) => x === t || types.includes(x)))}>{TYPE_LABEL[t]}</button>))}
-        </div>
+        </div>}
       </div>
-      <div className="notes-body">
+      {view === 'sources' ? <Sources references={references} notes={notes} search={q} readOnly={readOnly} story={story} onChanged={onChanged} onError={onError} />
+      : <div className="notes-body">
         {script.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
         <div className="note-group">
           <div className="note-node-row group" data-note-node="project">
@@ -168,6 +185,15 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
           {projectOpen && <div className="note-node-body">
             {project.map((t) => <ThreadView key={t.root.id} thread={t} ctx={ctx} />)}
             {projectTotal === 0 && <p className="muted small note-empty">No notes on the media project.</p>}
+          </div>}
+          <div className="note-node-row group" data-note-node="characters">
+            <button className="caret" onClick={() => toggle('characters')} aria-label="Toggle">{charactersOpen ? '▾' : '▸'}</button>
+            <button className="note-title" onClick={() => toggle('characters')}>Characters</button>
+            {charactersTotal > 0 && <span className="note-count">{charactersTotal}</span>}
+          </div>
+          {charactersOpen && <div className="note-node-body">
+            {characters.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
+            {characters.length === 0 && <p className="muted small note-empty">No notes on characters.</p>}
           </div>}
           <div className="note-node-row group" data-note-node="library">
             <button className="caret" onClick={() => toggle('library')} aria-label="Toggle">{libraryOpen ? '▾' : '▸'}</button>
@@ -180,7 +206,7 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
           </div>}
         </div>
         {nothing && filtering && <p className="muted small note-empty">No notes match.</p>}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -251,7 +277,7 @@ function NoteBody({ note, ctx, root }: { note: NoteItem; ctx: Ctx; root?: boolea
         {note.type === 'task' && root && (
           <input type="checkbox" className="note-check" checked={!!note.doneAt} disabled={ctx.readOnly}
             onChange={(e) => void check(e.target.checked)} aria-label="Done" />)}
-        {note.textMd && <div className={'note-text' + (note.doneAt ? ' done' : '')}>{note.textMd}</div>}
+        {(note.textMd || note.refText) && <div className={'note-text' + (note.doneAt ? ' done' : '')}>{note.textMd || note.refText}</div>}
       </div>
       {note.doneAt && note.doneBy && <div className="muted small">Done by {note.doneBy.id === ctx.meId ? 'you' : note.doneBy.name} · {ago(note.doneAt)}</div>}
       {confirmDelete && <Confirm title="Delete note" danger confirmLabel="Delete"
@@ -265,15 +291,35 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
   projectId: string; onChanged: () => void; target: Target; initialType?: NoteType; replyTo?: string; editing?: NoteItem; onDone: () => void;
 }) {
   const [type, setType] = useState<NoteType>(editing?.type ?? initialType ?? 'comment');
-  const [text, setText] = useState(editing?.textMd ?? '');
+  const [text, setText] = useState(editing ? editing.textMd || editing.refText || '' : '');
   const [refKey, setRefKey] = useState(editing?.refKey ?? '');
   const [link, setLink] = useState(editing?.link ?? '');
+  const { references } = useNotes();
+  const [suggest, setSuggest] = useState(false);
+  // Text that came from a chosen source; choosing another one may replace it, typed text is never replaced.
+  const filled = useRef('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { area.current?.focus(); }, []);
   const isRef = (editing ? editing.type : type) === 'reference' && !replyTo;
-  const ok = isRef ? !!refKey.trim() && (!!text.trim() || !!link.trim()) : !!text.trim();
+  const known = isRef ? references.find((r) => sameKey(r.refKey, refKey)) : undefined;
+  const matches = isRef && refKey.trim() ? references.filter((r) => fold(r.refKey).includes(fold(refKey))).slice(0, 8) : [];
+  const pick = (r: ReferenceItem) => {
+    setRefKey(r.refKey); setLink(r.link ?? ''); setSuggest(false);
+    if (!text.trim() || text === filled.current) { setText(r.textMd); filled.current = r.textMd; }
+  };
+  // A typed key that is an existing source brings its link, as choosing it from the list does.
+  const typeKey = (value: string) => {
+    setRefKey(value); setSuggest(true);
+    const r = references.find((x) => sameKey(x.refKey, value));
+    if (r && !link.trim()) setLink(r.link ?? '');
+    else if (!r && known && link === (known.link ?? '')) setLink('');
+  };
+  // How many other places a changed link reaches.
+  const others = known ? known.uses - (editing?.referenceId === known.id ? 1 : 0) : 0;
+  const linkChanges = !!known && link.trim() !== (known.link ?? '') && (!!link.trim() || editing?.referenceId === known.id);
+  const ok = isRef ? !!refKey.trim() && (!!text.trim() || !!link.trim() || !!known) : !!text.trim();
   const submit = async () => {
     setBusy(true); setError('');
     try {
@@ -298,11 +344,21 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
         </div>)}
       {isRef && (
         <div className="row compact">
-          <input className="ref-key-input" placeholder="Key (e.g. Smith20)" maxLength={24} value={refKey} onChange={(e) => setRefKey(e.target.value)} />
+          <div className="ref-key-field">
+            <input className="ref-key-input" placeholder="Key (e.g. Smith20)" maxLength={24} value={refKey} autoComplete="off" onChange={(e) => typeKey(e.target.value)}
+              onFocus={() => setSuggest(true)} onBlur={() => setSuggest(false)} onKeyDown={(e) => { if (e.key === 'Escape') setSuggest(false); }} />
+            {suggest && matches.length > 0 && !(matches.length === 1 && matches[0]!.refKey === refKey && link === (matches[0]!.link ?? '')) && (
+              <ul className="ref-suggest" role="listbox">
+                {matches.map((r) => (
+                  <li key={r.id}><button type="button" role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)}>
+                    <b>{r.refKey}</b><span className="muted">{r.link || r.textMd}</span></button></li>))}
+              </ul>)}
+          </div>
           <input placeholder="Link (https://…)" value={link} onChange={(e) => setLink(e.target.value)} />
         </div>)}
+      {linkChanges && others > 0 && <p className="muted small ref-hint">The new link also applies to {others} other place{others === 1 ? '' : 's'} using “{known!.refKey}”.</p>}
       <textarea ref={area} rows={replyTo ? 2 : 3} value={text} maxLength={20000}
-        placeholder={replyTo ? 'Reply…' : isRef ? 'Source or description (Markdown)' : type === 'task' ? 'What needs to be done?' : 'Write a note (Markdown)…'}
+        placeholder={replyTo ? 'Reply…' : isRef ? (known ? 'Comment on this use (optional, Markdown)' : 'Source or description (Markdown)') : type === 'task' ? 'What needs to be done?' : 'Write a note (Markdown)…'}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape') onDone(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ok && !busy) void submit(); }} />
       {error && <p className="error small">{error}</p>}
@@ -322,6 +378,81 @@ export function AddNoteDialog({ projectId, target, label, onClose, onSaved }: {
     <Dialog title="Add note" onClose={onClose}>
       <p className="muted small note-where" title={label}>On {label}</p>
       <Composer projectId={projectId} onChanged={onSaved} target={target} onDone={onClose} />
+    </Dialog>
+  );
+}
+
+/** Keys are matched ignoring case and accents, as the server does. */
+const fold = (s: string) => s.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+const sameKey = (a: string, b: string) => fold(a) === fold(b);
+
+/** Every source once, with the places that use it. A source stays when its last use goes, and only then can it be deleted. */
+function Sources({ references, notes, search, readOnly, story, onChanged, onError }: {
+  references: ReferenceItem[]; notes: NoteItem[]; search: string; readOnly: boolean; story: Story; onChanged: () => void; onError: (m: string) => void;
+}) {
+  const { show } = useNotes();
+  const [editing, setEditing] = useState<ReferenceItem | null>(null);
+  const [removing, setRemoving] = useState<ReferenceItem | null>(null);
+  const where = (n: NoteItem): { text: string; go: Parameters<typeof show>[0] } => {
+    const p = n.place, kind = n.target?.kind;
+    const chapter = story.chapters.find((c) => c.id === p.chapterId);
+    const segment = chapter?.segments.find((s) => s.id === p.segmentId);
+    const path = [chapter && `${plainIndex(chapter.index)} ${chapter.title}`, segment?.title, p.sceneNo !== null && `Scene ${p.sceneNo}`, kind === 'cue' && p.label && `“${p.label}”`];
+    const text = kind === 'asset' ? `File ${p.label ?? ''}` : kind === 'character' ? `Character ${p.label ?? ''}` : kind ? path.filter(Boolean).join(' › ') : 'Media project';
+    return { text, go: { chapterId: p.chapterId, segmentId: p.segmentId, sceneId: p.sceneId, cueId: p.cueId, assetId: p.assetId, characterId: p.characterId } };
+  };
+  const rows = references.map((r) => ({ r, uses: notes.filter((n) => n.referenceId === r.id && !n.deleted).map((n) => ({ n, ...where(n) })) }))
+    .filter(({ r, uses }) => !search || `${r.refKey} ${r.link ?? ''} ${r.textMd} ${uses.map((u) => `${u.text} ${u.n.textMd}`).join(' ')}`.toLowerCase().includes(search));
+  const remove = async (r: ReferenceItem) => {
+    try { await api('DELETE', `/api/references/${r.id}`); onChanged(); } catch (e) { onError(errorText(e)); }
+  };
+  return (
+    <div className="notes-body">
+      {rows.map(({ r, uses }) => (
+        <div key={r.id} className="note-thread reference source" data-source={r.refKey}>
+          <div className="note-meta small">
+            <b className="ref-key">{r.refKey}</b>
+            {r.uses === 0 && <span className="note-count">unused</span>}
+            <span className="grow" />
+            {!readOnly && <MenuButton className="more show" title="Source" items={[
+              { label: 'Edit', onClick: () => setEditing(r) },
+              { label: 'Delete', danger: true, disabled: r.uses > 0, onClick: () => setRemoving(r) },
+            ]}>⋯</MenuButton>}
+          </div>
+          {r.link && <div className="note-ref"><a href={r.link} target="_blank" rel="noopener noreferrer">{r.link}</a></div>}
+          {r.textMd && <div className="note-text">{r.textMd}</div>}
+          {uses.length > 0 && <ul className="source-uses">
+            {uses.map((u) => (
+              <li key={u.n.id}><button type="button" className="linklike small" onClick={() => show(u.go)} title="Show this note">{u.text}</button>
+                {u.n.textMd && <div className="note-text small">{u.n.textMd}</div>}</li>))}
+          </ul>}
+        </div>))}
+      {rows.length === 0 && <p className="muted small note-empty">{references.length ? 'No sources match.' : 'No sources yet. Add a reference note to create one.'}</p>}
+      {editing && <SourceDialog source={editing} onClose={() => setEditing(null)} onSaved={onChanged} />}
+      {removing && <Confirm title="Delete source" danger confirmLabel="Delete" message={`Delete the source “${removing.refKey}”?`}
+        onConfirm={() => remove(removing)} onClose={() => setRemoving(null)} />}
+    </div>
+  );
+}
+
+function SourceDialog({ source, onClose, onSaved }: { source: ReferenceItem; onClose: () => void; onSaved: () => void }) {
+  const [refKey, setRefKey] = useState(source.refKey);
+  const [link, setLink] = useState(source.link ?? '');
+  const [text, setText] = useState(source.textMd);
+  const [error, setError] = useState('');
+  const save = async () => {
+    try { await api('PATCH', `/api/references/${source.id}`, { refKey: refKey.trim(), link: link.trim() || null, textMd: text }); onSaved(); onClose(); }
+    catch (e) { setError(errorText(e)); }
+  };
+  return (
+    <Dialog title="Edit source" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <label>Key<input value={refKey} maxLength={24} onChange={(e) => setRefKey(e.target.value)} /></label>
+        <label>Link<input value={link} placeholder="https://…" onChange={(e) => setLink(e.target.value)} /></label>
+        <label>Description (Markdown)<textarea rows={4} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} /></label>
+        {error && <p className="error">{error}</p>}
+        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!refKey.trim() || (!link.trim() && !text.trim())}>Save</button></div>
+      </form>
     </Dialog>
   );
 }

@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { RowDataPacket } from 'mysql2/promise';
+import type { Connection, RowDataPacket } from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { migrate } from 'drizzle-orm/mysql2/migrator';
 import { connect } from './connection.js';
@@ -11,6 +11,26 @@ const LOCK_WAIT_SECONDS = 60;
 
 // The folder written by `npm run db:generate`; the same relative path works from src/ and from dist/.
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url));
+
+/**
+ * Moves reference notes that still carry their key and link themselves to rows of `reference` (2026-11-29). Runs at
+ * every start and finds nothing once done; Published, while it is older than Preview, can still write such notes.
+ * The new reference takes the note's id and text; where the key already exists, the note joins it.
+ */
+export async function adoptReferences(conn: Connection): Promise<void> {
+  const old = "n.type = 'reference' AND n.reference_id IS NULL AND n.ref_key IS NOT NULL";
+  await conn.beginTransaction();
+  try {
+    await conn.query(`INSERT IGNORE INTO reference (id, project_id, ref_key, link, text_md, created_at, updated_at)
+      SELECT n.id, n.project_id, n.ref_key, n.link, n.text_md, n.created_at, COALESCE(n.edited_at, n.created_at) FROM note n WHERE ${old}`);
+    await conn.query(`UPDATE note n JOIN reference r ON r.project_id = n.project_id AND r.ref_key = n.ref_key
+      SET n.reference_id = r.id, n.text_md = IF(BINARY n.text_md = BINARY r.text_md, '', n.text_md) WHERE ${old}`);
+    await conn.commit();
+  } catch (e) {
+    await conn.rollback();
+    throw e;
+  }
+}
 
 /**
  * Applies the pending SQL migrations from ./drizzle under a MySQL advisory lock.
@@ -26,6 +46,7 @@ export async function runMigrations(): Promise<void> {
     }
     try {
       await migrate(drizzle(conn), { migrationsFolder });
+      await adoptReferences(conn);
     } finally {
       await conn.query('SELECT RELEASE_LOCK(?)', [MIGRATION_LOCK_NAME]);
     }

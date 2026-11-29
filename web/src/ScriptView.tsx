@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { go } from './App.tsx';
-import type { Character, LibListing, Me, NoteFocus, NoteItem, NoteRequest, NoteTargetKind, ProjectCard, SegmentContent, Story } from './types.ts';
+import type { Character, LibListing, Me, NoteFocus, NoteItem, NoteRequest, NoteTargetKind, ProjectCard, ReferenceItem, SegmentContent, Story } from './types.ts';
 import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
@@ -41,6 +41,7 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState('');
   const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [references, setReferences] = useState<ReferenceItem[]>([]);
   const [noteRequest, setNoteRequest] = useState<NoteRequest | null>(null);
   // A file the Library is asked to show (from a take's info); n makes asking twice for the same file count.
   const [libFocus, setLibFocus] = useState<LibFocus | null>(null);
@@ -95,7 +96,10 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   }, [folderKey]);
 
   const loadNotes = useCallback(async () => {
-    try { setNotes((await api<{ notes: NoteItem[] }>('GET', `/api/projects/${projectId}/notes`)).notes); } catch (e) { setError(errorText(e)); }
+    try {
+      const [n, r] = await Promise.all([api<{ notes: NoteItem[] }>('GET', `/api/projects/${projectId}/notes`), api<{ references: ReferenceItem[] }>('GET', `/api/projects/${projectId}/references`)]);
+      setNotes(n.notes); setReferences(r.references);
+    } catch (e) { setError(errorText(e)); }
   }, [projectId]);
   useEffect(() => { void loadNotes(); }, [loadNotes]);
   useEffect(() => { void loadProject(); void loadCharacters(); void loadStory().catch((e) => setError(errorText(e))); }, [loadProject, loadCharacters, loadStory]);
@@ -284,13 +288,13 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
       cueLabel: cueRow ? cueRow.text.replace(/\s+/g, ' ').trim().slice(0, 60) || null : null,
     };
   }, [content, curScene, curCue]);
-  const notesInfo = useMemo<NotesInfo>(() => ({ ...badgesOf(notes),
+  const notesInfo = useMemo<NotesInfo>(() => ({ ...badgesOf(notes), references,
     forTarget: (kind, id) => notes.filter((n) => n.target?.kind === kind && n.target.id === id && !n.rootNoteId && !n.deleted),
     readOnly: !!readOnly,
     setDone: async (noteId, done) => {
       try { await api('POST', `/api/notes/${noteId}/done`, { done }); await loadNotes(); void loadProject(); } catch (e) { setError(errorText(e)); }
     },
-    show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, readOnly, loadNotes, loadProject, showView]);
+    show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, references, readOnly, loadNotes, loadProject, showView]);
   // Opening a segment yourself (index, address, back button) puts the playhead at its start. Moves the bar makes
   // itself are marked in `expectedNav` so they are not mistaken for that.
   const expectedNav = useRef<string | null>(null);
@@ -426,10 +430,10 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
           ) : <p className="muted">Select or add a segment.</p>}
         </main>
         <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} readOnly={!!readOnly}
-          onCharacters={() => void loadCharacters()} onError={setError} openDialog={openEditor}
+          onCharacters={() => { void loadCharacters(); void loadNotes(); void loadProject(); }} onError={setError} openDialog={openEditor}
           editor={dialog} allCharacters={characters}
           onCloseEditor={() => closeEditor(!!dialog?.then)}
-          onEditorSaved={() => { void loadCharacters(); if (segmentId) void api<SegmentContent>('GET', `/api/segments/${segmentId}`).then(setContent); }}
+          onEditorSaved={() => { void loadCharacters(); void loadNotes(); if (segmentId) void api<SegmentContent>('GET', `/api/segments/${segmentId}`).then(setContent); }}
           notes={notes} story={story} noteFocus={noteFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
           mobileTab={isMobile && (mview === 'characters' || mview === 'library' || mview === 'notes') ? mview : undefined} />

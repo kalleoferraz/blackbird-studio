@@ -8,12 +8,12 @@
  * Conventions
  * - Ids are app-generated ULIDs: CHAR(26) ascii_bin, same type on every foreign key column.
  * - Text uses the database default collation. Where case-insensitive uniqueness matters
- *   (user.email, asset.path, note.ref_key) the column states utf8mb4_unicode_ci itself.
+ *   (user.email, asset.path, reference.ref_key) the column states utf8mb4_unicode_ci itself.
  *   Create the database with DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci.
  * - Times are integer milliseconds; timestamps are DATETIME(3) in UTC, set by the app.
  * - Closed sets are ENUMs; adding a value is an additive migration.
  * - Rules the database cannot express (cue overlap on a lane, a cue's lane and scene sharing a segment,
- *   asset immutability, reply rules for notes, one reference per ref key) are enforced by the app.
+ *   asset immutability, reply rules for notes) are enforced by the app.
  */
 import {
   bigint,
@@ -377,6 +377,24 @@ export const clip = mysqlTable(
   ],
 );
 
+// ---- references: one row per source; each use of it is a note of type reference -----
+
+export const reference = mysqlTable(
+  'reference',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    refKey: ciVarchar('ref_key', { length: 24 }).notNull(), // unique per project, also the sort key
+    link: varchar('link', { length: 2048 }), // an http or https URL, checked by the app
+    textMd: text('text_md').notNull(), // the description, shared by every use
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('reference_project_ref_key_uq').on(t.projectId, t.refKey)],
+);
+
 // ---- notes: comment | reference | task, on any level, flat threads ---------------
 
 export const note = mysqlTable(
@@ -390,8 +408,10 @@ export const note = mysqlTable(
     authorKind: mysqlEnum('author_kind', ['user', 'system', 'llm']).notNull().default('user'),
     type: mysqlEnum('type', ['comment', 'reference', 'task']).notNull(),
     textMd: text('text_md').notNull(),
-    refKey: ciVarchar('ref_key', { length: 24 }), // references only: required, unique per project, also the sort key
-    link: varchar('link', { length: 2048 }), // references only: an http or https URL, checked by the app
+    referenceId: ulid('reference_id').references(() => reference.id, { onDelete: 'restrict' }), // reference notes: the source this note uses
+    // Unused since references became rows of their own (2026-11-29); dropped in a later publish.
+    refKey: ciVarchar('ref_key', { length: 24 }),
+    link: varchar('link', { length: 2048 }),
     doneAt: ts('done_at'), // tasks only
     doneByUserId: ulid('done_by_user_id').references(() => user.id, { onDelete: 'set null' }),
     // A root note has no other target (the project itself) or exactly one of these (checked by the app).
@@ -400,6 +420,7 @@ export const note = mysqlTable(
     sceneId: ulid('scene_id').references(() => scene.id, { onDelete: 'cascade' }),
     cueId: ulid('cue_id').references(() => cue.id, { onDelete: 'cascade' }),
     assetId: ulid('asset_id').references(() => asset.id, { onDelete: 'cascade' }),
+    characterId: ulid('character_id').references(() => character.id, { onDelete: 'cascade' }),
     // A reply is always a comment. It points at its root note (one cascade level) and may name the note it answers.
     rootNoteId: ulid('root_note_id').references((): AnyMySqlColumn => note.id, {
       onDelete: 'cascade',
@@ -419,6 +440,8 @@ export const note = mysqlTable(
     index('note_scene_idx').on(t.sceneId),
     index('note_cue_idx').on(t.cueId),
     index('note_asset_idx').on(t.assetId),
+    index('note_character_idx').on(t.characterId),
+    index('note_reference_idx').on(t.referenceId),
     index('note_root_created_idx').on(t.rootNoteId, t.createdAt),
     index('note_reply_to_idx').on(t.replyToNoteId),
   ],

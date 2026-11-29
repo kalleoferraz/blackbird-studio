@@ -392,7 +392,7 @@ function FileDetails({ file, notes, onOpenCue, onShowNote, onError }: {
                 ? <a className="file-note-ref" href={n.link} target="_blank" rel="noopener noreferrer" title={n.link}>{n.refKey || n.link}</a>
                 : <b className="file-note-ref">{n.refKey}</b>)}
               <button type="button" className="link-btn inline" onClick={onShowNote} title="Show in the Notes tab">
-                <span className="muted">{n.textMd.replace(/\s+/g, ' ').slice(0, 160)}</span>
+                <span className="muted">{(n.textMd || n.refText || '').replace(/\s+/g, ' ').slice(0, 160)}</span>
               </button>
             </li>))}</ul>
         </div>)}

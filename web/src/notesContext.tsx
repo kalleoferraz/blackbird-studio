@@ -1,8 +1,10 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { NoteItem, NoteRequest, NoteTargetKind } from './types.ts';
+import type { NoteItem, NoteRequest, NoteTargetKind, ReferenceItem } from './types.ts';
 
-/** What a cue or a library file shows about its notes: threads, open tasks and the most urgent type. */
+export type BadgeKind = 'cue' | 'asset' | 'character';
+
+/** What a cue, a library file or a character shows about its notes: threads, open tasks and the most urgent type. */
 export interface NoteBadge {
   threads: number; comments: number; openTasks: number; doneTasks: number; references: number;
 }
@@ -10,8 +12,11 @@ export interface NoteBadge {
 export interface NotesInfo {
   cue: Map<string, NoteBadge>;
   asset: Map<string, NoteBadge>;
-  /** The live notes (thread roots) on a cue or a library file. */
-  forTarget: (kind: 'cue' | 'asset', id: string) => NoteItem[];
+  character: Map<string, NoteBadge>;
+  /** The project's sources, for key suggestions. */
+  references: ReferenceItem[];
+  /** The live notes (thread roots) on a cue, a library file or a character. */
+  forTarget: (kind: BadgeKind, id: string) => NoteItem[];
   /** Ticks or unticks a task; resolves when the server has it and the notes are reloaded. */
   setDone: (noteId: string, done: boolean) => Promise<void>;
   readOnly: boolean;
@@ -21,15 +26,15 @@ export interface NotesInfo {
   add: (target: { kind: NoteTargetKind; id: string } | null, label: string) => void;
 }
 
-export const NotesContext = createContext<NotesInfo>({ cue: new Map(), asset: new Map(), forTarget: () => [], setDone: async () => undefined, readOnly: true, show: () => undefined, add: () => undefined });
+export const NotesContext = createContext<NotesInfo>({ cue: new Map(), asset: new Map(), character: new Map(), references: [], forTarget: () => [], setDone: async () => undefined, readOnly: true, show: () => undefined, add: () => undefined });
 export const useNotes = () => useContext(NotesContext);
 
-/** Counts per cue and per asset: a thread counts once (replies do not), a tombstoned root still counts. */
-export function badgesOf(notes: NoteItem[]): Pick<NotesInfo, 'cue' | 'asset'> {
-  const cue = new Map<string, NoteBadge>(), asset = new Map<string, NoteBadge>();
+/** Counts per cue, asset and character: a thread counts once (replies do not), a tombstoned root still counts. */
+export function badgesOf(notes: NoteItem[]): Pick<NotesInfo, BadgeKind> {
+  const cue = new Map<string, NoteBadge>(), asset = new Map<string, NoteBadge>(), character = new Map<string, NoteBadge>();
   for (const n of notes) {
     if (n.rootNoteId || !n.target) continue;
-    const map = n.target.kind === 'cue' ? cue : n.target.kind === 'asset' ? asset : null;
+    const map = n.target.kind === 'cue' ? cue : n.target.kind === 'asset' ? asset : n.target.kind === 'character' ? character : null;
     if (!map) continue;
     const b = map.get(n.target.id) ?? { threads: 0, comments: 0, openTasks: 0, doneTasks: 0, references: 0 };
     // A thread counts once; a deleted task or reference is gone, a deleted comment with replies is still a thread.
@@ -40,7 +45,7 @@ export function badgesOf(notes: NoteItem[]): Pick<NotesInfo, 'cue' | 'asset'> {
     b.threads += 1;
     map.set(n.target.id, b);
   }
-  return { cue, asset };
+  return { cue, asset, character };
 }
 
 /** The most urgent type decides the colour: an open task, then a reference, then a comment. */
@@ -70,10 +75,11 @@ const TYPE_WORD: Record<NoteItem['type'], string> = { comment: 'Comment', task: 
  * (yellow while one is open, gray when all are done) and a green link icon for references. Each opens a small popup with a
  * summary of the notes of that type; the popup's button goes on to the Notes panel.
  */
-export function NoteIcons({ kind, id, onGo }: { kind: 'cue' | 'asset'; id: string; onGo: () => void }) {
-  const { cue, asset, forTarget } = useNotes();
+export function NoteIcons({ kind, id, onGo }: { kind: BadgeKind; id: string; onGo: () => void }) {
+  const info = useNotes();
+  const { forTarget } = info;
   const [pop, setPop] = useState<{ el: HTMLElement; type: NoteItem['type'] } | null>(null);
-  const b = (kind === 'cue' ? cue : asset).get(id);
+  const b = info[kind].get(id);
   if (!b) return null;
   const mk = (type: NoteItem['type']) => (e: { stopPropagation: () => void; currentTarget: HTMLElement }) => {
     e.stopPropagation();
@@ -105,6 +111,12 @@ export function CueNoteIcons({ cueId, segmentId, sceneId, chapterId }: { cueId: 
 export function AssetNoteIcons({ assetId }: { assetId: string }) {
   const { show } = useNotes();
   return <NoteIcons kind="asset" id={assetId} onGo={() => show({ assetId })} />;
+}
+
+/** A character's note icons. */
+export function CharacterNoteIcons({ characterId }: { characterId: string }) {
+  const { show } = useNotes();
+  return <NoteIcons kind="character" id={characterId} onGo={() => show({ characterId })} />;
 }
 
 /**
@@ -151,7 +163,7 @@ function NotePopup({ anchor, type, notes, onGo, onClose }: { anchor: HTMLElement
             <div className="note-line">
               {isTask && <input type="checkbox" className="note-check" checked={done} disabled={readOnly || busy} aria-label="Done"
                 onChange={(e) => setTicks({ ...ticks, [n.id]: e.target.checked })} />}
-              <div className={'np-text' + (isTask && done ? ' done' : '')}>{n.textMd.replace(/\s+/g, ' ').trim() || n.refKey || n.link || '(no text)'}</div>
+              <div className={'np-text' + (isTask && done ? ' done' : '')}>{(n.textMd || n.refText || '').replace(/\s+/g, ' ').trim() || n.refKey || n.link || '(no text)'}</div>
             </div>
             {type === 'reference' && n.author && <div className="np-author small">{n.author.name}</div>}
           </div>);
