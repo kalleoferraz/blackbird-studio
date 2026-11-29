@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { connect } from '../db/connection.js';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { newUlid } from '../db/ids.js';
-import { asset, chapter, character, clip, cue, lane, note, project, segment, scene, snapshot, generation, cueSfx, voiceExclusion, reference } from '../db/schema.js';
+import { asset, chapter, character, clip, cue, lane, note, project, segment, scene, snapshot, generation, cueSfx, voiceExclusion, reference, document, documentGroup } from '../db/schema.js';
 import { buildSnapshotFiles, type Rows } from './build.js';
 import type { VersionStore } from './version-store.js';
 
@@ -44,7 +44,9 @@ export async function readProjectRows(projectId: string): Promise<{ rows: Rows; 
         const sfx = gIds.length && cues.length ? await tx.select().from(cueSfx).where(inArray(cueSfx.cueId, cues.map((q) => q.id))) : [];
         const voiceExclusions = await tx.select().from(voiceExclusion).where(eq(voiceExclusion.projectId, projectId));
         const references = await tx.select().from(reference).where(eq(reference.projectId, projectId));
-        const rows: Rows = { project: p, characters, chapters, segments, scenes, lanes, cues, clips, notes, references, assets, generations, sfx, voiceExclusions };
+        const documentGroups = await tx.select().from(documentGroup).where(eq(documentGroup.projectId, projectId));
+        const documents = await tx.select().from(document).where(eq(document.projectId, projectId));
+        const rows: Rows = { project: p, characters, chapters, segments, scenes, lanes, cues, clips, notes, references, documentGroups, documents, assets, generations, sfx, voiceExclusions };
         return { rows, revision: Number(p.revision), title: p.title, folder: p.repoFolder ?? '' };
       })();
     } finally {

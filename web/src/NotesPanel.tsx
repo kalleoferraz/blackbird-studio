@@ -1,27 +1,39 @@
 import './notes.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { ago, plainIndex } from './format.ts';
 import type { NoteFocus, NoteItem, NoteRequest, NoteTargetKind, NoteType, ReferenceItem, Story } from './types.ts';
-import { useNotes } from './notesContext.tsx';
+import { RefKey, useNotes } from './notesContext.tsx';
+import { documentKey, documentTarget, headingKey } from '../../src/shared/documents.ts';
 import { Confirm, Dialog, MenuButton, errorText, useLocalState } from './ui.tsx';
 
 const TYPES: NoteType[] = ['comment', 'task', 'reference'];
 const TYPE_LABEL: Record<NoteType, string> = { comment: 'Comments', task: 'Tasks', reference: 'References' };
 const TYPE_ONE: Record<NoteType, string> = { comment: 'Comment', task: 'Task', reference: 'Reference' };
 
+/** The choices behind the arrow of a type's filter. */
+type TaskShow = 'all' | 'done' | 'todo';
+type RefShow = 'all' | 'internal' | 'external';
+const TASK_SHOW: [TaskShow, string][] = [['all', 'All'], ['done', 'Done'], ['todo', 'To Do']];
+const REF_SHOW: [RefShow, string][] = [['all', 'All'], ['internal', 'Internal'], ['external', 'External']];
+
 type Target = { kind: NoteTargetKind; id: string } | null;
 const keyOf = (t: Target) => (t ? `${t.kind}:${t.id}` : 'project');
 
 interface Thread { root: NoteItem; replies: NoteItem[] }
-interface TNode { key: string; target: Target; title: string; sort: number; threads: Thread[]; kids: TNode[]; count: number; onPath: boolean }
+interface TNode { key: string; target: Target; title: string; sort: number; threads: Thread[]; kids: TNode[]; count: number; onPath: boolean;
+  /** On a document: what its text cites. */
+  cited: Cited[] }
+
+/** A citation in a document's text: of an external source, or a link to another document or one of its headings. */
+type Cited = { id: string; source: ReferenceItem } | { id: string; link: { documentId: string; heading: string | null; refKey: string } };
 
 const authorName = (n: NoteItem, meId: string) =>
   n.authorKind === 'system' ? 'System' : n.authorKind === 'llm' ? 'Assistant' : !n.author ? 'Deleted user' : n.author.id === meId ? 'You' : n.author.name;
 
 interface Ctx {
   projectId: string; meId: string; readOnly: boolean;
-  open: Set<string>; toggle: (key: string) => void; forceOpen: boolean;
+  isOpen: (key: string) => boolean; toggle: (key: string, above?: string[]) => void;
   changed: () => void; onError: (m: string) => void;
 }
 
@@ -31,15 +43,22 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
 }) {
   const [types, setTypes] = useLocalState<NoteType[]>('rs.notesTypes', TYPES);
   const [search, setSearch] = useState('');
-  // Two ways to look: the notes by the place they are on, or the sources with the places that use them.
-  const [view, setView] = useLocalState<'places' | 'sources'>('rs.notesView', 'places');
-  const { references } = useNotes();
-  const [openList, setOpenList] = useLocalState<string[]>(`rs.notesOpen.${projectId}`, ['project']);
+  const { references, documents: groups } = useNotes();
+  const [openList, setOpenList] = useLocalState<string[]>(`rs.notesOpen.${projectId}`, []);
   const open = useMemo(() => new Set(openList), [openList]);
+  const [taskShow, setTaskShow] = useLocalState<TaskShow>('rs.notesTaskShow', 'all');
+  const [refShow, setRefShow] = useLocalState<RefShow>('rs.notesRefShow', 'all');
   const q = search.trim().toLowerCase();
-  const filtering = !!q || types.length < TYPES.length;
+  const filtering = !!q || types.length < TYPES.length || taskShow !== 'all' || refShow !== 'all';
+  const showType = (t: NoteType, on: boolean) => setTypes(TYPES.filter((x) => (x === t ? on : types.includes(x))));
+  // Choosing what to show of a type also switches that type on.
+  const choices = <T extends string>(type: NoteType, list: [T, string][], value: T, set: (v: T) => void) =>
+    list.map(([v, label]) => ({ label, checked: v === value, onClick: () => { set(v); showType(type, true); } }));
+  const menus: Partial<Record<NoteType, ReturnType<typeof choices>>> = {
+    task: choices('task', TASK_SHOW, taskShow, setTaskShow), reference: choices('reference', REF_SHOW, refShow, setRefShow),
+  };
 
-  // The ref keeps two updates in one render pass (the focus and a request) from overwriting each other.
+  // Nodes open and close only by hand (and for a request below); the ref keeps updates in one render pass from overwriting each other.
   const openRef = useRef(openList);
   openRef.current = openList;
   const setOpen = (list: string[]) => { openRef.current = list; setOpenList(list); };
@@ -47,30 +66,43 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
     const missing = keys.filter((k) => !openRef.current.includes(k));
     if (missing.length) setOpen([...openRef.current, ...missing]);
   };
-  const toggle = (key: string) => setOpen(openRef.current.includes(key) ? openRef.current.filter((k) => k !== key) : [...openRef.current, key]);
-
+  // A search shows its matches expanded; what is closed meanwhile is not saved.
+  const [searchClosed, setSearchClosed] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => { setSearchClosed(new Set()); }, [q, request?.n]);
+  const isOpen = (key: string) => (q ? !searchClosed.has(key) : open.has(key));
+  /** Closes `key`, or opens it together with the levels sharing its line. */
+  const toggle = (key: string, above: string[] = []) => {
+    const keys = [...above, key], close = isOpen(key);
+    if (q) setSearchClosed((closed) => {
+      const next = new Set(closed);
+      if (close) next.add(key); else for (const k of keys) next.delete(k);
+      return next;
+    });
+    else if (close) setOpen(openRef.current.filter((k) => k !== key));
+    else openKeys(keys);
+  };
   const focusKeys = useMemo(() => [
     focus.chapterId && `chapter:${focus.chapterId}`, focus.segmentId && `segment:${focus.segmentId}`,
     focus.sceneId && `scene:${focus.sceneId}`, focus.cueId && `cue:${focus.cueId}`,
   ].filter((k): k is string => !!k), [focus]);
+  // The current position and the open document are only marked, on the deepest node that shows.
   const focusSig = focusKeys.join('|');
-  // The panel follows the script: the path to the current chapter, segment, scene and cue opens when it changes.
-  useEffect(() => { openKeys(focusKeys); }, [focusSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A request from a cue's notes icon or a Library badge: open that place, scroll to it, offer the composer when it is empty.
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!request) return;
-    setView('places');
     const keys = [
       request.chapterId && `chapter:${request.chapterId}`, request.segmentId && `segment:${request.segmentId}`,
       request.sceneId && `scene:${request.sceneId}`, request.cueId && `cue:${request.cueId}`, request.assetId && `asset:${request.assetId}`,
       request.assetId && 'library', request.characterId && `character:${request.characterId}`, request.characterId && 'characters',
+      request.documentId && `document:${request.documentId}`, request.documentId && 'documents',
+      request.chapterId && 'script', !(request.chapterId || request.assetId || request.characterId || request.documentId) && 'project',
     ].filter((k): k is string => !!k);
     openKeys(keys);
-    const last = keys.filter((k) => k !== 'library' && k !== 'characters').at(-1);
+    const last = keys.filter((k) => !['script', 'project', 'library', 'characters', 'documents'].includes(k)).at(-1);
     setTimeout(() => {
-      const el = last && rootRef.current?.querySelector(`[data-note-node="${CSS.escape(last)}"]`);
+      const el = last && rootRef.current?.querySelector(`[data-note-node="${CSS.escape(last)}"], [data-note-above~="${CSS.escape(last)}"]`);
       if (el) (el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'smooth' });
     }, 80);
   }, [request?.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,17 +113,21 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
     for (const n of notes) if (n.rootNoteId) (replies.get(n.rootNoteId) ?? replies.set(n.rootNoteId, []).get(n.rootNoteId)!).push(n);
     const text = (n: NoteItem) => `${n.textMd} ${n.refKey ?? ''} ${n.link ?? ''} ${n.refText ?? ''} ${authorName(n, meId)}`.toLowerCase();
     return notes.filter((n) => !n.rootNoteId).map((root): Thread => ({ root, replies: replies.get(root.id) ?? [] }))
-      .filter((t) => types.includes(t.root.type) && (!q || [t.root, ...t.replies].some((n) => !n.deleted && text(n).includes(q))));
-  }, [notes, types, q, meId]);
+      .filter((t) => types.includes(t.root.type)
+        && (t.root.type !== 'task' || taskShow === 'all' || !!t.root.doneAt === (taskShow === 'done'))
+        && (t.root.type !== 'reference' || refShow === 'all' || !!t.root.refDocumentId === (refShow === 'internal'))
+        && (!q || [t.root, ...t.replies].some((n) => !n.deleted && text(n).includes(q))));
+  }, [notes, types, taskShow, refShow, q, meId]);
 
   // ---- the tree: chapters and segments from the story, scenes and cues from the notes' places ----
-  const { script, project, characters, library } = useMemo(() => {
+  const { script, project, characters, library, documents } = useMemo(() => {
     const map = new Map<string, TNode>();
     const path = new Set(focusKeys);
+    if (focus.documentId) path.add(`document:${focus.documentId}`);
     const make = (target: Target, title: string, sort: number): TNode => {
       const key = keyOf(target);
       let node = map.get(key);
-      if (!node) { node = { key, target, title, sort, threads: [], kids: [], count: 0, onPath: path.has(key) }; map.set(key, node); }
+      if (!node) { node = { key, target, title, sort, threads: [], kids: [], count: 0, onPath: path.has(key), cited: [] }; map.set(key, node); }
       return node;
     };
     const chapters: TNode[] = [];
@@ -115,7 +151,7 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
       return cn;
     };
     const projectThreads: Thread[] = [];
-    const assets = new Map<string, TNode>(), people = new Map<string, TNode>();
+    const assets = new Map<string, TNode>(), people = new Map<string, TNode>(), papers = new Map<string, TNode>();
     for (const t of threads) {
       const p = t.root.place, tg = t.root.target;
       if (!tg) { projectThreads.push(t); continue; }
@@ -126,6 +162,10 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
       if (tg.kind === 'character') {
         const cn = people.get(tg.id) ?? make({ kind: 'character', id: tg.id }, p.label ?? 'Character', 0);
         people.set(tg.id, cn); cn.threads.push(t); continue;
+      }
+      if (tg.kind === 'document') {
+        const dn = papers.get(tg.id) ?? make({ kind: 'document', id: tg.id }, p.label ?? 'Document', 0);
+        papers.set(tg.id, dn); dn.threads.push(t); continue;
       }
       let node: TNode | null | undefined;
       if (tg.kind === 'chapter' || tg.kind === 'segment') node = map.get(keyOf(tg));
@@ -146,36 +186,68 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
     const shown = chapters.filter((c) => c.count > 0);
     const lib = [...assets.values()].sort((a, b) => a.title.localeCompare(b.title));
     const cast = [...people.values()].sort((a, b) => a.title.localeCompare(b.title));
-    [...lib, ...cast].forEach((n) => { n.count = n.threads.length; });
-    return { script: shown, project: projectThreads, characters: cast, library: lib };
-  }, [story, threads, filtering, focusSig]); // eslint-disable-line react-hooks/exhaustive-deps
+    // What documents' texts cite, unless a reference note on that document already shows it.
+    if (types.includes('reference')) {
+      const all = groups.flatMap((g) => g.documents.map((d) => ({ ...d, key: documentKey(g.name, d.title) })));
+      const byId = new Map(all.map((d) => [d.id, d]));
+      const noted = (id: string) => notes.filter((n) => !n.deleted && n.target?.kind === 'document' && n.target.id === id);
+      const add = (id: string, item: Cited) => {
+        const doc = byId.get(id);
+        if (!doc) return;
+        const dn = papers.get(id) ?? make({ kind: 'document', id }, doc.title, 0);
+        papers.set(id, dn); dn.cited.push(item);
+      };
+      for (const r of refShow === 'internal' ? [] : references) {
+        if (q && !`${r.refKey} ${r.link ?? ''} ${r.textMd}`.toLowerCase().includes(q)) continue;
+        for (const id of r.citedIn) if (!noted(id).some((n) => n.referenceId === r.id)) add(id, { id: r.id, source: r });
+      }
+      for (const d of all) for (const l of refShow === 'external' ? [] : d.links) {
+        const target = byId.get(l.documentId);
+        if (!target || (q && !`${target.key} ${l.heading ?? ''}`.toLowerCase().includes(q))) continue;
+        if (noted(d.id).some((n) => n.refDocumentId === l.documentId && headingKey(n.heading ?? '') === headingKey(l.heading ?? ''))) continue;
+        add(d.id, { id: documentTarget(l.documentId, l.heading), link: { ...l, refKey: target.key } });
+      }
+    }
+    const docs = [...papers.values()].sort((a, b) => a.title.localeCompare(b.title));
+    [...lib, ...cast, ...docs].forEach((n) => { n.count = n.threads.length + n.cited.length; n.onPath = path.has(n.key); });
+    return { script: shown, project: projectThreads, characters: cast, library: lib, documents: docs };
+  }, [story, threads, notes, filtering, refShow, focusSig, focus.documentId, references, groups]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ctx: Ctx = { projectId, meId, readOnly, open, toggle, forceOpen: filtering, changed: onChanged, onError };
-  const nothing = script.length === 0 && project.length === 0 && characters.length === 0 && library.length === 0;
-  const charactersOpen = open.has('characters') || filtering;
+  const ctx: Ctx = { projectId, meId, readOnly, isOpen, toggle, changed: onChanged, onError };
+  const nothing = script.length === 0 && project.length === 0 && characters.length === 0 && library.length === 0 && documents.length === 0;
+  const scriptOpen = isOpen('script');
+  const scriptTotal = script.reduce((s, n) => s + n.count, 0);
+  const onScript = script.some((n) => n.onPath);
+  const onDocument = documents.some((n) => n.onPath);
+  const documentsOpen = isOpen('documents');
+  const documentsTotal = documents.reduce((s, n) => s + n.count, 0);
+  const charactersOpen = isOpen('characters');
   const charactersTotal = characters.reduce((s, n) => s + n.count, 0);
-  const projectOpen = open.has('project') || filtering;
-  const libraryOpen = open.has('library') || filtering;
+  const projectOpen = isOpen('project');
+  const libraryOpen = isOpen('library');
   const projectTotal = project.length;
   const libraryTotal = library.reduce((s, n) => s + n.count, 0);
 
   return (
     <div className="notes" ref={rootRef}>
       <div className="notes-head">
-        <div className="note-views" role="tablist">
-          <button type="button" role="tab" aria-selected={view === 'places'} className={view === 'places' ? 'on' : ''} onClick={() => setView('places')}>Notes</button>
-          <button type="button" role="tab" aria-selected={view === 'sources'} className={view === 'sources' ? 'on' : ''} onClick={() => setView('sources')}>Sources</button>
+        <div className="note-filters">
+          {TYPES.map((t) => {
+            const cls = 'nf ' + t + (types.includes(t) ? ' on' : ''), menu = menus[t];
+            const chip = <button key={t} className={cls} aria-pressed={types.includes(t)} onClick={() => showType(t, !types.includes(t))}>{TYPE_LABEL[t]}</button>;
+            if (!menu) return chip;
+            return (
+              <span key={t} className="nf-split">
+                {chip}
+                <MenuButton className={cls + ' nf-arrow'} title={`${TYPE_LABEL[t]} shown: ${menu.find((m) => m.checked)?.label}`} items={menu}>
+                  <svg viewBox="0 0 10 6" width="9" height="6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
+                </MenuButton>
+              </span>);
+          })}
         </div>
-        <input type="search" placeholder={view === 'sources' ? 'Search sources…' : 'Search notes…'} value={search} onChange={(e) => setSearch(e.target.value)} />
-        {view === 'places' && <div className="note-filters">
-          {TYPES.map((t) => (
-            <button key={t} className={'nf ' + t + (types.includes(t) ? ' on' : '')} aria-pressed={types.includes(t)}
-              onClick={() => setTypes(types.includes(t) ? types.filter((x) => x !== t) : TYPES.filter((x) => x === t || types.includes(x)))}>{TYPE_LABEL[t]}</button>))}
-        </div>}
+        <input type="search" placeholder="Search notes…" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      {view === 'sources' ? <Sources references={references} notes={notes} search={q} readOnly={readOnly} story={story} onChanged={onChanged} onError={onError} />
-      : <div className="notes-body">
-        {script.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
+      <div className="notes-body">
         <div className="note-group">
           <div className="note-node-row group" data-note-node="project">
             <button className="caret" onClick={() => toggle('project')} aria-label="Toggle">{projectOpen ? '▾' : '▸'}</button>
@@ -185,6 +257,24 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
           {projectOpen && <div className="note-node-body">
             {project.map((t) => <ThreadView key={t.root.id} thread={t} ctx={ctx} />)}
             {projectTotal === 0 && <p className="muted small note-empty">No notes on the media project.</p>}
+          </div>}
+          <div className={'note-node-row group' + (onScript && !scriptOpen ? ' here' : '')} data-note-node="script">
+            <button className="caret" onClick={() => toggle('script')} aria-label="Toggle">{scriptOpen ? '▾' : '▸'}</button>
+            <button className="note-title" onClick={() => toggle('script')}>Script</button>
+            {scriptTotal > 0 && <span className="note-count">{scriptTotal}</span>}
+          </div>
+          {scriptOpen && <div className="note-node-body">
+            {script.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
+            {script.length === 0 && <p className="muted small note-empty">No notes in the script.</p>}
+          </div>}
+          <div className={'note-node-row group' + (onDocument && !documentsOpen ? ' here' : '')} data-note-node="documents">
+            <button className="caret" onClick={() => toggle('documents')} aria-label="Toggle">{documentsOpen ? '▾' : '▸'}</button>
+            <button className="note-title" onClick={() => toggle('documents')}>Documents</button>
+            {documentsTotal > 0 && <span className="note-count">{documentsTotal}</span>}
+          </div>
+          {documentsOpen && <div className="note-node-body">
+            {documents.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
+            {documents.length === 0 && <p className="muted small note-empty">Nothing on documents yet.</p>}
           </div>}
           <div className="note-node-row group" data-note-node="characters">
             <button className="caret" onClick={() => toggle('characters')} aria-label="Toggle">{charactersOpen ? '▾' : '▸'}</button>
@@ -206,26 +296,53 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
           </div>}
         </div>
         {nothing && filtering && <p className="muted small note-empty">No notes match.</p>}
-      </div>}
+      </div>
     </div>
   );
 }
 
+/** A node of the tree. Levels with no notes of their own and a single level below share one line with it. */
 function NodeView({ node, depth, ctx }: { node: TNode; depth: number; ctx: Ctx }) {
-  const isOpen = ctx.open.has(node.key) || ctx.forceOpen;
-  const here = node.onPath && !node.kids.some((k) => k.onPath);
+  const chain = [node];
+  let end = node;
+  while (!end.threads.length && !end.cited.length && end.kids.length === 1) { end = end.kids[0]!; chain.push(end); }
+  const above = chain.slice(0, -1).map((n) => n.key);
+  const isOpen = ctx.isOpen(end.key);
+  const here = node.onPath && (!isOpen || !end.kids.some((k) => k.onPath));
+  const flip = () => ctx.toggle(end.key, above);
   return (
     <div className={'note-node' + (node.onPath ? ' on-path' : '') + (here ? ' here' : '')}>
-      <div className="note-node-row" style={{ paddingLeft: depth * 12 }} data-note-node={node.key}>
-        <button className="caret" onClick={() => ctx.toggle(node.key)} aria-label="Toggle">{isOpen ? '▾' : '▸'}</button>
-        <button className="note-title" onClick={() => ctx.toggle(node.key)} title={node.title}>{node.title}</button>
-        {node.count > 0 && <span className="note-count">{node.count}</span>}
+      <div className="note-node-row" style={{ paddingLeft: depth * 12 }} data-note-node={end.key} data-note-above={above.join(' ') || undefined}>
+        <button className="caret" onClick={flip} aria-label="Toggle">{isOpen ? '▾' : '▸'}</button>
+        <button className="note-title" onClick={flip}>
+          {chain.map((n, i) => <Fragment key={n.key}>{i > 0 && <span className="sep" aria-hidden="true"> ▸ </span>}{n.title}</Fragment>)}
+        </button>
+        {end.count > 0 && <span className="note-count">{end.count}</span>}
       </div>
       {isOpen && (
         <div className="note-node-body" style={{ paddingLeft: depth * 12 }}>
-          {node.threads.map((t) => <ThreadView key={t.root.id} thread={t} ctx={ctx} />)}
-          {node.kids.map((k) => <NodeView key={k.key} node={k} depth={depth + 1} ctx={ctx} />)}
+          {end.threads.map((t) => <ThreadView key={t.root.id} thread={t} ctx={ctx} />)}
+          {end.cited.map((c) => <CitedItem key={c.id} item={c} documentId={end.target!.id} />)}
+          {end.kids.map((k) => <NodeView key={k.key} node={k} depth={depth + 1} ctx={ctx} />)}
         </div>)}
+    </div>
+  );
+}
+
+/** A citation in a document's text. */
+function CitedItem({ item, documentId }: { item: Cited; documentId: string }) {
+  const { openDocument } = useNotes();
+  const spot = 'source' in item ? { cite: item.source.refKey } : { link: item.id };
+  return (
+    <div className="note-thread reference">
+      <div className="note-meta small"><span className="note-tag reference">Citation</span><span className="grow" />
+        <button type="button" className="linklike small" onClick={() => openDocument(documentId, spot)}>Show in text</button></div>
+      <div className="note-ref">
+        {'source' in item ? <><b className="ref-key">{item.source.refKey}</b>
+          {item.source.link && <a href={item.source.link} target="_blank" rel="noopener noreferrer">{item.source.link}</a>}</>
+          : <RefKey source={{ ...item.link, link: null }} />}
+      </div>
+      {'source' in item && item.source.textMd && <div className="note-text">{item.source.textMd}</div>}
     </div>
   );
 }
@@ -270,8 +387,9 @@ function NoteBody({ note, ctx, root }: { note: NoteItem; ctx: Ctx; root?: boolea
       </div>
       {note.type === 'reference' && root && (
         <div className="note-ref">
-          <b className="ref-key">{note.refKey}</b>
+          <RefKey source={{ ...note, documentId: note.refDocumentId }} />
           {note.link && <a href={note.link} target="_blank" rel="noopener noreferrer">{note.link}</a>}
+          <CitingDocuments referenceId={note.referenceId} />
         </div>)}
       <div className="note-line">
         {note.type === 'task' && root && (
@@ -294,7 +412,12 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
   const [text, setText] = useState(editing ? editing.textMd || editing.refText || '' : '');
   const [refKey, setRefKey] = useState(editing?.refKey ?? '');
   const [link, setLink] = useState(editing?.link ?? '');
-  const { references } = useNotes();
+  const [documentId, setDocumentId] = useState(editing?.refDocumentId ?? '');
+  const [heading, setHeading] = useState(editing?.heading ?? '');
+  const [internal, setInternal] = useState(!!editing?.refDocumentId);
+  const { references, documents } = useNotes();
+  const external = references.filter((r) => !r.documentId);
+  const headings = documents.flatMap((g) => g.documents).find((d) => d.id === documentId)?.headings ?? [];
   const [suggest, setSuggest] = useState(false);
   // Text that came from a chosen source; choosing another one may replace it, typed text is never replaced.
   const filled = useRef('');
@@ -303,8 +426,8 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { area.current?.focus(); }, []);
   const isRef = (editing ? editing.type : type) === 'reference' && !replyTo;
-  const known = isRef ? references.find((r) => sameKey(r.refKey, refKey)) : undefined;
-  const matches = isRef && refKey.trim() ? references.filter((r) => fold(r.refKey).includes(fold(refKey))).slice(0, 8) : [];
+  const known = isRef && !internal ? external.find((r) => sameKey(r.refKey, refKey)) : undefined;
+  const matches = isRef && !internal && refKey.trim() ? external.filter((r) => fold(r.refKey).includes(fold(refKey))).slice(0, 8) : [];
   const pick = (r: ReferenceItem) => {
     setRefKey(r.refKey); setLink(r.link ?? ''); setSuggest(false);
     if (!text.trim() || text === filled.current) { setText(r.textMd); filled.current = r.textMd; }
@@ -312,25 +435,26 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
   // A typed key that is an existing source brings its link, as choosing it from the list does.
   const typeKey = (value: string) => {
     setRefKey(value); setSuggest(true);
-    const r = references.find((x) => sameKey(x.refKey, value));
-    if (r && !link.trim()) setLink(r.link ?? '');
-    else if (!r && known && link === (known.link ?? '')) setLink('');
+    const r = external.find((x) => sameKey(x.refKey, value));
+    if (r) { if (!link.trim()) setLink(r.link ?? ''); }
+    else if (known && link === (known.link ?? '')) setLink('');
   };
   // How many other places a changed link reaches.
   const others = known ? known.uses - (editing?.referenceId === known.id ? 1 : 0) : 0;
-  const linkChanges = !!known && link.trim() !== (known.link ?? '') && (!!link.trim() || editing?.referenceId === known.id);
-  const ok = isRef ? !!refKey.trim() && (!!text.trim() || !!link.trim() || !!known) : !!text.trim();
+  const sourceChanges = !!known && link.trim() !== (known.link ?? '') && (!!link.trim() || editing?.referenceId === known.id);
+  const ok = !isRef ? !!text.trim() : internal ? !!documentId : !!refKey.trim() && (!!text.trim() || !!link.trim() || !!known);
+  const source = internal ? { documentId, heading: heading || null } : { refKey: refKey.trim(), link: link.trim() || null };
   const submit = async () => {
     setBusy(true); setError('');
     try {
       if (editing) {
-        await api('PATCH', `/api/notes/${editing.id}`, isRef ? { textMd: text, refKey: refKey.trim(), link: link.trim() || null } : { textMd: text });
+        await api('PATCH', `/api/notes/${editing.id}`, isRef ? { textMd: text, ...source } : { textMd: text });
       } else if (replyTo) {
         await api('POST', `/api/projects/${projectId}/notes`, { replyTo, textMd: text });
       } else {
         await api('POST', `/api/projects/${projectId}/notes`, {
           type, textMd: text, ...(target ? { target } : {}),
-          ...(type === 'reference' ? { refKey: refKey.trim(), link: link.trim() || null } : {}),
+          ...(type === 'reference' ? source : {}),
         });
       }
       onChanged(); onDone();
@@ -343,6 +467,10 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
           {TYPES.map((t) => <button type="button" key={t} className={'nf ' + t + (type === t ? ' on' : '')} onClick={() => setType(t)}>{TYPE_ONE[t]}</button>)}
         </div>)}
       {isRef && (
+        <div className="row compact" role="radiogroup" aria-label="Kind of reference">
+          {([false, true] as const).map((v) => <button type="button" key={String(v)} role="radio" aria-checked={internal === v} className={'nf reference' + (internal === v ? ' on' : '')} onClick={() => setInternal(v)}>{v ? 'Document' : 'External'}</button>)}
+        </div>)}
+      {isRef && !internal && (
         <div className="row compact">
           <div className="ref-key-field">
             <input className="ref-key-input" placeholder="Key (e.g. Smith20)" maxLength={24} value={refKey} autoComplete="off" onChange={(e) => typeKey(e.target.value)}
@@ -356,9 +484,20 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
           </div>
           <input placeholder="Link (https://…)" value={link} onChange={(e) => setLink(e.target.value)} />
         </div>)}
-      {linkChanges && others > 0 && <p className="muted small ref-hint">The new link also applies to {others} other place{others === 1 ? '' : 's'} using “{known!.refKey}”.</p>}
+      {isRef && internal && (documents.some((g) => g.documents.length) ? <>
+        <select className="ref-doc" aria-label="Document" value={documentId} onChange={(e) => { setDocumentId(e.target.value); setHeading(''); }}>
+          <option value="">Choose a document…</option>
+          {documents.filter((g) => g.documents.length).map((g) => <optgroup key={g.id} label={g.name}>{g.documents.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}</optgroup>)}
+        </select>
+        {documentId && <select className="ref-doc" aria-label="Heading" value={heading} onChange={(e) => setHeading(e.target.value)}>
+          <option value="">Whole document</option>
+          {heading && !headings.includes(heading) && <option value={heading}>§ {heading} (not found)</option>}
+          {headings.map((h) => <option key={h} value={h}>§ {h}</option>)}
+        </select>}
+      </> : <p className="muted small">There is no document yet.</p>)}
+      {sourceChanges && others > 0 && <p className="muted small ref-hint">The change of link also applies to {others} other place{others === 1 ? '' : 's'} using “{known!.refKey}”.</p>}
       <textarea ref={area} rows={replyTo ? 2 : 3} value={text} maxLength={20000}
-        placeholder={replyTo ? 'Reply…' : isRef ? (known ? 'Comment on this use (optional, Markdown)' : 'Source or description (Markdown)') : type === 'task' ? 'What needs to be done?' : 'Write a note (Markdown)…'}
+        placeholder={replyTo ? 'Reply…' : isRef ? (internal || known ? 'Comment on this use (optional, Markdown)' : 'Source or description (Markdown)') : type === 'task' ? 'What needs to be done?' : 'Write a note (Markdown)…'}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape') onDone(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ok && !busy) void submit(); }} />
       {error && <p className="error small">{error}</p>}
@@ -387,72 +526,14 @@ const fold = (s: string) => s.trim().normalize('NFD').replace(/\p{Diacritic}/gu,
 const sameKey = (a: string, b: string) => fold(a) === fold(b);
 
 /** Every source once, with the places that use it. A source stays when its last use goes, and only then can it be deleted. */
-function Sources({ references, notes, search, readOnly, story, onChanged, onError }: {
-  references: ReferenceItem[]; notes: NoteItem[]; search: string; readOnly: boolean; story: Story; onChanged: () => void; onError: (m: string) => void;
-}) {
-  const { show } = useNotes();
-  const [editing, setEditing] = useState<ReferenceItem | null>(null);
-  const [removing, setRemoving] = useState<ReferenceItem | null>(null);
-  const where = (n: NoteItem): { text: string; go: Parameters<typeof show>[0] } => {
-    const p = n.place, kind = n.target?.kind;
-    const chapter = story.chapters.find((c) => c.id === p.chapterId);
-    const segment = chapter?.segments.find((s) => s.id === p.segmentId);
-    const path = [chapter && `${plainIndex(chapter.index)} ${chapter.title}`, segment?.title, p.sceneNo !== null && `Scene ${p.sceneNo}`, kind === 'cue' && p.label && `“${p.label}”`];
-    const text = kind === 'asset' ? `File ${p.label ?? ''}` : kind === 'character' ? `Character ${p.label ?? ''}` : kind ? path.filter(Boolean).join(' › ') : 'Media project';
-    return { text, go: { chapterId: p.chapterId, segmentId: p.segmentId, sceneId: p.sceneId, cueId: p.cueId, assetId: p.assetId, characterId: p.characterId } };
-  };
-  const rows = references.map((r) => ({ r, uses: notes.filter((n) => n.referenceId === r.id && !n.deleted).map((n) => ({ n, ...where(n) })) }))
-    .filter(({ r, uses }) => !search || `${r.refKey} ${r.link ?? ''} ${r.textMd} ${uses.map((u) => `${u.text} ${u.n.textMd}`).join(' ')}`.toLowerCase().includes(search));
-  const remove = async (r: ReferenceItem) => {
-    try { await api('DELETE', `/api/references/${r.id}`); onChanged(); } catch (e) { onError(errorText(e)); }
-  };
-  return (
-    <div className="notes-body">
-      {rows.map(({ r, uses }) => (
-        <div key={r.id} className="note-thread reference source" data-source={r.refKey}>
-          <div className="note-meta small">
-            <b className="ref-key">{r.refKey}</b>
-            {r.uses === 0 && <span className="note-count">unused</span>}
-            <span className="grow" />
-            {!readOnly && <MenuButton className="more show" title="Source" items={[
-              { label: 'Edit', onClick: () => setEditing(r) },
-              { label: 'Delete', danger: true, disabled: r.uses > 0, onClick: () => setRemoving(r) },
-            ]}>⋯</MenuButton>}
-          </div>
-          {r.link && <div className="note-ref"><a href={r.link} target="_blank" rel="noopener noreferrer">{r.link}</a></div>}
-          {r.textMd && <div className="note-text">{r.textMd}</div>}
-          {uses.length > 0 && <ul className="source-uses">
-            {uses.map((u) => (
-              <li key={u.n.id}><button type="button" className="linklike small" onClick={() => show(u.go)} title="Show this note">{u.text}</button>
-                {u.n.textMd && <div className="note-text small">{u.n.textMd}</div>}</li>))}
-          </ul>}
-        </div>))}
-      {rows.length === 0 && <p className="muted small note-empty">{references.length ? 'No sources match.' : 'No sources yet. Add a reference note to create one.'}</p>}
-      {editing && <SourceDialog source={editing} onClose={() => setEditing(null)} onSaved={onChanged} />}
-      {removing && <Confirm title="Delete source" danger confirmLabel="Delete" message={`Delete the source “${removing.refKey}”?`}
-        onConfirm={() => remove(removing)} onClose={() => setRemoving(null)} />}
-    </div>
-  );
-}
-
-function SourceDialog({ source, onClose, onSaved }: { source: ReferenceItem; onClose: () => void; onSaved: () => void }) {
-  const [refKey, setRefKey] = useState(source.refKey);
-  const [link, setLink] = useState(source.link ?? '');
-  const [text, setText] = useState(source.textMd);
-  const [error, setError] = useState('');
-  const save = async () => {
-    try { await api('PATCH', `/api/references/${source.id}`, { refKey: refKey.trim(), link: link.trim() || null, textMd: text }); onSaved(); onClose(); }
-    catch (e) { setError(errorText(e)); }
-  };
-  return (
-    <Dialog title="Edit source" onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <label>Key<input value={refKey} maxLength={24} onChange={(e) => setRefKey(e.target.value)} /></label>
-        <label>Link<input value={link} placeholder="https://…" onChange={(e) => setLink(e.target.value)} /></label>
-        <label>Description (Markdown)<textarea rows={4} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} /></label>
-        {error && <p className="error">{error}</p>}
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!refKey.trim() || (!link.trim() && !text.trim())}>Save</button></div>
-      </form>
-    </Dialog>
-  );
+/** The documents that cite an external source, each opened at the citation. */
+function CitingDocuments({ referenceId }: { referenceId: string | null }) {
+  const { documents, references, openDocument } = useNotes();
+  const source = references.find((r) => r.id === referenceId);
+  if (!source) return null;
+  const all = documents.flatMap((g) => g.documents);
+  return <>{source.citedIn.map((id) => {
+    const found = all.find((d) => d.id === id);
+    return found ? <button type="button" key={id} className="linklike small doc-ref" title="Open at the citation" onClick={() => openDocument(id, { cite: source.refKey })}>📄 {found.title}</button> : null;
+  })}</>;
 }

@@ -69,7 +69,8 @@ input.inline { background: transparent; border: 1px solid transparent; padding: 
 .script .topbar { margin: 0; padding: 8px 14px; background: var(--panel); }
 .inline-error { cursor: pointer; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .script-body { position: relative; display: grid; grid-template-columns: var(--lw, 280px) minmax(0, 1fr) var(--rw, 320px); flex: 1; min-height: 0; }
-.story, .right { background: var(--panel); overflow-y: auto; padding: 8px 0; } .story { border-right: 1px solid var(--line); } .right { border-left: 1px solid var(--line); }
+.story, .right { background: var(--panel); overflow-y: auto; padding: 8px 0; } .story { border-right: 1px solid var(--line); padding-top: 0; } .right { border-left: 1px solid var(--line); }
+.story > .tabs { position: sticky; top: 0; z-index: 2; background: var(--panel); margin-bottom: 6px; } .story-index { display: block; } .center-col.off { display: none; }
 .row-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; position: relative; cursor: pointer; }
 .chapter-row { font-weight: 600; } .segment-row { padding-left: 26px; font-weight: 400; } .segment-row.current { background: #2a2022; box-shadow: inset 3px 0 var(--primary); }
 .row-item.over { background: #3a2a1a; } .idx { flex: none; width: 24px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: left; } .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -479,11 +480,12 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
   .m-banner { flex: none; padding: 6px 12px; font-size: .85rem; background: var(--panel2); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .script .script-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .script-body > * { grid-area: 1 / 1; visibility: hidden; }
-  .script-body[data-mview="script"] > .center-col, .script-body[data-mview="index"] > .story,
+  .script-body[data-mview="script"] > .center-col, .script-body[data-mview="index"] > .story, .script-body[data-mview="documents"] > .story,
   .script-body[data-mview="characters"] > .right, .script-body[data-mview="library"] > .right, .script-body[data-mview="notes"] > .right { visibility: visible; }
   .script-body > .right { display: block; border-left: 0; }
   .story { border-right: 0; }
-  .right > .tabs { display: none; }
+  .right > .tabs, .story > .tabs { display: none; }
+  .story { padding-top: 8px; }
   .right > .panel-body { padding-top: 12px; }
   .center-col { padding: 14px 12px 40px; }
   .where-wrap { top: -14px; margin: -14px -12px 0; }

@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
 import { ULID_PATTERN } from '../db/ids.js';
-import { chapter, cue, membership, segment, scene, character } from '../db/schema.js';
+import { chapter, cue, membership, segment, scene, character, document, documentGroup } from '../db/schema.js';
 import { HttpError, notFound } from './http.js';
 
 /** In v1 only authors edit; every other role is a viewer (Bible, section 5, Membership rules). */
@@ -37,7 +37,7 @@ export async function accessTo(q: Q, userId: string, projectId: string, { edit =
   return { projectId, role: row.role, level, canEdit: level === 'author' };
 }
 
-export type EntityKind = 'chapter' | 'segment' | 'scene' | 'cue' | 'character';
+export type EntityKind = 'chapter' | 'segment' | 'scene' | 'cue' | 'character' | 'documentGroup' | 'document';
 
 /** The media project an entity belongs to (the tree tables carry no project_id), or a 404. */
 export async function projectOf(q: Q, kind: EntityKind, id: string): Promise<string> {
@@ -75,6 +75,12 @@ export async function projectOf(q: Q, kind: EntityKind, id: string): Promise<str
       break;
     case 'character':
       rows = await q.select({ projectId: character.projectId }).from(character).where(eq(character.id, id)).limit(1);
+      break;
+    case 'documentGroup':
+      rows = await q.select({ projectId: documentGroup.projectId }).from(documentGroup).where(eq(documentGroup.id, id)).limit(1);
+      break;
+    case 'document':
+      rows = await q.select({ projectId: document.projectId }).from(document).where(eq(document.id, id)).limit(1);
       break;
   }
   const row = rows[0];

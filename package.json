@@ -31,6 +31,7 @@
     "wasm-vips": "^0.0.19"
   },
   "devDependencies": {
+    "@milkdown/kit": "^7.23.1",
     "@soundtouchjs/audio-worklet": "^2.1.1",
     "@types/archiver": "^8.0.0",
     "@types/node": "^22.20.5",

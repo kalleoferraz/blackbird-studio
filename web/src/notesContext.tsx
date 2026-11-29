@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { NoteItem, NoteRequest, NoteTargetKind, ReferenceItem } from './types.ts';
+import { headingKey } from '../../src/shared/documents.ts';
+import type { DocGroup, DocSpot, NoteItem, NoteRequest, NoteTargetKind, ReferenceItem } from './types.ts';
 
 export type BadgeKind = 'cue' | 'asset' | 'character';
 
@@ -15,6 +16,10 @@ export interface NotesInfo {
   character: Map<string, NoteBadge>;
   /** The project's sources, for key suggestions. */
   references: ReferenceItem[];
+  /** The project's documents, to point a source at one. */
+  documents: DocGroup[];
+  /** Opens a document in the centre, at a place in it if given. */
+  openDocument: (id: string, spot?: DocSpot) => void;
   /** The live notes (thread roots) on a cue, a library file or a character. */
   forTarget: (kind: BadgeKind, id: string) => NoteItem[];
   /** Ticks or unticks a task; resolves when the server has it and the notes are reloaded. */
@@ -26,8 +31,31 @@ export interface NotesInfo {
   add: (target: { kind: NoteTargetKind; id: string } | null, label: string) => void;
 }
 
-export const NotesContext = createContext<NotesInfo>({ cue: new Map(), asset: new Map(), character: new Map(), references: [], forTarget: () => [], setDone: async () => undefined, readOnly: true, show: () => undefined, add: () => undefined });
+export const NotesContext = createContext<NotesInfo>({ cue: new Map(), asset: new Map(), character: new Map(), references: [], documents: [], openDocument: () => undefined, forTarget: () => [], setDone: async () => undefined, readOnly: true, show: () => undefined, add: () => undefined });
 export const useNotes = () => useContext(NotesContext);
+
+/**
+ * A reference's key. To a document it is a button that opens it at the heading it names; to the web a link; otherwise
+ * plain words. `onGo` runs before the document opens (to close what is in the way).
+ */
+export function RefKey({ source, className, onGo }: {
+  source: { refKey: string | null; link: string | null; documentId?: string | null; heading?: string | null }; className?: string; onGo?: () => void;
+}) {
+  const { openDocument, documents } = useNotes();
+  const { refKey, link, documentId, heading } = source;
+  const cls = 'ref-key' + (className ? ' ' + className : '');
+  if (documentId) {
+    const found = documents.flatMap((g) => g.documents).find((d) => d.id === documentId);
+    const missing = !!heading && !!found && !found.headings.some((h) => headingKey(h) === headingKey(heading));
+    return (
+      <button type="button" className={'doc-key ' + cls} title={missing ? 'The document has no such heading any more' : 'Open the document'}
+        onClick={(e) => { e.stopPropagation(); onGo?.(); openDocument(documentId, heading ? { heading } : undefined); }}>
+        {refKey}{heading && <span className={'doc-heading' + (missing ? ' missing' : '')}> § {heading}{missing ? ' (not found)' : ''}</span>}
+      </button>);
+  }
+  return link ? <a className={cls} href={link} target="_blank" rel="noopener noreferrer" title={link} onClick={(e) => e.stopPropagation()}>{refKey || link}</a>
+    : <b className={cls}>{refKey}</b>;
+}
 
 /** Counts per cue, asset and character: a thread counts once (replies do not), a tombstoned root still counts. */
 export function badgesOf(notes: NoteItem[]): Pick<NotesInfo, BadgeKind> {
@@ -156,14 +184,12 @@ function NotePopup({ anchor, type, notes, onGo, onClose }: { anchor: HTMLElement
         return (
           <div key={n.id} className={'np-item ' + n.type}>
             <div className="np-meta"><span className={'note-tag ' + n.type}>{TYPE_WORD[n.type]}</span>
-              {type === 'reference' ? (n.refKey || n.link) && (n.link
-                ? <a className="small" href={n.link} target="_blank" rel="noopener noreferrer" title={n.link}>{n.refKey || n.link}</a>
-                : <span className="muted small">{n.refKey}</span>)
+              {type === 'reference' ? (n.refKey || n.link) && <RefKey className="small" onGo={onClose} source={{ ...n, documentId: n.refDocumentId }} />
                 : n.author && <span className="muted small">{n.author.name}</span>}</div>
             <div className="note-line">
               {isTask && <input type="checkbox" className="note-check" checked={done} disabled={readOnly || busy} aria-label="Done"
                 onChange={(e) => setTicks({ ...ticks, [n.id]: e.target.checked })} />}
-              <div className={'np-text' + (isTask && done ? ' done' : '')}>{(n.textMd || n.refText || '').replace(/\s+/g, ' ').trim() || n.refKey || n.link || '(no text)'}</div>
+              <div className={'np-text' + (isTask && done ? ' done' : '')}>{(n.textMd || n.refText || '').replace(/\s+/g, ' ').trim() || (n.refDocumentId ? '' : n.refKey || n.link || '(no text)')}</div>
             </div>
             {type === 'reference' && n.author && <div className="np-author small">{n.author.name}</div>}
           </div>);

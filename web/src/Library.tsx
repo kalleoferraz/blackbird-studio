@@ -3,7 +3,7 @@ import { api, assetUrl, uploadFile } from './api.ts';
 import { formatBytes, formatDuration, formatDate } from './format.ts';
 import type { LibFile, LibFolder, LibListing, NoteItem } from './types.ts';
 import { Confirm, Dialog, MenuButton, errorText, useLocalState } from './ui.tsx';
-import { AssetNoteIcons, useNotes } from './notesContext.tsx';
+import { AssetNoteIcons, RefKey, useNotes } from './notesContext.tsx';
 import { forgetPeaks } from './peaks.ts';
 import { LibPlayContext } from './libplayer.ts';
 
@@ -310,7 +310,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
         <p className="muted small">{preview.path} · {formatBytes(preview.size)}{preview.width ? ` · ${preview.width}×${preview.height}` : ''}
           {preview.durationMs ? ` · ${formatDuration(preview.durationMs)}` : ''}{preview.sampleRate ? ` · ${(preview.sampleRate / 1000).toString().replace(/\.0+$/, '')} kHz ${preview.channels === 1 ? 'mono' : 'stereo'}` : ''}
           {preview.sizeLightweight ? ` · ${preview.kind === 'audio' ? 'MP3 copy' : 'reduced copy'} ${formatBytes(preview.sizeLightweight)}` : ''}</p>
-        <FileDetails file={preview} notes={allNotes} onOpenCue={(c) => { setPreview(null); onOpenCue(c); }}
+        <FileDetails file={preview} onLeave={() => setPreview(null)} notes={allNotes} onOpenCue={(c) => { setPreview(null); onOpenCue(c); }}
           onShowNote={() => { const id = preview.id; setPreview(null); notes.show({ assetId: id }); }} onError={onError} />
         <div className="row end"><a className="button" href={assetUrl(preview.id, false, true)}>Download</a><button onClick={() => setPreview(null)}>Close</button></div>
       </Dialog>}
@@ -337,11 +337,12 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
         const next = open.map(moved);
         setOpen(next); setRenaming(null);
         await reloadOpen([rootFolder.path, ...next]);
+        onAssetChanged();
       }} />}
 
       {removeFile && <Confirm title="Delete file" danger confirmLabel="Delete" message={`Delete ${removeFile.name} from the library? This cannot be undone.`}
         onConfirm={async () => {
-          try { await api('DELETE', `/api/assets/${removeFile.id}`); await reloadOpen(); } catch (e) { onError(errorText(e)); }
+          try { await api('DELETE', `/api/assets/${removeFile.id}`); await reloadOpen(); onAssetChanged(); } catch (e) { onError(errorText(e)); }
         }} onClose={() => setRemoveFile(null)} />}
 
       {removeFolder && <Confirm title="Delete folder" danger confirmLabel={removeFolder.nonEmpty ? 'Delete everything' : 'Delete'}
@@ -352,7 +353,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
             await api('DELETE', `/api/projects/${projectId}/library/folders?path=${encodeURIComponent(removeFolder.folder.path)}&recursive=1`);
             const gone = removeFolder.folder.path;
             const next = open.filter((o) => o !== gone && !o.startsWith(gone + '/'));
-            setOpen(next); await reloadOpen([rootFolder.path, ...next]);
+            setOpen(next); await reloadOpen([rootFolder.path, ...next]); onAssetChanged();
           } catch (e) { onError(errorText(e)); }
         }} onClose={() => setRemoveFolder(null)} />}
     </div>
@@ -360,8 +361,8 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
 }
 
 /** Under a file's preview: its notes and the cues that play it; a cue opens in the script. */
-function FileDetails({ file, notes, onOpenCue, onShowNote, onError }: {
-  file: LibFile; notes: NoteItem[]; onOpenCue: (c: FileCue) => void; onShowNote: () => void; onError: (m: string) => void;
+function FileDetails({ file, notes, onOpenCue, onShowNote, onError, onLeave }: {
+  file: LibFile; notes: NoteItem[]; onOpenCue: (c: FileCue) => void; onShowNote: () => void; onError: (m: string) => void; onLeave?: () => void;
 }) {
   const [cues, setCues] = useState<FileCue[] | null>(null);
   useEffect(() => {
@@ -388,9 +389,7 @@ function FileDetails({ file, notes, onOpenCue, onShowNote, onError }: {
           <ul>{mine.map((n) => (
             <li key={n.id} className="file-note">
               <span className={'file-note-type ' + n.type}>{label[n.type] ?? n.type}{n.type === 'task' && n.doneAt ? ' (done)' : ''}</span>
-              {n.type === 'reference' && (n.link
-                ? <a className="file-note-ref" href={n.link} target="_blank" rel="noopener noreferrer" title={n.link}>{n.refKey || n.link}</a>
-                : <b className="file-note-ref">{n.refKey}</b>)}
+              {n.type === 'reference' && <RefKey className="file-note-ref" onGo={onLeave} source={{ ...n, documentId: n.refDocumentId }} />}
               <button type="button" className="link-btn inline" onClick={onShowNote} title="Show in the Notes tab">
                 <span className="muted">{(n.textMd || n.refText || '').replace(/\s+/g, ' ').slice(0, 160)}</span>
               </button>

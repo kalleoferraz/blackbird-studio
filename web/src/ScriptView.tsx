@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
-import { go } from './App.tsx';
-import type { Character, LibListing, Me, NoteFocus, NoteItem, NoteRequest, NoteTargetKind, ProjectCard, ReferenceItem, SegmentContent, Story } from './types.ts';
+import { go, unsaved } from './App.tsx';
+import { DocumentsIndex } from './DocumentsIndex.tsx';
+import { DocumentView, type LiveText } from './DocumentView.tsx';
+import type { Character, DocGroup, DocSpot, LibListing, Me, NoteFocus, NoteItem, NoteRequest, NoteTargetKind, ProjectCard, ReferenceItem, SegmentContent, Story } from './types.ts';
 import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
+import { foldKey } from '../../src/shared/documents.ts';
 import { Writing } from './Writing.tsx';
 import { PlaceholderContext } from './characterArt.tsx';
 import { RightPanel, type CharacterDialogState } from './RightPanel.tsx';
@@ -29,7 +32,14 @@ import { FileInfoPanel } from './Library.tsx';
 import { IntegrationsDialog } from './Integrations.tsx';
 import { ContentSink } from './contentSink.ts';
 
-export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { me: Me; projectId: string; segmentId?: string; onAccount: () => void; onLogout: () => void }) {
+export function ScriptView({ me, projectId, segmentId: routeSegment, docId, onAccount, onLogout }: { me: Me; projectId: string; segmentId?: string; docId?: string; onAccount: () => void; onLogout: () => void }) {
+  // While a document is open the script stays where it was, hidden behind it.
+  const keptSegment = useRef<string | undefined>(routeSegment);
+  if (routeSegment || !docId) keptSegment.current = routeSegment;
+  const segmentId = keptSegment.current;
+  const [documents, setDocuments] = useState<DocGroup[]>([]);
+  const [leftTab, setLeftTab] = useLocalState<'script' | 'documents'>('rs.leftTab', 'script');
+  useEffect(() => { if (docId) setLeftTab('documents'); }, [docId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [project, setProject] = useState<ProjectCard | null>(null);
   const [story, setStory] = useState<Story | null>(null);
   const [content, setContent] = useState<SegmentContent | null>(null);
@@ -95,6 +105,10 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
     lastFolderKey.current = folderKey;
   }, [folderKey]);
 
+  const loadDocuments = useCallback(async () => {
+    try { setDocuments((await api<{ groups: DocGroup[] }>('GET', `/api/projects/${projectId}/documents`)).groups); } catch (e) { setError(errorText(e)); }
+  }, [projectId]);
+  useEffect(() => { void loadDocuments(); }, [loadDocuments]);
   const loadNotes = useCallback(async () => {
     try {
       const [n, r] = await Promise.all([api<{ notes: NoteItem[] }>('GET', `/api/projects/${projectId}/notes`), api<{ references: ReferenceItem[] }>('GET', `/api/projects/${projectId}/references`)]);
@@ -110,12 +124,12 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   const resumeScroll = useRef(false);
   // Without a segment in the address, open the one the script stopped in, or the first one.
   useEffect(() => {
-    if (!segmentId && story) {
+    if (!segmentId && story && !docId) {
       const all = story.chapters.flatMap((c) => c.segments);
       const target = all.find((s) => s.id === resume.current?.segmentId) ?? all[0];
       if (target) location.replace(`#/p/${projectId}/s/${target.id}`);
     }
-  }, [segmentId, story, projectId]);
+  }, [segmentId, story, projectId, docId]);
   useEffect(() => {
     if (!segmentId) { setContent(null); return; }
     let live = true;
@@ -225,8 +239,22 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   const showCue = (c: { segmentId: string; cueId: string }) => {
     setShowing({ segmentId: c.segmentId, cueId: c.cueId });
     showView('script');
-    if (c.segmentId !== segmentId) { expectedNav.current = c.segmentId; openSegment(c.segmentId); }
+    if (c.segmentId !== segmentId || docId) { if (c.segmentId !== segmentId) expectedNav.current = c.segmentId; openSegment(c.segmentId); }
   };
+
+  // A citation the open document is asked to show; n makes asking twice for the same one count.
+  const [spot, setSpot] = useState<(DocSpot & { docId: string; n: number }) | null>(null);
+  const openDocument = (id: string, at?: DocSpot) => {
+    if (playback.rec) { setError('Stop the recording first.'); return; }
+    setSpot(at ? { ...at, docId: id, n: Date.now() } : null);
+    showView('script'); // the centre panel
+    if (!isMobile) { go(`/p/${projectId}/d/${id}`); return; }
+    if (id === docId) return;
+    history.replaceState(history.state, '', `#/p/${projectId}/d/${id}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
+  const closeDocument = () => openSegment(segmentId ?? '');
+  const openDocumentRef = useRef(openDocument); openDocumentRef.current = openDocument;
 
   // ---- navigation bar: one playhead for the whole script view ----
   const [playback] = useState(() => new PlaybackStore());
@@ -243,6 +271,7 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
     playback.pause();
     lib.play(t, startFrac);
   }, [playback, lib]);
+  useEffect(() => { if (docId) playback.pause(); }, [docId, playback]);
   const [follow, setFollow] = useLocalState('rs.follow', true);
   useEffect(() => { playback.holdScene = !follow; }, [playback, follow]);
   const [editingN, setEditingN] = useState(0);
@@ -288,13 +317,26 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
       cueLabel: cueRow ? cueRow.text.replace(/\s+/g, ' ').trim().slice(0, 60) || null : null,
     };
   }, [content, curScene, curCue]);
-  const notesInfo = useMemo<NotesInfo>(() => ({ ...badgesOf(notes), references,
+  const shownFocus = useMemo<NoteFocus>(() => (docId ? { chapterId: null, segmentId: null, sceneId: null, sceneNo: null, cueId: null, cueLabel: null, documentId: docId } : noteFocus), [docId, noteFocus]);
+  // For the open document, citations, links and headings are those of its text on screen, so that they show before it is saved.
+  const [live, setLive] = useState<LiveText | null>(null);
+  const shownReferences = useMemo(() => {
+    if (!live) return references;
+    const cited = new Set(live.keys);
+    return references.map((r) => {
+      if (r.documentId) return r;
+      const has = cited.has(foldKey(r.refKey));
+      return has === r.citedIn.includes(live.docId) ? r : { ...r, citedIn: has ? [...r.citedIn, live.docId] : r.citedIn.filter((d) => d !== live.docId) };
+    });
+  }, [references, live]);
+  const shownDocuments = useMemo(() => (!live ? documents : documents.map((g) => ({ ...g, documents: g.documents.map((d) => (d.id === live.docId ? { ...d, headings: live.headings, links: live.links } : d)) }))), [documents, live]);
+  const notesInfo = useMemo<NotesInfo>(() => ({ ...badgesOf(notes), references: shownReferences, documents: shownDocuments, openDocument: (id, at) => openDocumentRef.current(id, at),
     forTarget: (kind, id) => notes.filter((n) => n.target?.kind === kind && n.target.id === id && !n.rootNoteId && !n.deleted),
     readOnly: !!readOnly,
     setDone: async (noteId, done) => {
       try { await api('POST', `/api/notes/${noteId}/done`, { done }); await loadNotes(); void loadProject(); } catch (e) { setError(errorText(e)); }
     },
-    show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, references, readOnly, loadNotes, loadProject, showView]);
+    show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, readOnly, loadNotes, loadProject, showView]);
   // Opening a segment yourself (index, address, back button) puts the playhead at its start. Moves the bar makes
   // itself are marked in `expectedNav` so they are not mistaken for that.
   const expectedNav = useRef<string | null>(null);
@@ -308,7 +350,7 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   // Follow: the open segment goes where the playhead goes (not while a cue is being edited).
   useEffect(() => {
     const w = playback.wantedSegment();
-    if (follow && !editing && w && segmentId && w !== segmentId) { expectedNav.current = w; openSegment(w); }
+    if (follow && !editing && !docId && w && segmentId && w !== segmentId) { expectedNav.current = w; openSegment(w); }
   }, [follow, editing, wanted, segmentId]); // eslint-disable-line react-hooks/exhaustive-deps
   // The playhead's segment: the open one when its content is loaded, otherwise fetched for the bar alone.
   useEffect(() => {
@@ -361,6 +403,8 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
     finally { setSaving(false); }
   };
 
+  const leftShown = isMobile ? (mview === 'documents' ? 'documents' : 'script') : leftTab;
+
   if (error && !project) return <div className="page"><a href="#/">← Projects</a><p className="error">{error}</p></div>;
   if (!project || !story) return <div className="center muted">Loading…</div>;
 
@@ -371,13 +415,16 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
     <LibPlayContext.Provider value={playLib}>
     <NotesContext.Provider value={notesInfo}>
     <PlaceholderContext.Provider value={placeholder}>
-    <div className={'script' + (isMobile && landscape ? ' m-land' : '') + (isMobile && landscape && fullTimeline ? ' tl-on' : '')}>
+    <div className={'script' + (isMobile && landscape ? ' m-land' : '') + (isMobile && landscape && fullTimeline && !docId ? ' tl-on' : '')}>
       {isMobile ? (
         <header className="topbar mobile-top">
           <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
           <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>
             {(mview !== 'script' || readOnly) && <span>{mview === 'script' ? 'view only' : project.title + (readOnly ? ' · view only' : '')}</span>}</div>
-          <MenuButton className="m-menu" title="Menu" items={mobileMenu(mview, (v) => (v === 'characters' && mview === 'characters' && dialog ? closeEditor(!!dialog.then) : showView(v)), {
+          <MenuButton className="m-menu" title="Menu" items={mobileMenu(mview, (v) => {
+              if (v === 'characters' && mview === 'characters' && dialog) closeEditor(!!dialog.then);
+              else { showView(v); if (v === 'script' && docId) closeDocument(); }
+            }, {
             readOnly: !!readOnly, saving, status: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), onSnapshot: () => void saveSnapshot(), onIntegrations: () => setIntegrations(true),
             onProject: () => go(`/p/${projectId}`), onProjects: () => go('/'), onAccount, onLogout })}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
@@ -407,10 +454,18 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
       <div className="script-body" data-mview={isMobile ? mview : undefined} style={{ '--lw': `${leftW}px`, '--rw': `${rightW}px` } as CSSProperties}>
         {!isMobile && <Splitter side="left" width={leftW} onChange={setLeftW} />}
         {!isMobile && <Splitter side="right" width={rightW} onChange={setRightW} />}
-        <StoryIndex projectId={projectId} story={story} currentSegmentId={segmentId} readOnly={!!readOnly}
-          onPick={() => showView('script')}
-          onStory={setStory} onOpenSegment={openSegment} onError={setError} onChanged={() => { void loadProject(); if (segmentId) void api<SegmentContent>('GET', `/api/segments/${segmentId}`).then(setContent).catch(() => setContent(null)); }} />
-        <main className="center-col" ref={mainRef}>
+        <div className="story">
+          <div className="tabs" role="tablist">
+            {(['script', 'documents'] as const).map((t) => <button key={t} role="tab" aria-selected={leftShown === t} className={leftShown === t ? 'on' : ''} onClick={() => setLeftTab(t)}>{t === 'script' ? 'Script' : 'Documents'}</button>)}
+          </div>
+          {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={docId ? undefined : segmentId} readOnly={!!readOnly}
+            onPick={() => showView('script')}
+            onStory={setStory} onOpenSegment={openSegment} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); if (segmentId) void api<SegmentContent>('GET', `/api/segments/${segmentId}`).then(setContent).catch(() => setContent(null)); }} />
+          : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} readOnly={!!readOnly} onGroups={setDocuments} onOpen={openDocument}
+            onDeleted={(ids) => { if (docId && ids.includes(docId)) { unsaved.docId = null; closeDocument(); if (isMobile) showView('documents'); } }}
+            onChanged={() => { void loadProject(); void loadNotes(); window.dispatchEvent(new Event('library-changed')); }} onError={setError} />}
+        </div>
+        <main className={'center-col' + (docId ? ' off' : '')} ref={mainRef}>
           {content ? (
             <>
             <div className="where-wrap"><div className={'where' + (titlesGone ? ' on' : '')} onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })} title="Back to the top" data-testid="where">
@@ -429,22 +484,24 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
             </>
           ) : <p className="muted">Select or add a segment.</p>}
         </main>
+        {docId && <DocumentView key={docId} projectId={projectId} docId={docId} groups={documents} readOnly={!!readOnly} notes={notes} story={story}
+          onClose={closeDocument} onGroups={setDocuments} onOpenDocument={openDocument} spot={spot?.docId === docId ? spot : null} onLive={setLive} onSaved={() => { void loadProject(); void loadNotes(); void loadDocuments(); }} />}
         <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} readOnly={!!readOnly}
           onCharacters={() => { void loadCharacters(); void loadNotes(); void loadProject(); }} onError={setError} openDialog={openEditor}
           editor={dialog} allCharacters={characters}
           onCloseEditor={() => closeEditor(!!dialog?.then)}
           onEditorSaved={() => { void loadCharacters(); void loadNotes(); if (segmentId) void api<SegmentContent>('GET', `/api/segments/${segmentId}`).then(setContent); }}
-          notes={notes} story={story} noteFocus={noteFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
+          notes={notes} story={story} noteFocus={shownFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
           mobileTab={isMobile && (mview === 'characters' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>
-      {content && project.type !== 'textbook' && fullTimeline && <Timeline follow={follow} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
+      {content && project.type !== 'textbook' && fullTimeline && !docId && <Timeline follow={follow} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
       {libTrack && libInfo && <FileInfoPanel file={libTrack} notes={notes} onClose={() => setLibInfo(false)} onError={setError}
         onOpenCue={(c) => { lib.close(); showCue(c); }} onShowNote={() => notesInfo.show({ assetId: libTrack.id })} />}
-      {content && isMobile && !landscape && tlOpen && !audioEdit && project.type !== 'textbook' && <MobileLanesPanel content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} onClose={() => setTlOpen(false)} />}
-      {content && isMobile && audioEdit && !fullTimeline && <MobileAudioPanel content={content} edit={audioEdit} onEdit={setAudioEdit} onContent={onContent} onError={setError} onClose={() => setAudioEdit(null)} />}
-      <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} editing={editing} mobile={isMobile}
-        timeline={project.type !== 'textbook' ? { open: tlOpen, onToggle: () => setTlOpen(!tlOpen) } : undefined} />
+      {content && !docId && isMobile && !landscape && tlOpen && !audioEdit && project.type !== 'textbook' && <MobileLanesPanel content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} onClose={() => setTlOpen(false)} />}
+      {content && !docId && isMobile && audioEdit && !fullTimeline && <MobileAudioPanel content={content} edit={audioEdit} onEdit={setAudioEdit} onContent={onContent} onError={setError} onClose={() => setAudioEdit(null)} />}
+      {(!docId || libTrack) && <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} editing={editing} mobile={isMobile}
+        timeline={project.type !== 'textbook' ? { open: tlOpen, onToggle: () => setTlOpen(!tlOpen) } : undefined} />}
       {addNote && <AddNoteDialog projectId={projectId} target={addNote.target} label={addNote.label} onClose={() => setAddNote(null)}
         onSaved={() => { void loadNotes(); void loadProject(); }} />}
       {trim && <TrimDialog req={trim} onDone={(keep) => { trim.resolve(keep); setTrim(null); }} />}
@@ -458,9 +515,9 @@ export function ScriptView({ me, projectId, segmentId, onAccount, onLogout }: { 
   );
 }
 
-type MobileView = 'script' | 'index' | 'characters' | 'library' | 'notes';
+type MobileView = 'script' | 'index' | 'documents' | 'characters' | 'library' | 'notes';
 const MOBILE_VIEWS: { id: MobileView; label: string }[] = [
-  { id: 'script', label: 'Script' }, { id: 'index', label: 'Index' }, { id: 'characters', label: 'Characters' },
+  { id: 'script', label: 'Script' }, { id: 'index', label: 'Index' }, { id: 'documents', label: 'Documents' }, { id: 'characters', label: 'Characters' },
   { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
 ];
 

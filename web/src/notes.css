@@ -5,13 +5,19 @@
 .note-filters, .note-composer .row.compact { display: flex; gap: 6px; flex-wrap: wrap; }
 button.nf { border-radius: 99px; padding: 2px 10px; font-size: .78rem; color: var(--faint); background: none; }
 button.nf.on { color: var(--text); background: var(--panel2); }
+/* a filter with choices: its arrow sits inside the same pill */
+.nf-split { display: inline-flex; }
+.nf-split button.nf:first-child { border-radius: 99px 0 0 99px; border-right: 0; padding-right: 6px; }
+.nf-split button.nf-arrow { display: inline-flex; align-items: center; border-radius: 0 99px 99px 0; border-left: 0; padding: 2px 9px 2px 5px; }
 button.nf.on.task { border-color: var(--primary); } button.nf.on.reference { border-color: var(--green); }
-.note-node-row { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.note-node-row { display: flex; align-items: baseline; gap: 4px; min-height: 28px; }
 .note-node-row.group { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; font-weight: 600; }
+.note-group > .note-node-row.group:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
 .note-node-row .caret { border: 0; background: none; padding: 0 4px; color: var(--muted); width: 20px; flex: none; }
-.note-title { flex: 1; min-width: 0; border: 0; background: none; padding: 3px 2px; text-align: left; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note-title { flex: 1; min-width: 0; border: 0; background: none; padding: 3px 2px; text-align: left; color: var(--muted); overflow-wrap: anywhere; }
+.note-title .sep { color: var(--muted); font-weight: 400; }
 .note-node.on-path > .note-node-row .note-title { color: var(--text); }
-.note-node.here > .note-node-row .note-title { color: var(--primary); font-weight: 600; }
+.note-node.here > .note-node-row .note-title, .note-node-row.here .note-title { color: var(--primary); font-weight: 600; }
 .note-count { flex: none; font-size: .72rem; min-width: 18px; text-align: center; padding: 0 5px; border-radius: 99px; background: var(--panel2); color: var(--muted); }
 .note-node-body { margin-left: 8px; padding-left: 6px; border-left: 1px solid var(--line); }
 .note-empty { margin: 6px 4px; }
@@ -50,10 +56,7 @@ button.linklike { border: 0; background: none; padding: 2px 0; color: var(--mute
 .note-where { margin: 0 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the audio icon sits at the right of the cue's length; the start and "auto" labels keep to the length's column */
 .len-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-/* the two views of the panel, the key suggestions and the list of sources */
-.note-views { display: flex; gap: 6px; }
-.note-views button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--faint); padding: 2px 0 4px; }
-.note-views button.on { color: var(--text); border-bottom-color: var(--green); }
+/* the key suggestions and the list of a note's uses */
 .ref-key-field { position: relative; flex: 0 0 17em; max-width: 100%; display: flex; }
 .note-composer .ref-key-field .ref-key-input { width: 100%; }
 .ref-suggest { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin: 2px 0 0; padding: 4px; list-style: none; max-height: 220px; overflow: auto; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
@@ -65,3 +68,8 @@ button.linklike { border: 0; background: none; padding: 2px 0; color: var(--mute
 .source-uses { list-style: none; margin: 6px 0 0; padding: 4px 0 0 8px; border-left: 1px solid var(--line); display: grid; gap: 2px; }
 .source-uses .linklike { text-align: left; }
 .char-notes { display: flex; align-items: center; justify-content: center; gap: 2px; min-height: 20px; }
+/* A reference to a document: its key opens it. */
+button.doc-key { border: 0; background: none; padding: 0; text-align: left; font-weight: 600; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+button.doc-key.small, a.ref-key.small { font-size: .8rem; }
+.doc-heading { font-weight: 400; color: var(--muted); } .doc-heading.missing { color: var(--alert); }
+select.ref-doc { margin-bottom: 4px; }

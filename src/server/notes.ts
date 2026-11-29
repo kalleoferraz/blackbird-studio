@@ -12,15 +12,15 @@ import { alias } from 'drizzle-orm/mysql-core';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
-import { asset, chapter, character, cue, note, reference, scene, segment, user } from '../db/schema.js';
+import { asset, chapter, character, cue, document, note, reference, scene, segment, user } from '../db/schema.js';
 import { accessTo, checkId, projectOf, type EntityKind } from './access.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
-import { REF_FIELDS, useReference } from './references.js';
+import { REF_FIELDS, documentKeys, useReference } from './references.js';
 
 export const NOTE_TEXT_MAX = 20000;
 
-const TARGET_KINDS = ['chapter', 'segment', 'scene', 'cue', 'asset', 'character'] as const;
+const TARGET_KINDS = ['chapter', 'segment', 'scene', 'cue', 'asset', 'character', 'document'] as const;
 type TargetKind = (typeof TARGET_KINDS)[number];
 const TARGET_COLUMN = {
   chapter: 'chapterId',
@@ -29,6 +29,7 @@ const TARGET_COLUMN = {
   cue: 'cueId',
   asset: 'assetId',
   character: 'characterId',
+  document: 'documentId',
 } as const;
 
 const author = alias(user, 'note_author');
@@ -42,17 +43,18 @@ export interface Place {
   cueId: string | null;
   assetId: string | null;
   characterId: string | null;
-  /** A short name for the target: a scene's title, a cue's text, an asset's path, a character's name. */
+  documentId: string | null;
+  /** A short name for the target: a scene's title, a cue's text, an asset's path, a character's name, a document's title. */
   label: string | null;
   sceneNo: number | null;
   cueStartMs: number | null;
 }
 
-const emptyPlace = (): Place => ({ chapterId: null, segmentId: null, sceneId: null, cueId: null, assetId: null, characterId: null, label: null, sceneNo: null, cueStartMs: null });
+const emptyPlace = (): Place => ({ chapterId: null, segmentId: null, sceneId: null, cueId: null, assetId: null, characterId: null, documentId: null, label: null, sceneNo: null, cueStartMs: null });
 
 async function placesFor(q: Q, rows: (typeof note.$inferSelect)[]): Promise<Map<string, Place>> {
   const out = new Map<string, Place>();
-  const ids = (key: 'chapterId' | 'segmentId' | 'sceneId' | 'cueId' | 'assetId' | 'characterId') => [...new Set(rows.map((r) => r[key]).filter((v): v is string => !!v))];
+  const ids = (key: 'chapterId' | 'segmentId' | 'sceneId' | 'cueId' | 'assetId' | 'characterId' | 'documentId') => [...new Set(rows.map((r) => r[key]).filter((v): v is string => !!v))];
   const cueIds = ids('cueId'), sceneIds = ids('sceneId'), segIds = ids('segmentId'), assetIds = ids('assetId');
   const cues = cueIds.length
     ? await q
@@ -73,13 +75,15 @@ async function placesFor(q: Q, rows: (typeof note.$inferSelect)[]): Promise<Map<
   const assets = assetIds.length ? await q.select({ id: asset.id, path: asset.path }).from(asset).where(inArray(asset.id, assetIds)) : [];
   const charIds = ids('characterId');
   const chars = charIds.length ? await q.select({ id: character.id, name: character.name }).from(character).where(inArray(character.id, charIds)) : [];
+  const docIds = ids('documentId');
+  const docs = docIds.length ? await q.select({ id: document.id, title: document.title }).from(document).where(inArray(document.id, docIds)) : [];
   const byId = <T extends { id: string }>(list: T[]) => new Map(list.map((x) => [x.id, x]));
-  const cm = byId(cues), sm = byId(scenes), gm = byId(segs), am = byId(assets), hm = byId(chars);
+  const cm = byId(cues), sm = byId(scenes), gm = byId(segs), am = byId(assets), hm = byId(chars), dm = byId(docs);
   for (const r of rows) {
     const p = emptyPlace();
     if (r.cueId && cm.has(r.cueId)) {
       const c = cm.get(r.cueId)!;
-      Object.assign(p, { cueId: c.id, sceneId: c.sceneId, segmentId: c.segmentId, chapterId: c.chapterId, sceneNo: c.sceneNo, cueStartMs: c.start, label: c.text.replace(/\s+/g, ' ').trim().slice(0, 60) || null });
+      Object.assign(p, { cueId: c.id, sceneId: c.sceneId, segmentId: c.segmentId, chapterId: c.chapterId, sceneNo: c.sceneNo, cueStartMs: c.start, label: c.text.replace(/\s+/g, ' ').trim() || null });
     } else if (r.sceneId && sm.has(r.sceneId)) {
       const c = sm.get(r.sceneId)!;
       Object.assign(p, { sceneId: c.id, segmentId: c.segmentId, chapterId: c.chapterId, sceneNo: c.no, label: c.label });
@@ -92,6 +96,8 @@ async function placesFor(q: Q, rows: (typeof note.$inferSelect)[]): Promise<Map<
       Object.assign(p, { assetId: r.assetId, label: am.get(r.assetId)!.path });
     } else if (r.characterId && hm.has(r.characterId)) {
       Object.assign(p, { characterId: r.characterId, label: hm.get(r.characterId)!.name });
+    } else if (r.documentId && dm.has(r.documentId)) {
+      Object.assign(p, { documentId: r.documentId, label: dm.get(r.documentId)!.title });
     }
     out.set(r.id, p);
   }
@@ -113,7 +119,8 @@ async function loadView(q: Q, where: ReturnType<typeof eq>) {
     .where(where)
     .orderBy(asc(note.createdAt), asc(note.id));
   const places = await placesFor(q, rows.map((r) => r.n));
-  return rows.map(({ n, authorName, doneByName, ref }) => view(n, ref, authorName, doneByName, places.get(n.id) ?? emptyPlace()));
+  const names = await documentKeys(q, [...new Set(rows.flatMap((r) => (r.ref?.documentId ? [r.ref.documentId] : [])))]);
+  return rows.map(({ n, authorName, doneByName, ref }) => view(n, ref?.documentId ? { ...ref, refKey: names.get(ref.documentId) ?? '' } : ref, authorName, doneByName, places.get(n.id) ?? emptyPlace()));
 }
 
 function view(n: typeof note.$inferSelect, ref: typeof reference.$inferSelect | null, authorName: string | null, doneByName: string | null, place: Place) {
@@ -130,6 +137,8 @@ function view(n: typeof note.$inferSelect, ref: typeof reference.$inferSelect | 
     refKey: ref?.refKey ?? null,
     link: ref?.link ?? null,
     refText: ref?.textMd ?? null,
+    refDocumentId: ref?.documentId ?? null,
+    heading: ref?.documentId ? n.heading : null,
     authorKind: n.authorKind,
     author: n.authorUserId ? { id: n.authorUserId, name: authorName ?? '' } : null,
     doneAt: n.doneAt ? n.doneAt.toISOString() : null,
@@ -163,6 +172,16 @@ async function resolveTarget(q: Q, projectId: string, raw: unknown): Promise<{ k
     throw notFound();
   }
   return { kind: kind as TargetKind, id: targetId };
+}
+
+/** Removes the notes written on targets that go away, threads included: replies are untied first (they point at their root and at the note they answer). */
+export async function deleteTargetNotes(tx: Tx, kind: 'character' | 'document', ids: string[]): Promise<void> {
+  const column = note[TARGET_COLUMN[kind]];
+  const roots = (await tx.select({ id: note.id }).from(note).where(inArray(column, ids))).map((r) => r.id);
+  if (!roots.length) return;
+  await tx.update(note).set({ replyToNoteId: null }).where(inArray(note.rootNoteId, roots));
+  await tx.delete(note).where(inArray(note.rootNoteId, roots));
+  await tx.delete(note).where(inArray(note.id, roots));
 }
 
 export async function createNote(
@@ -201,6 +220,7 @@ export async function createNote(
       const use = await useReference(tx, projectId, body, optString(body, 'textMd', NOTE_TEXT_MAX) ?? '');
       row.referenceId = use.referenceId;
       row.textMd = use.comment;
+      row.heading = use.heading ?? null;
     } else {
       if (REF_FIELDS.some((k) => body[k] !== undefined && body[k] !== null)) throw badRequest('invalid_note', 'Only a reference has a key and a link.');
       row.textMd = reqString(body, 'textMd', NOTE_TEXT_MAX);
@@ -251,7 +271,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
         if ('textMd' in body || REF_FIELDS.some((k) => k in body)) {
           const comment = 'textMd' in body ? (optString(body, 'textMd', NOTE_TEXT_MAX) ?? '') : current.textMd;
           const use = await useReference(tx, current.projectId, body, comment, current.referenceId);
-          Object.assign(set, { referenceId: use.referenceId, textMd: use.comment, refKey: null, link: null });
+          Object.assign(set, { referenceId: use.referenceId, textMd: use.comment, refKey: null, link: null, ...(use.heading === undefined ? {} : { heading: use.heading }) });
         }
       } else {
         if (REF_FIELDS.some((k) => body[k] !== undefined && body[k] !== null)) throw badRequest('invalid_note', 'Only a reference has a key and a link.');
@@ -278,7 +298,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       if (replies[0]) {
         await tx
           .update(note)
-          .set({ deletedAt: new Date(), textMd: '', referenceId: null, refKey: null, link: null })
+          .set({ deletedAt: new Date(), textMd: '', referenceId: null, heading: null, refKey: null, link: null })
           .where(eq(note.id, id));
         tombstone = true;
       } else {

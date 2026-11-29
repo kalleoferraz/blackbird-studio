@@ -1,3 +1,6 @@
+import { posix } from 'node:path';
+import { citedKeys, decodeHeading, documentKey, foldKey, mapLinks } from '../shared/documents.js';
+
 /**
  * Builds the snapshot files (Bible, section 6) from rows read in one consistent view. Pure functions: the
  * same rows always give the same text, so an unchanged project produces identical files and Git records
@@ -14,6 +17,8 @@ export interface Rows {
   clips: Record<string, unknown>[];
   notes: Record<string, unknown>[];
   references?: Record<string, unknown>[];
+  documentGroups?: Record<string, unknown>[];
+  documents?: Record<string, unknown>[];
   /** How generated takes were made (optional for callers that predate it). */
   generations?: Record<string, unknown>[];
   /** Sound-effect cues' generation settings. */
@@ -38,6 +43,44 @@ export function safeFileName(text: string): string {
   // eslint-disable-next-line no-control-regex
   const clean = text.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80).trim();
   return clean || 'Untitled';
+}
+
+/** Where each document goes in the snapshot: `Documents/<group>/<title>.md`, groups and documents in their order. */
+function documentFiles(rows: Rows): { doc: Obj; path: string }[] {
+  const out: { doc: Obj; path: string }[] = [];
+  const used = new Set<string>();
+  const free = (wanted: string, ext: string, id: string) => {
+    const path = used.has((wanted + ext).toLowerCase()) ? `${wanted} (${id.slice(-4)})${ext}` : wanted + ext;
+    used.add(path.toLowerCase());
+    return path;
+  };
+  for (const g of [...((rows.documentGroups ?? []) as Obj[])].sort(byPosition)) {
+    const folder = free(`Documents/${safeFileName(g.name)}`, '', g.id);
+    for (const doc of ((rows.documents ?? []) as Obj[]).filter((d) => d.groupId === g.id).sort(byPosition)) {
+      out.push({ doc, path: free(`${folder}/${safeFileName(doc.title)}`, '.md', doc.id) });
+    }
+  }
+  return out;
+}
+
+/** A relative path as the target of a Markdown link. */
+const linkTarget = (path: string) => encodeURI(path).replace(/[()#?]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/** A heading as the anchor Git hosts give it. */
+const anchor = (heading: string) => `#${encodeURI(heading.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-'))}`;
+
+/** The documents as files: links by id become paths relative to the document (files as they lie in the library). */
+function buildDocumentFiles(rows: Rows): Record<string, string> {
+  const files = documentFiles(rows);
+  const docPath = new Map(files.map((f) => [f.doc.id as string, f.path]));
+  const assetPath = new Map((rows.assets as Obj[]).map((a) => [a.id as string, a.path as string]));
+  return Object.fromEntries(files.map(({ doc, path }) => {
+    const text = mapLinks(String(doc.textMd), (kind, id) => {
+      const target = (kind === 'doc' ? docPath : assetPath).get(id);
+      return target === undefined ? null : linkTarget(posix.relative(posix.dirname(path), target));
+    }).replace(/(\]\([^)\s]*\.md)\?h=([^\s)]*)/g, (_all, target: string, h: string) => target + anchor(decodeHeading(h)));
+    return [path, text === '' || text.endsWith('\n') ? text : text + '\n'];
+  }));
 }
 
 /** JSON with a fixed key order and one key per line; dates are ISO strings. */
@@ -93,12 +136,15 @@ export function buildProjectJson(rows: Rows): string {
   }));
   return stableJson({
     format: 1,
-    project: omit(rows.project, ['revision', 'dirtySince', 'lastEditedAt', 'activeSessionId']),
+    project: omit(rows.project, ['revision', 'dirtySince', 'lastEditedAt', 'activeSessionId', 'documentsReady']),
     characters: [...(rows.characters as Obj[])].sort((a, b) => Number(b.isNarrator) - Number(a.isNarrator) || a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map((c) => omit(c, ['projectId'])),
     chapters: tree,
     // refKey and link left the note with the references (2026-11-29).
     notes: [...(rows.notes as Obj[])].sort((a, b) => a.id.localeCompare(b.id)).map((n) => omit(n, ['projectId', 'refKey', 'link'])),
     references: sortedReferences(rows).map((r) => omit(r, ['projectId'])),
+    documentGroups: [...((rows.documentGroups ?? []) as Obj[])].sort(byPosition).map((g) => omit(g, ['projectId'])),
+    // The text is kept here as stored (links by id); the files under Documents/ are the readable copy.
+    documents: documentFiles(rows).map(({ doc, path }) => ({ ...omit(doc, ['projectId']), path })),
     assets: [...(rows.assets as Obj[])].sort((a, b) => a.path.localeCompare(b.path)).map((a) => omit(a, ['projectId', 'claimedBy', 'claimedAt', 'attempts'])),
     ...(rows.voiceExclusions?.length ? { voiceExclusions: [...(rows.voiceExclusions as Obj[])].sort((a, b) => a.voiceId.localeCompare(b.voiceId)).map((x) => omit(x, ['projectId', 'createdByUserId'])) } : {}),
   });
@@ -153,7 +199,13 @@ export function buildMarkdownFiles(rows: Rows): Record<string, string> {
   return files;
 }
 
-const sortedReferences = (rows: Rows): Obj[] => [...((rows.references ?? []) as Obj[])].sort((a, b) => a.refKey.toLowerCase().localeCompare(b.refKey.toLowerCase()) || a.id.localeCompare(b.id));
+/** The sources, those that are documents under the key made from the document. */
+const namedReferences = (rows: Rows): Obj[] => ((rows.references ?? []) as Obj[]).map((r) => {
+  const doc = r.documentId && (rows.documents as Obj[] | undefined)?.find((d) => d.id === r.documentId);
+  const group = doc && (rows.documentGroups as Obj[] | undefined)?.find((g) => g.id === doc.groupId);
+  return doc && group ? { ...r, refKey: documentKey(group.name, doc.title) } : r;
+});
+const sortedReferences = (rows: Rows): Obj[] => namedReferences(rows).sort((a, b) => a.refKey.toLowerCase().localeCompare(b.refKey.toLowerCase()) || a.id.localeCompare(b.id));
 
 /** Where a note sits, in words, for the generated lists. */
 function placeNames(rows: Rows): (n: Obj) => string {
@@ -170,6 +222,7 @@ function placeNames(rows: Rows): (n: Obj) => string {
     if (n.segmentId) return segment(n.segmentId);
     if (n.sceneId) return scene(n.sceneId);
     if (n.cueId) return `${scene(cues.get(n.cueId)!.sceneId)} › “${short(String(cues.get(n.cueId)!.textMd ?? ''))}”`;
+    if (n.documentId) return `Document ${(rows.documents as Obj[] | undefined)?.find((d) => d.id === n.documentId)?.title ?? ''}`;
     if (n.characterId) return `Character ${characters.get(n.characterId)?.name ?? ''}`;
     if (n.assetId) return `File ${assets.get(n.assetId)?.path ?? ''}`;
     return 'Media project';
@@ -179,23 +232,29 @@ function placeNames(rows: Rows): (n: Obj) => string {
 /** References.md: every source once, sorted by key, with the places that use it. */
 export function buildReferencesMarkdown(rows: Rows): string {
   const place = placeNames(rows);
+  const documents = documentFiles(rows);
   const out = ['# References'];
   const notes = [...(rows.notes as Obj[])].sort((a, b) => a.id.localeCompare(b.id));
   for (const r of sortedReferences(rows)) {
     out.push('', `## ${r.refKey}`);
     if (r.link) out.push('', `<${r.link}>`);
+    const target = r.documentId && documents.find((d) => d.doc.id === r.documentId);
+    if (target) out.push('', `Document: [${target.doc.title}](${linkTarget(target.path)})`);
+    const citing = documents.filter((d) => citedKeys(String(d.doc.textMd)).has(foldKey(String(r.refKey))));
+    if (citing.length) out.push('', `Cited in: ${citing.map((d) => `[${d.doc.title}](${linkTarget(d.path)})`).join(', ')}`);
     if (String(r.textMd).trim()) out.push('', String(r.textMd).trim());
     const uses = notes.filter((n) => n.referenceId === r.id);
     out.push('');
     if (!uses.length) out.push('_Unused._');
     for (const n of uses) {
       const comment = String(n.textMd ?? '').replace(/\s+/g, ' ').trim();
-      out.push(`- ${place(n)}${comment ? `: ${comment}` : ''}`);
+      const heading = target && n.heading ? ` → [§ ${n.heading}](${linkTarget(target.path)}${anchor(n.heading)})` : '';
+      out.push(`- ${place(n)}${heading}${comment ? `: ${comment}` : ''}`);
     }
   }
   return out.join('\n') + '\n';
 }
 
 export function buildSnapshotFiles(rows: Rows): Record<string, string> {
-  return { 'Project.json': buildProjectJson(rows), 'References.md': buildReferencesMarkdown(rows), ...buildMarkdownFiles(rows) };
+  return { 'Project.json': buildProjectJson(rows), 'References.md': buildReferencesMarkdown(rows), ...buildMarkdownFiles(rows), ...buildDocumentFiles(rows) };
 }

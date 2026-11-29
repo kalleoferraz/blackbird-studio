@@ -1,0 +1,62 @@
+/* Documents: the list in the left panel and the document open in the centre (Bible, decision log 2026-11-29). */
+.documents-index .segment-row { padding-left: 28px; }
+.add-document { display: block; border: 0; background: none; padding: 3px 8px 6px 28px; color: var(--faint); font-size: .8rem; }
+.add-document:hover { color: var(--text); }
+.doc-view .doc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.doc-view .segment-title { width: 100%; }
+.doc-mode { display: flex; } .doc-mode button { border-radius: 0; font-size: .78rem; padding: 3px 10px; color: var(--muted); background: none; }
+.doc-mode button:first-child { border-radius: 6px 0 0 6px; } .doc-mode button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.doc-mode button.on { background: var(--panel2); color: var(--text); }
+.doc-tools { position: sticky; top: -22px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 0; margin-bottom: 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.doc-tools button { min-width: 30px; padding: 3px 7px; border-color: transparent; background: none; color: var(--muted); }
+.doc-tools button:hover { color: var(--text); background: var(--panel2); }
+.doc-tools .t-bold { font-weight: 700; } .doc-tools .t-italic { font-style: italic; } .doc-tools .t-strike { text-decoration: line-through; }
+.doc-tools .sep { width: 1px; height: 18px; background: var(--line); margin: 0 5px; }
+.doc-conflict { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--alert); border-radius: 6px; }
+.doc-markdown { display: block; min-height: 55vh; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.6; field-sizing: content; }
+.doc-text { min-height: 55vh; outline: 0; line-height: 1.65; overflow-wrap: anywhere; }
+.doc-text > :first-child { margin-top: 0; }
+.doc-text h1 { font-size: 1.45rem; } .doc-text h2 { font-size: 1.22rem; } .doc-text h3 { font-size: 1.06rem; } .doc-text h1, .doc-text h2, .doc-text h3 { margin: 1.2em 0 .5em; }
+.doc-text p { margin: .6em 0; } .doc-text li > p { margin: .15em 0; } .doc-text ul, .doc-text ol { padding-left: 1.5em; }
+.doc-text li[data-item-type="task"] { list-style: none; position: relative; }
+.doc-text li[data-item-type="task"]::before { content: "☐"; position: absolute; left: -1.3em; color: var(--muted); }
+.doc-text li[data-item-type="task"][data-checked="true"]::before { content: "☑"; color: var(--primary); }
+.doc-text blockquote { margin: .8em 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.doc-text a { text-decoration: underline; cursor: pointer; }
+.doc-text img { max-width: 100%; height: auto; border-radius: 4px; }
+.doc-text code { background: var(--panel2); border-radius: 4px; padding: 0 4px; font-size: .9em; }
+.doc-text pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow: auto; } .doc-text pre code { background: none; padding: 0; }
+.doc-text hr { border: 0; border-top: 1px solid var(--line); margin: 1.4em 0; }
+.doc-text table { margin: .8em 0; width: 100%; } .doc-text th, .doc-text td { border: 1px solid var(--line); padding: 4px 8px; vertical-align: top; text-align: left; } .doc-text th { background: var(--panel); }
+.doc-text span[data-type="html"] { color: var(--faint); font-family: ui-monospace, monospace; }
+.doc-linkpop { position: fixed; z-index: 30; display: flex; align-items: center; gap: 8px; max-width: 320px; padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.doc-linkpop span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-picker { max-height: 50vh; overflow: auto; } .doc-picker .menu-item { width: 100%; text-align: left; }
+.doc-cited { margin-top: 30px; border-top: 1px solid var(--line); padding-top: 10px; } .doc-cited .row { gap: 16px; }
+label.check { display: flex; gap: 8px; align-items: center; } label.check input { width: auto; margin: 0; }
+select.ref-doc { width: 100%; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .doc-tools { top: -14px; } }
+/* Citations: a tag per `[@key]`; dashed and orange while no source has the key. */
+.doc-text .cite { display: inline-block; padding: 0 7px; border: 1px dashed var(--alert); border-radius: 99px; color: var(--alert); font-size: .8em; font-weight: 600; line-height: 1.5; cursor: pointer; white-space: nowrap; user-select: none; }
+.doc-text .cite.ProseMirror-selectednode { outline: 2px solid var(--primary); }
+.doc-tools .t-cite { font-weight: 600; }
+.doc-linkpop.cite-pop { align-items: flex-start; }
+.cite-source { display: grid; gap: 2px; min-width: 0; } .cite-pop .cite-source * { white-space: normal; overflow-wrap: anywhere; }
+.cite-matches { list-style: none; margin: -4px 0 8px; padding: 0; max-height: 180px; overflow: auto; }
+.cite-matches button { display: flex; gap: 10px; width: 100%; text-align: left; border-color: transparent; background: none; }
+.cite-matches button:hover { background: var(--panel2); } .cite-matches span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-ref { margin-right: 10px; }
+/* Font colors, shades that read on the dark theme. */
+.fc[data-color="red"], .swatch[data-color="red"] { --fc: #ff6b5e; }
+.fc[data-color="orange"], .swatch[data-color="orange"] { --fc: #ffa726; }
+.fc[data-color="green"], .swatch[data-color="green"] { --fc: #8bc34a; }
+.fc[data-color="blue"], .swatch[data-color="blue"] { --fc: #64b5f6; }
+.fc[data-color="purple"], .swatch[data-color="purple"] { --fc: #c792ea; }
+.fc[data-color="gray"], .swatch[data-color="gray"] { --fc: #9e9496; }
+.fc { color: var(--fc); } .fc a { color: inherit; }
+.doc-color { position: relative; display: inline-flex; }
+.doc-tools .t-color { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; text-decoration-color: #ff6b5e; text-underline-offset: 3px; }
+.doc-swatches { position: absolute; top: 100%; left: 0; z-index: 5; display: flex; gap: 6px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.doc-tools .swatch { min-width: 22px; width: 22px; height: 22px; padding: 0; border-radius: 99px; background: var(--fc, none); border: 1px solid var(--line); }
+.doc-tools .swatch:hover { background: var(--fc, var(--panel2)); border-color: var(--text); }
+.doc-tools .swatch.none { font-size: .7rem; }

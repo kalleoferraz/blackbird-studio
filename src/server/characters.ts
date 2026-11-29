@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { inTransaction, withDb, type Tx, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
-import { chapter, character, cue, lane, note, scene, segment } from '../db/schema.js';
+import { chapter, character, cue, lane, scene, segment } from '../db/schema.js';
 import { COLOUR_PATTERN, nextColour } from '../shared/palette.js';
 import { accessTo, accessToEntity, checkId } from './access.js';
+import { deleteTargetNotes } from './notes.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, badRequest, optBool, optString, reqString } from './http.js';
 import { parseVoiceSettings, retireVoice } from '../voice/character-voice.js';
@@ -176,13 +177,7 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
         throw new HttpError(409, 'in_use', `Used by ${usage.cues} cue${usage.cues === 1 ? '' : 's'} in ${usage.segments} segment${usage.segments === 1 ? '' : 's'}.`, { usage });
       }
       await tx.delete(lane).where(eq(lane.characterId, id)); // lanes left empty by earlier edits
-      // The character's notes go with it: threads are untied first (a reply points at its root and at the note it answers).
-      const roots = (await tx.select({ id: note.id }).from(note).where(eq(note.characterId, id))).map((r) => r.id);
-      if (roots.length) {
-        await tx.update(note).set({ replyToNoteId: null }).where(inArray(note.rootNoteId, roots));
-        await tx.delete(note).where(inArray(note.rootNoteId, roots));
-        await tx.delete(note).where(inArray(note.id, roots));
-      }
+      await deleteTargetNotes(tx, 'character', [id]); // the character's notes go with it
       await tx.delete(character).where(and(eq(character.id, id)));
       await touchProject(tx, access.projectId, request.account!.id);
       return current;

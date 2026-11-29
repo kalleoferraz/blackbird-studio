@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
 import { asset, project } from '../db/schema.js';
 import { blobStore } from '../storage/blob-store.js';
+import { cleanFileName } from './files.js';
 
 /**
  * The folders the app creates and manages in every media project's library. Their spelling lives here only:
@@ -10,6 +11,9 @@ import { blobStore } from '../storage/blob-store.js';
 export const STORYLINE = 'Storyline';
 export const CHARACTERS = 'Characters';
 export const MANAGED_ROOTS = [STORYLINE, CHARACTERS] as const;
+/** The uploads of documents, one folder per group. It exists once something was uploaded. */
+export const DOCUMENTS = 'Documents';
+export const isDocumentsRoot = (p: string) => p.toLowerCase() === DOCUMENTS.toLowerCase();
 
 const lower = (s: string) => s.toLowerCase();
 
@@ -19,6 +23,9 @@ export const isCharactersRoot = (p: string) => lower(p) === lower(CHARACTERS);
 
 /** The library folder of a character; its profile picture is the file `Profile.<ext>` in it. */
 export const pictureFolder = (characterFolder: string) => `${CHARACTERS}/${characterFolder}`;
+
+/** The library folder of a group of documents. */
+export const documentFolder = (groupName: string) => `${DOCUMENTS}/${cleanFileName(groupName)}`;
 
 /** The managed folder with a character's voice samples for cloning (Bible, decision log 2026-11-20). */
 export const VOICE_SAMPLES = 'Voice Samples';
@@ -32,7 +39,7 @@ export async function normalizeManagedFolders(q: Q, projectId: string): Promise<
   let folders = 0;
   let files = 0;
   const blobs = blobStore();
-  for (const canonical of MANAGED_ROOTS) {
+  for (const canonical of [...MANAGED_ROOTS, DOCUMENTS]) {
     const n = canonical.length;
     // The path columns compare without regard to case, so BINARY tells the spellings apart.
     for (const col of ['path', 'lightweight_path'] as const) {

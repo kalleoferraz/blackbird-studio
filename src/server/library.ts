@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, count, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, count, eq, inArray, like, ne, or } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
-import { asset, assetPeaks, chapter, character, clip, cue, note, project, scene, segment } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, document, documentGroup, note, project, scene, segment } from '../db/schema.js';
 import { clearCover, uploadCover, useEarlierCover, EARLIER_COVER } from '../library/covers.js';
 import {
   MAX_PICTURE, MAX_UPLOAD, assetsUnder, checkFolder, cleanFileName, findByHash, extensionOf, freeName, join, moveAsset, removeFiles, renameDerived, replaceFile, sha256, splitName, storeFile,
@@ -9,7 +9,8 @@ import {
 } from '../library/files.js';
 import { kickAudioJobs, retryAudio } from '../audio/jobs.js';
 import { blobStore, cleanPath, PATH_MAX } from '../storage/blob-store.js';
-import { CHARACTERS, MANAGED_ROOTS, VOICE_SAMPLES, isCharactersRoot, isStoryline, pictureFolder } from '../library/managed.js';
+import { CHARACTERS, DOCUMENTS, MANAGED_ROOTS, VOICE_SAMPLES, documentFolder, isCharactersRoot, isDocumentsRoot, isStoryline, pictureFolder } from '../library/managed.js';
+import { fileIdsIn } from '../shared/documents.js';
 import { touchProject } from '../db/touch.js';
 import { readCoverCrop } from '../shared/cover.js';
 import { addFitTasks } from './replaced.js';
@@ -78,6 +79,9 @@ export async function usageOf(q: Q, projectId: string, ids: string[]): Promise<M
   for (const [id, n] of holding) add(id, n === 1 ? 'a cue that plays it' : `${n} clips`);
   const notes = await q.select({ id: note.assetId }).from(note).where(and(eq(note.projectId, projectId), inArray(note.assetId, ids)));
   for (const n of notes) add(n.id, 'a note');
+  const docs = await q.select({ title: document.title, textMd: document.textMd }).from(document).where(and(eq(document.projectId, projectId), like(document.textMd, '%](file:%')));
+  const wanted = new Set(ids);
+  for (const d of docs) for (const id of fileIdsIn(d.textMd)) if (wanted.has(id)) add(id, `the document “${d.title}”`);
   return out;
 }
 
@@ -87,12 +91,20 @@ async function characterFolders(q: Q, projectId: string): Promise<string[]> {
 
 const lower = (s: string) => s.toLowerCase();
 
+/** The folders named after characters and groups of documents, which the app keeps. */
+async function managedNames(q: Q, projectId: string) {
+  const groups = await q.select({ name: documentGroup.name }).from(documentGroup).where(eq(documentGroup.projectId, projectId));
+  return { characters: await characterFolders(q, projectId), documents: groups.map((g) => documentFolder(g.name)) };
+}
+
 /** Folders the app manages: nothing can be uploaded to, created in or removed from Storyline or the Characters root. */
 function lockedForWrite(folder: string): boolean {
   return isStoryline(folder) || isCharactersRoot(folder);
 }
-function lockedForDelete(folder: string, characterDirs: string[]): boolean {
-  if (isStoryline(folder) || isCharactersRoot(folder)) return true;
+function lockedForDelete(folder: string, managed: { characters: string[]; documents: string[] }): boolean {
+  if (isStoryline(folder) || isCharactersRoot(folder) || isDocumentsRoot(folder)) return true;
+  if (managed.documents.some((d) => lower(d) === lower(folder))) return true; // the folder of a group of documents
+  const characterDirs = managed.characters;
   const parts = lower(folder).split('/');
   if (parts[0] !== lower(CHARACTERS) || !characterDirs.some((c) => lower(c) === parts[1])) return false;
   // A character's folder, and its Voice Samples folder.
@@ -192,6 +204,8 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
         MANAGED_ROOTS.forEach((n) => names.set(lower(n), n));
       }
       if (isCharactersRoot(folder)) charDirs.forEach(addFolder);
+      if (!folder && names.has(lower(DOCUMENTS))) names.set(lower(DOCUMENTS), DOCUMENTS);
+      const managed = await managedNames(db, projectId);
       // Every character's folder shows its Voice Samples folder, even before a sample is in it.
       { const p = lower(folder).split('/'); if (p.length === 2 && p[0] === lower(CHARACTERS) && charDirs.some((c) => lower(c) === p[1])) names.set(lower(VOICE_SAMPLES), VOICE_SAMPLES); }
       const usage = await usageOf(db, projectId, here.map((a) => a.id));
@@ -199,7 +213,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
         .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
         .map((name) => {
           const path = join(folder, name);
-          return { name, path, managed: lockedForDelete(path, charDirs), writable: access.canEdit && !lockedForWrite(path) };
+          return { name, path, managed: lockedForDelete(path, managed), writable: access.canEdit && !lockedForWrite(path) };
         });
       const files = here
         .sort((a, b) => a.path.localeCompare(b.path, undefined, { sensitivity: 'base' }))
@@ -251,7 +265,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
     if (!folder) throw badRequest('invalid_folder');
     return withDb(async (db) => {
       await accessTo(db, request.account!.id, projectId, { edit: true });
-      if (lockedForDelete(folder, await characterFolders(db, projectId))) {
+      if (lockedForDelete(folder, await managedNames(db, projectId))) {
         throw new HttpError(400, 'managed_folder', 'This folder is managed by the app and cannot be removed.');
       }
       const rows = await assetsUnder(db, projectId, folder);
@@ -285,7 +299,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
     if (cleanPath(to) === null || to.length > PATH_MAX) throw new HttpError(400, 'invalid_name', 'That folder name cannot be used.');
     return withDb(async (db) => {
       await accessTo(db, request.account!.id, projectId, { edit: true });
-      if (lockedForDelete(from, await characterFolders(db, projectId))) {
+      if (lockedForDelete(from, await managedNames(db, projectId))) {
         throw new HttpError(400, 'managed_folder', 'This folder is managed by the app and cannot be renamed.');
       }
       if (from === to) return { path: to };

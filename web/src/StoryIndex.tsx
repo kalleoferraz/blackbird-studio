@@ -53,7 +53,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
   };
 
   return (
-    <nav className="story">
+    <nav className="story-index">
       {story.chapters.map((c, ci) => {
         const open = !collapsed.includes(c.id);
         return (

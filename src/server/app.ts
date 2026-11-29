@@ -6,6 +6,7 @@ import { registerErrorHandler } from './http.js';
 import { registerLibraryRoutes } from './library.js';
 import { registerNoteRoutes } from './notes.js';
 import { registerReferenceRoutes } from './references.js';
+import { registerDocumentRoutes } from './documents.js';
 import { registerProjectRoutes } from './projects.js';
 import { registerSnapshotRoutes } from './snapshots.js';
 import { registerStoryRoutes } from './story.js';
@@ -40,6 +41,7 @@ export function buildApp(): FastifyInstance {
   registerLibraryRoutes(app);
   registerNoteRoutes(app);
   registerReferenceRoutes(app);
+  registerDocumentRoutes(app);
   registerSnapshotRoutes(app);
   registerUi(app);
 

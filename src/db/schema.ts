@@ -34,6 +34,7 @@ import {
   uniqueIndex,
   varchar,
   type AnyMySqlColumn,
+  mediumtext,
 } from 'drizzle-orm/mysql-core';
 
 // ---- column helpers -------------------------------------------------------
@@ -135,6 +136,7 @@ export const project = mysqlTable('project', {
   lastEditedAt: ts('last_edited_at'), // set by the touch helper on every write that ends up in a snapshot
   activeSession: ulid('active_session'),
   // Folder name in the snapshot repo: suggested from the title at creation, unique ignoring case, not changed by title edits.
+  documentsReady: boolean('documents_ready').notNull().default(false), // the default document groups were made
   repoFolder: ciVarchar('repo_folder', { length: 80 }),
   // ElevenLabs choices of this media project (Bible, decision log 2026-11-20); null uses the app's defaults.
   voiceModel: asciiVarchar('voice_model', { length: 64 }),
@@ -377,6 +379,44 @@ export const clip = mysqlTable(
   ],
 );
 
+// ---- documents: groups of Markdown documents ------------------------------------
+
+export const documentGroup = mysqlTable(
+  'document_group',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    name: ciVarchar('name', { length: 80 }).notNull(), // also names the group's folder in the library
+    position: int('position').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('document_group_name_uq').on(t.projectId, t.name)],
+);
+
+export const document = mysqlTable(
+  'document',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    groupId: ulid('group_id')
+      .notNull()
+      .references(() => documentGroup.id, { onDelete: 'cascade' }),
+    title: varchar('title', { length: 200 }).notNull(),
+    position: int('position').notNull(),
+    textMd: mediumtext('text_md').notNull(), // links: file:<asset id>, doc:<document id>
+    revision: int('revision').notNull(), // goes up with every saved text
+    createdByUserId: ulid('created_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('document_group_idx').on(t.groupId), index('document_project_idx').on(t.projectId)],
+);
+
 // ---- references: one row per source; each use of it is a note of type reference -----
 
 export const reference = mysqlTable(
@@ -388,6 +428,7 @@ export const reference = mysqlTable(
       .references(() => project.id, { onDelete: 'cascade' }),
     refKey: ciVarchar('ref_key', { length: 24 }).notNull(), // unique per project, also the sort key
     link: varchar('link', { length: 2048 }), // an http or https URL, checked by the app
+    documentId: ulid('document_id').references(() => document.id, { onDelete: 'set null' }), // a source that is a document of the project
     textMd: text('text_md').notNull(), // the description, shared by every use
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -409,6 +450,7 @@ export const note = mysqlTable(
     type: mysqlEnum('type', ['comment', 'reference', 'task']).notNull(),
     textMd: text('text_md').notNull(),
     referenceId: ulid('reference_id').references(() => reference.id, { onDelete: 'restrict' }), // reference notes: the source this note uses
+    heading: varchar('heading', { length: 200 }), // a reference to a document: the heading this use points at
     // Unused since references became rows of their own (2026-11-29); dropped in a later publish.
     refKey: ciVarchar('ref_key', { length: 24 }),
     link: varchar('link', { length: 2048 }),
@@ -421,6 +463,7 @@ export const note = mysqlTable(
     cueId: ulid('cue_id').references(() => cue.id, { onDelete: 'cascade' }),
     assetId: ulid('asset_id').references(() => asset.id, { onDelete: 'cascade' }),
     characterId: ulid('character_id').references(() => character.id, { onDelete: 'cascade' }),
+    documentId: ulid('document_id').references(() => document.id, { onDelete: 'cascade' }),
     // A reply is always a comment. It points at its root note (one cascade level) and may name the note it answers.
     rootNoteId: ulid('root_note_id').references((): AnyMySqlColumn => note.id, {
       onDelete: 'cascade',
@@ -442,6 +485,7 @@ export const note = mysqlTable(
     index('note_asset_idx').on(t.assetId),
     index('note_character_idx').on(t.characterId),
     index('note_reference_idx').on(t.referenceId),
+    index('note_document_idx').on(t.documentId),
     index('note_root_created_idx').on(t.rootNoteId, t.createdAt),
     index('note_reply_to_idx').on(t.replyToNoteId),
   ],
