@@ -136,7 +136,9 @@ describe('timeline placement', () => {
     const up = await upload('fit.wav', wavFile({ seconds: 10, seed: 5 }));
     assert.equal(up.status, 201, JSON.stringify(up.body));
     await audioJobsIdle();
-    const k = await add('sfx', 'fit');
+    // Last in the scene, so that no cue of its lane stops it from growing in trim mode.
+    const last = (await content()).scenes[0].cues.sort((a: any, b: any) => a.startMs - b.startMs).at(-1);
+    const k = await add('sfx', 'fit', last.id);
     const made = await call('ann', 'POST', `/api/cues/${k}/clips`, { assetId: up.body.id, offsetMs: 2000, lengthMs: 3000 });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const clipOf = (body: any) => cueOf(body, k).clips[0];

@@ -164,13 +164,13 @@ describe('clips', () => {
     const rec = (data: Buffer) => call('ann', 'POST', `/api/cues/${cueId}/recording`, data, { 'content-type': 'application/octet-stream' });
     const r = await rec(mp3);
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.match(r.body.path, /^Storyline\/01 - [^/]+\/01 - [^/]+\/01\.\d{4} - [^/]+ - Splash \(1\)\.mp3$/);
+    assert.match(r.body.path, /^Storyline\/01 - [^/]+\/01 - [^/]+\/01\.\d{4} - [^/]+ - Splash \(R1\)\.mp3$/);
     const cue = cueOf(r.body, cueId);
     assert.equal(cue.clipId, r.body.created);
     assert.equal(cue.clips[0].origin, 'human-recorded');
     assert.ok(Math.abs(cue.lengthMs - 2000) < 100, String(cue.lengthMs));
     const again = await rec(Buffer.from(await encodeWavToMp3(wavFile({ seconds: 1, seed: 22, sampleRate: 44100, channels: 1 }))));
-    assert.match(again.body.path, / \(2\)\.mp3$/);
+    assert.match(again.body.path, / \(R2\)\.mp3$/);
     assert.equal(cueOf(again.body, cueId).clips.length, 2);
     assert.equal((await call('cy', 'POST', `/api/cues/${cueId}/recording`, mp3, { 'content-type': 'application/octet-stream' })).status, 404);
     assert.equal((await rec(Buffer.from('not audio at all'))).status >= 400, true);
@@ -237,12 +237,12 @@ describe('clips', () => {
     const wav = wavFile({ seconds: 2, seed: 51, sampleRate: 48000, channels: 1, bits: 24 });
     const r = await call('ann', 'POST', `/api/cues/${cueId}/recording`, wav, { 'content-type': 'application/octet-stream' });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.match(r.body.path, /Wav take \(1\)\.wav$/);
+    assert.match(r.body.path, /Wav take \(R1\)\.wav$/);
     assert.ok(Math.abs(cueOf(r.body, cueId).lengthMs - 2000) < 100);
     await audioJobsIdle();
     const row = (await withDb((db) => db.execute(sql`SELECT status, lightweight_path AS lw FROM asset WHERE project_id = ${ids.p} AND path = ${r.body.path}`)) as any)[0][0];
     assert.equal(row.status, 'ready');
-    assert.match(row.lw, /Wav take \(1\)\.mp3$/);
+    assert.match(row.lw, /Wav take \(R1\)\.mp3$/);
   });
 
   it('lets an unplayed take be deleted from the library, but not the one a cue plays', async () => {
