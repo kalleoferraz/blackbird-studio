@@ -376,10 +376,6 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 .tlbtn { width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); display: grid; place-items: center; }
 .tlbtn:hover { background: var(--line); color: var(--text); }
 .tlbtn.on { color: var(--primary); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
-.where-wrap { position: sticky; top: -22px; height: 0; z-index: 8; margin: -22px -32px 0; }
-.where { position: absolute; left: 0; right: 0; top: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 32px; background: color-mix(in srgb, var(--panel) 94%, transparent); border-bottom: 1px solid var(--line); font-size: .8rem; color: var(--muted); transform: translateY(-100%); opacity: 0; transition: transform .15s, opacity .15s; cursor: pointer; white-space: nowrap; overflow: hidden; }
-.where.on { transform: translateY(0); opacity: 1; }
-.where b { color: var(--text); font-weight: 600; } .where .sep { color: var(--faint); }
 
 /* second round: one scroll area for both directions, sticky labels and ruler, solid cue borders, record button */
 .tl-body { overflow: auto; display: block; }
@@ -488,8 +484,6 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
   .story { padding-top: 8px; }
   .right > .panel-body { padding-top: 12px; }
   .center-col { padding: 14px 12px 40px; }
-  .where-wrap { top: -14px; margin: -14px -12px 0; }
-  .where { padding: 0 12px; }
   .segment-title { font-size: 1.35rem; }
   .story .row-item { padding-top: 9px; padding-bottom: 9px; }
   .story .row-item .more, .tree-row .more { width: 30px; height: 30px; }
@@ -800,7 +794,7 @@ label.vs-check { display: flex; gap: 8px; align-items: center; margin: .5em 0; }
 /* Phone held sideways (ScriptView adds m-land; tl-on while the timeline is open): the top bar stays, the chapter and segment
    titles go, the script leaves room at its left for the characters, and the player bar is one row (path · controls · buttons).
    The open timeline takes the whole height above the player bar, the top bar included. */
-.script.m-land .where-wrap, .script.m-land .seg-titles { display: none; }
+.script.m-land .seg-titles { display: none; }
 .script.m-land .center-col { padding-top: 8px; }
 .script.m-land .doc { max-width: 750px; margin: 0 auto 0 84px; }
 .script.m-land .navbar.mobile .nav { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "pos ctrls right"; gap: 10px; padding: 0 12px 4px; align-items: center; }

@@ -1,0 +1,39 @@
+/* The open views, above the centre column. */
+.viewtabs { display: flex; align-items: stretch; min-width: 0; height: 34px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.vt-list { display: flex; flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.vt-list::-webkit-scrollbar { display: none; }
+.vt { display: flex; align-items: center; flex: 0 1 auto; min-width: 7.5rem; border-right: 1px solid var(--line); border-bottom: 2px solid transparent; }
+.vt.on { background: var(--bg); border-bottom-color: var(--primary); }
+.vt-pick { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; border: 0; border-radius: 0; background: none; padding: 0 4px 0 12px; text-align: left; color: var(--muted); font-size: .8rem; }
+.vt:not(.on) .vt-path .lv, .vt:not(.on) .vt-path .lv.last { color: var(--muted); }
+.vt-path { display: block; min-width: 0; flex: 1; }
+.vt-path .vt-size { display: block; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-weight: 600; padding-right: 12px; }
+.vt-doc { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 18rem; }
+.vt-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt.on .vt-doc { color: var(--text); }
+.vt-dirty { color: var(--primary); font-size: .65rem; }
+.vt-x { flex: none; border: 0; background: none; color: var(--faint); width: 22px; height: 22px; margin-right: 4px; padding: 0; border-radius: 50%; line-height: 1; }
+.vt:not(:has(.vt-x)) .vt-pick { padding-right: 12px; }
+.vt-x:hover { background: var(--line); color: var(--text); }
+.vt-quill { flex: none; width: 18px; height: 18px; fill: currentColor; }
+.vt-quill .vt-shaft { fill: none; stroke: currentColor; stroke-width: 30; stroke-linecap: round; }
+.vt-page { flex: none; width: 17px; height: 17px; fill: currentColor; }
+.vt-pick > .vt-quill { margin-right: 7px; }
+.vt.on .vt-pick > .vt-quill, .vt.on .vt-page { color: var(--primary); }
+.vt-add { flex: none; display: flex; align-items: center; justify-content: center; gap: 2px; width: 46px; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); font-size: 1.05rem; }
+.vt-add:hover:not(:disabled) { color: var(--text); }
+.vt-add:disabled { opacity: .35; cursor: default; }
+.script-body { grid-template-rows: auto minmax(0, 1fr); }
+.script-body > .story { grid-area: 1 / 1 / 3 / 2; }
+.script-body > .viewtabs { grid-area: 1 / 2; }
+.script-body > .center-col { grid-area: 2 / 2; }
+.script-body > .right { grid-area: 1 / 3 / 3 / 4; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .script .script-body.script-body { grid-template-rows: auto minmax(0, 1fr); }
+  .script .script-body > .story, .script .script-body > .right { grid-area: 1 / 1 / 3 / 2; }
+  .script .script-body > .viewtabs { grid-area: 1 / 1; }
+  .script .script-body > .center-col { grid-area: 2 / 1; }
+  .script .script-body[data-mview="script"] > .viewtabs { visibility: visible; }
+}
+/* a phone held sideways has little height: one view needs no header */
+.script.m-land .viewtabs:has(.vt:only-child) { height: 26px; }

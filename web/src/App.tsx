@@ -21,9 +21,9 @@ function parse(hash: string): Route {
 }
 export const go = (path: string) => { location.hash = path; };
 
-/** The document holding unsaved text, set by its view: leaving it asks first. */
-export const unsaved = { docId: null as string | null };
-export const mayLeave = () => !unsaved.docId || window.confirm('This document has unsaved changes. Leave and lose them?');
+/** The open documents holding unsaved text, set by their views: leaving the media project's Script View asks first. */
+export const unsaved = { projectId: '', docs: new Set<string>() };
+export const mayLeave = () => !unsaved.docs.size || window.confirm(`${unsaved.docs.size === 1 ? 'A document has' : `${unsaved.docs.size} documents have`} unsaved changes. Leave and lose them?`);
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -38,9 +38,9 @@ export function App() {
   useEffect(() => {
     const h = () => {
       const next = parse(location.hash);
-      if (unsaved.docId && next.docId !== unsaved.docId) {
+      if (unsaved.docs.size && !(next.name === 'script' && next.projectId === unsaved.projectId)) {
         if (!mayLeave()) { history.replaceState(history.state, '', shownHash.current || '#/'); return; }
-        unsaved.docId = null;
+        unsaved.docs.clear();
       }
       shownHash.current = location.hash;
       setRoute(next);
@@ -52,11 +52,11 @@ export function App() {
   if (me === undefined) return <div className="center muted">Loading…</div>;
   if (me === null) return <Login onLogin={setMe} />;
   if (me.user.mustChangePassword) return <ChangePassword forced onDone={setMe} />;
-  const logout = async () => { if (!mayLeave()) return; unsaved.docId = null; await api('POST', '/api/logout', {}); setMe(null); setAccount(false); go('/'); };
+  const logout = async () => { if (!mayLeave()) return; unsaved.docs.clear(); await api('POST', '/api/logout', {}); setMe(null); setAccount(false); go('/'); };
   if (account) return <ChangePassword onDone={(m) => { setMe(m); setAccount(false); }} onCancel={() => setAccount(false)} />;
 
   if (me.user.isAdmin) return <Admin me={me} onLogout={logout} />;
-  if (route.name === 'script' && route.projectId) return <ScriptView me={me} projectId={route.projectId} segmentId={route.segmentId} docId={route.docId} onAccount={() => { if (mayLeave()) { unsaved.docId = null; setAccount(true); } }} onLogout={logout} />;
+  if (route.name === 'script' && route.projectId) return <ScriptView key={route.projectId} me={me} projectId={route.projectId} segmentId={route.segmentId} docId={route.docId} onAccount={() => { if (mayLeave()) { unsaved.docs.clear(); setAccount(true); } }} onLogout={logout} />;
   if (route.name === 'project' && route.projectId) return <ProjectView me={me} projectId={route.projectId} onLogout={logout} onAccount={() => setAccount(true)} />;
   return <Projects me={me} onLogout={logout} onAccount={() => setAccount(true)} />;
 }

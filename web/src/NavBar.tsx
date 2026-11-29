@@ -34,7 +34,7 @@ const BUTTONS: { icon: keyof typeof ICONS; label: string; keys: string; dir: 'pr
  * The path of the playhead (or of the library sound) by name, at the left of the bar. When the whole path does not fit, the
  * beginning is compacted and then dropped, so the end, the most relevant part, stays.
  */
-function PathBar({ candidates, label }: { candidates: string[][]; label: string }) {
+export function PathBar({ candidates, label }: { candidates: string[][]; label: string }) {
   const box = useRef<HTMLDivElement>(null);
   const measured = useRef<(HTMLDivElement | null)[]>([]);
   const [pick, setPick] = useState(0);

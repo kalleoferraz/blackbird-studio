@@ -25,11 +25,14 @@ const TOOLS: ([Format, string, string] | 'link' | 'file' | 'doc' | 'cite' | 'col
 /** What the text on screen cites, links to and has as headings. */
 export interface LiveText { docId: string; keys: string[]; headings: string[]; links: DocumentLink[] }
 
-export function DocumentView({ projectId, docId, groups, readOnly, notes, story, onClose, onGroups, onOpenDocument, spot, onSaved, onLive }: {
+export function DocumentView({ projectId, docId, active, groups, readOnly, notes, story, onClose, onGroups, onOpenDocument, spot, onSaved, onLive, onDirty }: {
   projectId: string; docId: string; groups: DocGroup[]; readOnly: boolean; notes: NoteItem[]; story: Story;
   onClose: () => void; onGroups: (g: DocGroup[]) => void; onOpenDocument: (id: string, at?: DocSpot) => void; onSaved: () => void;
-  /** Told as the text changes; null when the document is left. */
-  onLive: (t: LiveText | null) => void;
+  /** Told as the text changes; null when the document's view is closed. */
+  onLive: (docId: string, t: LiveText | null) => void;
+  /** Shown now; a view out of sight keeps its unsaved text. */
+  active: boolean;
+  onDirty: (docId: string, dirty: boolean) => void;
   /** A place to bring into view. */
   spot: (DocSpot & { n: number }) | null;
 }) {
@@ -63,12 +66,14 @@ export function DocumentView({ projectId, docId, groups, readOnly, notes, story,
   const title = listed?.title ?? doc?.title ?? '';
   const dirty = !!doc && draft !== doc.textMd;
   useEffect(() => {
-    unsaved.docId = dirty ? docId : null;
+    onDirty(docId, dirty);
     if (!dirty) return;
+    unsaved.docs.add(docId);
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
-    return () => { window.removeEventListener('beforeunload', warn); unsaved.docId = null; };
-  }, [dirty, docId]);
+    return () => { window.removeEventListener('beforeunload', warn); unsaved.docs.delete(docId); };
+  }, [dirty, docId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirty(docId, false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async (revision = doc?.revision) => {
     if (!doc || readOnly || busy) return;
@@ -86,20 +91,23 @@ export function DocumentView({ projectId, docId, groups, readOnly, notes, story,
   };
   const saveRef = useRef(save); saveRef.current = save;
   const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
+  useEffect(() => { if (!active) { setPopup(null); setSource(null); } }, [active]);
   useEffect(() => {
+    if (!active) return;
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (dirtyRef.current) void saveRef.current(); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [active]);
 
   // The Notes panel follows the text as it is written.
   const read = doc ? JSON.stringify({ keys: [...citedKeys(draft)], headings: headingsOf(draft), links: documentLinksOf(draft) }) : null;
-  useEffect(() => { onLive(read === null ? null : { docId, ...(JSON.parse(read) as Omit<LiveText, 'docId'>) }); }, [read, docId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => onLive(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onLive(docId, read === null ? null : { docId, ...(JSON.parse(read) as Omit<LiveText, 'docId'>) }); }, [read, docId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onLive(docId, null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A source given a new key rewrites the citations on the server: an unchanged open document reads them again.
+  // A source given a new key rewrites the citations on the server, and the text may have changed elsewhere: an unchanged
+  // document reads it again, also when its view is shown again.
   const keys = references.map((r) => r.refKey).join('\n');
   const docRef = useRef(doc); docRef.current = doc;
   useEffect(() => {
@@ -107,7 +115,7 @@ export function DocumentView({ projectId, docId, groups, readOnly, notes, story,
     void api<DocContent>('GET', `/api/documents/${docId}`).then((d) => {
       if (!dirtyRef.current && docRef.current && d.revision !== docRef.current.revision) { setDoc(d); setDraft(d.textMd); setLoad((n) => n + 1); }
     }).catch(() => undefined);
-  }, [keys, docId]);
+  }, [keys, docId, active]);
 
   // Shows the asked place once the editor has drawn it.
   const loaded = !!doc;
@@ -190,16 +198,16 @@ export function DocumentView({ projectId, docId, groups, readOnly, notes, story,
   };
 
   const back = <button className="linklike doc-back" onClick={onClose}>← Script</button>;
-  if (!doc) return <main className="center-col doc-view">{back}<p className={error ? 'error' : 'muted'}>{error || 'Loading…'}</p></main>;
+  if (!doc) return <main className={'center-col doc-view' + (active ? '' : ' off')}>{back}<p className={error ? 'error' : 'muted'}>{error || 'Loading…'}</p></main>;
 
   return (
-    <main className="center-col doc-view">
+    <main className={'center-col doc-view' + (active ? '' : ' off')}>
       <div className="doc">
         <div className="doc-top">
           {back}
           <span className="muted small doc-group">{listed?.group.name}</span>
           <span className="grow" />
-          <span className="muted small" role="status">{busy || (dirty ? 'Text not saved' : '')}</span>
+          <span className="muted small" role="status">{busy}</span>
           <div className="doc-mode" role="tablist">
             {(['formatted', 'markdown'] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} onClick={() => { setPopup(null); setSource(null); setMode(m); }}>{m === 'formatted' ? 'Formatted' : 'Markdown'}</button>)}
           </div>
