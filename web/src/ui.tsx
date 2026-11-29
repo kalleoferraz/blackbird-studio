@@ -4,7 +4,7 @@ import { PALETTE } from '../../src/shared/palette.ts';
 
 export type MenuItem =
   /** `info`: an (i) at the item's right edge, with a panel beside the item (shown on hover; on touch, by tapping the (i)). */
-  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: ReactNode; color?: string; icon?: ReactNode; info?: (close: () => void) => ReactNode }
+  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: ReactNode; color?: string; info?: (close: () => void) => ReactNode }
   /** A small title above a group of items. */
   | { heading: string }
   /** A submenu: its own content (controls such as sliders) opens beside the item, on hover or click, and the menu stays open while it is used. */
@@ -93,7 +93,7 @@ function ItemRow({ item, onClose, ...fly }: { item: Extract<MenuItem, { onClick:
     <div ref={host} className="menu-row menu-subhost" {...(item.info ? area : {})}>
       <button className={'menu-item' + (item.danger ? ' danger' : '')} disabled={item.disabled}
         onClick={() => { onClose(); item.onClick(); }}>
-        <span className="menu-check">{item.icon ?? (item.checked ? '✓' : '')}</span>{item.color ? <span style={{ color: item.color }}>{item.label}</span> : item.label}
+        <span className="menu-check">{item.checked ? '✓' : ''}</span>{item.color ? <span style={{ color: item.color }}>{item.label}</span> : item.label}
         {item.hint && <span className="menu-hint">{item.hint}</span>}
       </button>
       {item.info && <button className={'menu-info' + (fly.open ? ' open' : '')} aria-label={`Info: ${item.label}`} aria-expanded={fly.open} {...hover} {...press}>
@@ -104,7 +104,7 @@ function ItemRow({ item, onClose, ...fly }: { item: Extract<MenuItem, { onClick:
 }
 
 /** A popover menu anchored to an element, or to a point (a right click); closes on outside click or Escape. */
-export function Menu({ anchor, items, onClose }: { anchor: HTMLElement | { x: number; y: number }; items: MenuItem[]; onClose: () => void }) {
+export function Menu({ anchor, items, onClose, children }: { anchor: HTMLElement | { x: number; y: number }; items: MenuItem[]; onClose: () => void; children?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [openItem, setOpenItem] = useState<number | null>(null);
@@ -130,6 +130,7 @@ export function Menu({ anchor, items, onClose }: { anchor: HTMLElement | { x: nu
         it === 'sep' ? <div key={i} className="menu-sep" /> : 'heading' in it ? <div key={i} className="menu-label">{it.heading}</div>
           : 'sub' in it ? <SubItem key={i} label={it.label} sub={it.sub} disabled={it.disabled} onClose={onClose} {...fly(i)} />
             : <ItemRow key={i} item={it} onClose={onClose} {...fly(i)} />)}
+      {children}
     </div>,
     document.body,
   );

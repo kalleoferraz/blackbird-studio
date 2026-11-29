@@ -29,7 +29,7 @@ import { Timeline } from './Timeline.tsx';
 import { MobileLanesPanel } from './MobileLanes.tsx';
 import { Playbacks } from './playbacks.ts';
 import { ViewTabs } from './ViewTabs.tsx';
-import { activate, activeTab, addScript, applyAddress, canAddScript, closeTabs, groupOf, groupsOf, hashOf, joinGroups, MIN_COLUMN, moveTab, neighbourId, newTabId, patchScript, readViews, scriptTab, shownIn, splitFrom, switchStep, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
+import { activate, activeTab, addScript, applyAddress, canAddScript, closeTabs, groupOf, groupsOf, hashOf, joinGroups, MIN_COLUMN, moveTab, neighbourId, newTabId, patchScript, readViews, scriptTab, shownIn, splitAt, switchStep, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
 import { LibPlayContext, LibraryPlayer, type LibTrack } from './libplayer.ts';
 import { FileInfoPanel } from './Library.tsx';
 import { IntegrationsDialog } from './Integrations.tsx';
@@ -547,7 +547,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         </div>
         {/* Dragging needs the groups as they are: not while a narrow window shows them as one. */}
         <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={story} documents={documents} dirty={dirtyDocs} storeOf={storeOf} onClose={closeView} onAdd={addView}
-          split={isMobile ? undefined : { room, onSplit: (id) => rearrange(splitFrom(viewsRef.current, id)), onJoin: () => rearrange(joinGroups(viewsRef.current)) }}
+          split={isMobile ? undefined : { room, onSplit: (id) => rearrange(splitAt(viewsRef.current, id)), onJoin: () => rearrange(joinGroups(viewsRef.current)) }}
           onMove={isMobile || (groups.length > 1 && !splitOn) ? undefined : (id, group, before) => {
             const next = moveTab(viewsRef.current, id, group, before);
             if (next !== viewsRef.current) switchTo(next.active, next);
@@ -560,7 +560,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <div className={'centre' + (splitOn ? ' split' : '')} ref={setCentreEl} style={columnsStyle}>
           {mounted.map((t) => t.kind === 'script' ? (
             <ScriptColumn key={t.id} tab={t} store={storeOf(t)} content={t.segmentId ? segments[t.segmentId] : undefined}
-              shown={visible.has(t.id)} current={splitOn && t.id === views.lastScript} style={columnStyle(t)}
+              shown={visible.has(t.id)} style={columnStyle(t)}
               follow={follow} narrow={isMobile} landscape={landscape} readOnly={!!readOnly} scrolls={scrolls}
               resume={t.id === views.lastScript && !!resume.current && resume.current.segmentId === t.segmentId}
               showing={t.id === views.lastScript ? showing : null} onShown={() => setShowing(null)}

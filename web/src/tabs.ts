@@ -62,27 +62,35 @@ function insert(tabs: ViewTab[], tab: ViewTab, before: string | null): ViewTab[]
   return [...tabs.slice(0, at), tab, ...tabs.slice(at)];
 }
 
-/** Whether a view can start a split: its group has others to part from, and there is a group left. */
-export function canSplitFrom(v: Views, id: string): boolean {
-  const groups = groupsOf(v), group = groups.find((g) => g.some((t) => t.id === id));
-  return !!group && group.length > 1 && groups.length < MAX_GROUPS;
-}
 /**
- * Splits a group at a view: it and those after it become a new group at the right. A view at the front of its group
- * stays there alone, and all the others become the new group.
+ * Where a group can be split: the views before which a new group may begin. A split falls between the two script views
+ * of a group, if it has both; with three groups there is none left.
  */
-export function splitFrom(v: Views, id: string): Views {
-  if (!canSplitFrom(v, id)) return v;
-  const group = groupsOf(v).find((g) => g.some((t) => t.id === id))!;
-  const own = groupOf(group[0]!), at = group.findIndex((t) => t.id === id);
-  const moving = new Set(group.slice(at || 1).map((t) => t.id));
-  let tabs = v.tabs.map((t) => (moving.has(t.id) ? placed(t, own + 1) : groupOf(t) > own ? placed(t, groupOf(t) + 1) : t));
-  // A half with both script views passes the second to the other half.
-  for (const [half, other] of [[own, own + 1], [own + 1, own]] as const) {
-    const second = scriptsIn(tabs, half)[1];
-    if (second) tabs = insert(tabs.filter((t) => t !== second), placed(second, other), null);
-  }
-  return normalize(activate({ ...v, tabs }, id));
+export function cutsIn(v: Views, group: number): string[] {
+  const groups = groupsOf(v), tabs = groups[group];
+  if (!tabs || groups.length >= MAX_GROUPS) return [];
+  const one = (part: ViewTab[]) => part.filter((t) => t.kind === 'script').length < 2;
+  return tabs.flatMap((t, i) => (i && one(tabs.slice(0, i)) && one(tabs.slice(i)) ? [t.id] : []));
+}
+/** Splits a group before a view: it and those after it become a new group at the right. */
+export function splitAt(v: Views, id: string): Views {
+  const t = v.tabs.find((x) => x.id === id);
+  if (!t || !cutsIn(v, groupOf(t)).includes(id)) return v;
+  const own = groupOf(t), from = v.tabs.indexOf(t);
+  const tabs = v.tabs.map((x, i) => (groupOf(x) > own || (groupOf(x) === own && i >= from) ? placed(x, groupOf(x) + 1) : x));
+  return normalize({ ...v, tabs });
+}
+
+/**
+ * What the split button does at once, when there is only one thing to do: the one split of a single group, or joining
+ * groups that cannot be split further. `room` is the number of columns there is room for; a single split that does not
+ * fit, or groups that cannot be shown, leave the choice to the menu, which says why.
+ */
+export function onlyAction(v: Views, room: number): { split: string } | 'join' | null {
+  const groups = groupsOf(v);
+  const cuts = groups.length < room ? groups.flatMap((_, g) => cutsIn(v, g)) : [];
+  if (groups.length === 1) return cuts.length === 1 ? { split: cuts[0]! } : null;
+  return groups.length <= room && !cuts.length ? 'join' : null;
 }
 /** All views back in one group, in the order they have. */
 export const joinGroups = (v: Views): Views => ({ ...v, tabs: v.tabs.map((t) => placed(t, 0)) });

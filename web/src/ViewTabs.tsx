@@ -1,12 +1,12 @@
 import './tabs.css';
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent } from 'react';
-import { Menu, type MenuItem } from './ui.tsx';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent } from 'react';
+import { Menu } from './ui.tsx';
 import { PathBar } from './NavBar.tsx';
 import { scriptPathCandidates, where } from './nav.ts';
 import { plainIndex } from './format.ts';
 import type { PlaybackStore } from './playback.ts';
 import { ColumnsIcon, PageIcon, QuillIcon } from './icons.tsx';
-import { canAddScript, canClose, canMove, canSplitFrom, groupsOf, MAX_GROUPS, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
+import { canAddScript, canClose, canMove, cutsIn, groupsOf, MAX_GROUPS, onlyAction, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
 import type { DocGroup, Story } from './types.ts';
 
 /** What a drag of a tab carries; nothing else takes it. */
@@ -53,24 +53,27 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
     return { group, before };
   };
 
-  const splitItems = (): MenuItem[] => {
+  const splitMenu = () => {
     const real = groupsOf(views);
     const fits = real.length < (split?.room ?? 0);
     const note = real.length >= MAX_GROUPS ? 'Three groups at most' : !fits ? 'Not enough room (a folded panel gives more)' : '';
-    return [
-      { heading: 'Split from:' },
-      ...real.flatMap((tabs, g): MenuItem[] => [
-        ...(g ? ['sep' as const] : []),
-        ...tabs.map((t): MenuItem => ({
-          label: t.kind === 'doc' ? titleOf(t) : scriptName(t, story), icon: t.kind === 'doc' ? <PageIcon /> : <QuillIcon />,
-          disabled: !fits || !canSplitFrom(views, t.id), onClick: () => split!.onSplit(t.id),
-        })),
-      ]),
-      ...(note ? [{ heading: note }] : []),
-      ...(real.length > 1 ? ['sep' as const, { label: 'Join all', onClick: split!.onJoin }] : []),
-    ];
+    const close = () => setMenu(null);
+    return <>
+      <div className="menu-label">Split View</div>
+      {real.map((tabs, g) => (
+        <Fragment key={g}>
+          {g > 0 && <div className="menu-sep" />}
+          <SplitGroup tabs={tabs} cuts={fits ? cutsIn(views, g) : []} name={(t) => (t.kind === 'doc' ? titleOf(t) : scriptName(t, story))}
+            onSplit={(id) => { close(); split!.onSplit(id); }} />
+        </Fragment>))}
+      {note && <div className="menu-label">{note}</div>}
+      {real.length > 1 && <><div className="menu-sep" />
+        <button type="button" className="menu-item" onClick={() => { close(); split!.onJoin(); }}><span className="menu-check" />Join all</button></>}
+    </>;
   };
+  const only = split ? onlyAction(views, split.room) : null;
   const splitTitle = views.tabs.length < 2 ? 'Split: open a document or a second script view'
+    : only === 'join' ? 'Join all'
     : groupsOf(views).length > groups.length ? 'Split (not enough room to show it: a folded panel gives more)' : 'Split';
 
   return (
@@ -101,11 +104,47 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
           </div>
           {g === groups.length - 1 && <>
             <button type="button" className="vt-add" aria-label={addTitle} title={addTitle} disabled={!addable} onClick={onAdd}><span aria-hidden="true">+</span><QuillIcon /></button>
-            {split && <button type="button" className={'vt-split' + (split_ ? ' on' : '')} aria-label={splitTitle} aria-haspopup="menu" aria-expanded={!!menu} title={splitTitle}
-              disabled={views.tabs.length < 2} onClick={(e) => setMenu(menu ? null : e.currentTarget)}><ColumnsIcon /></button>}
+            {split && <button type="button" className={'vt-split' + (split_ ? ' on' : '')} aria-label={splitTitle} aria-haspopup={only ? undefined : 'menu'} aria-expanded={only ? undefined : !!menu} title={splitTitle}
+              disabled={views.tabs.length < 2} onClick={(e) => {
+                if (only === 'join') split.onJoin();
+                else if (only) split.onSplit(only.split);
+                else setMenu(menu ? null : e.currentTarget);
+              }}><ColumnsIcon /></button>}
           </>}
         </div>))}
-      {split && menu && <Menu anchor={menu} items={splitItems()} onClose={() => setMenu(null)} />}
+      {split && menu && <Menu anchor={menu} items={[]} onClose={() => setMenu(null)}>{splitMenu()}</Menu>}
+    </div>
+  );
+}
+
+/**
+ * A group's views in the split menu. What is chosen is a gap between two of them: a line shows the allowed gap nearest
+ * to the pointer, and a click splits there.
+ */
+function SplitGroup({ tabs, cuts, name, onSplit }: { tabs: ViewTab[]; cuts: string[]; name: (t: ViewTab) => string; onSplit: (id: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [hot, setHot] = useState<string | null>(null);
+  const nearest = (y: number) => {
+    let best: string | null = null, far = Infinity;
+    box.current?.querySelectorAll<HTMLElement>('[data-cut]').forEach((el) => {
+      const r = el.getBoundingClientRect(), d = Math.abs(y - (r.top + r.bottom) / 2);
+      if (d < far) { far = d; best = el.dataset.cut!; }
+    });
+    return best as string | null;
+  };
+  return (
+    <div ref={box} className={'split-group' + (cuts.length ? '' : ' fixed')}
+      onPointerMove={(e) => setHot(nearest(e.clientY))} onPointerLeave={() => setHot(null)}
+      // A key press has no place (detail 0): it takes the gap that has the focus.
+      onClick={(e) => { const id = e.detail ? nearest(e.clientY) : (e.target as HTMLElement).dataset.cut; if (id) onSplit(id); }}>
+      {tabs.map((t, i) => (
+        <Fragment key={t.id}>
+          {i > 0 && (cuts.includes(t.id)
+            ? <button type="button" className={'split-gap' + (hot === t.id ? ' hot' : '')} data-cut={t.id} aria-label={`Split between ${name(tabs[i - 1]!)} and ${name(t)}`}
+              onFocus={() => setHot(t.id)} onBlur={() => setHot(null)} />
+            : <div className="split-gap" />)}
+          <div className="split-row"><span className="menu-check">{t.kind === 'doc' ? <PageIcon /> : <QuillIcon />}</span>{name(t)}</div>
+        </Fragment>))}
     </div>
   );
 }

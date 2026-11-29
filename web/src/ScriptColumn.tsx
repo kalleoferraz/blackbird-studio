@@ -13,14 +13,12 @@ type WritingProps = ComponentProps<typeof Writing>;
  * One view of the script: a segment with its own scroll position and playhead. It stays in the page while the view is
  * open, shown or not, follows its playhead, and gives that playhead the segment it is in.
  */
-export function ScriptColumn({ tab, store, content: found, shown, current, style, follow, narrow, landscape, readOnly, scrolls, resume, showing, onShown, onFocus, onLoaded, onContent, onSegment, onAt, onScrolled,
+export function ScriptColumn({ tab, store, content: found, shown, style, follow, narrow, landscape, readOnly, scrolls, resume, showing, onShown, onFocus, onLoaded, onContent, onSegment, onAt, onScrolled,
   onEditing, record, onRename, characters, onNewCharacter, onOpenCharacter, onError }: {
   tab: ScriptTab; store: PlaybackStore;
   /** The tab's segment, once loaded. */
   content: SegmentContent | undefined;
-  shown: boolean;
-  /** The view the playback bar belongs to, marked when views stand side by side. */
-  current: boolean; style?: CSSProperties; follow: boolean; narrow: boolean; landscape: boolean; readOnly: boolean;
+  shown: boolean; style?: CSSProperties; follow: boolean; narrow: boolean; landscape: boolean; readOnly: boolean;
   /** Scroll positions by view. */
   scrolls: MutableRefObject<Record<string, number>>;
   /** Scroll to the playhead once: where the script stopped last time. */
@@ -202,7 +200,7 @@ export function ScriptColumn({ tab, store, content: found, shown, current, style
 
   return (
     <NavContext.Provider value={nav}>
-      <main className={'center-col script-col' + (shown ? '' : ' away') + (current ? ' current' : '')} style={style} data-view-id={tab.id} ref={mainRef}
+      <main className={'center-col script-col' + (shown ? '' : ' away')} style={style} data-view-id={tab.id} ref={mainRef}
         onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
         {content ? (
           <div className="doc">
