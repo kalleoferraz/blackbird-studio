@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, api, assetUrl, uploadFile } from './api.ts';
 import { go, unsaved } from './App.tsx';
 import type { DocContent, DocSpot, DocGroup, NoteItem, Story } from './types.ts';
@@ -25,14 +25,18 @@ const TOOLS: ([Format, string, string] | 'link' | 'file' | 'doc' | 'cite' | 'col
 /** What the text on screen cites, links to and has as headings. */
 export interface LiveText { docId: string; keys: string[]; headings: string[]; links: DocumentLink[] }
 
-export function DocumentView({ projectId, docId, active, groups, readOnly, notes, story, onClose, onGroups, onOpenDocument, spot, onSaved, onLive, onDirty }: {
+export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus, groups, readOnly, notes, story, onClose, onGroups, onOpenDocument, spot, onSaved, onLive, onDirty }: {
   projectId: string; docId: string; groups: DocGroup[]; readOnly: boolean; notes: NoteItem[]; story: Story;
   onClose: () => void; onGroups: (g: DocGroup[]) => void; onOpenDocument: (id: string, at?: DocSpot) => void; onSaved: () => void;
   /** Told as the text changes; null when the document's view is closed. */
   onLive: (docId: string, t: LiveText | null) => void;
   /** Shown now; a view out of sight keeps its unsaved text. */
   active: boolean;
+  /** Takes the keyboard shortcut to save: with two documents side by side, only the one in use. */
+  hotkeys: boolean;
   onDirty: (docId: string, dirty: boolean) => void;
+  /** Its column, when views stand side by side. */
+  style?: CSSProperties; onFocus: () => void;
   /** A place to bring into view. */
   spot: (DocSpot & { n: number }) | null;
 }) {
@@ -93,13 +97,13 @@ export function DocumentView({ projectId, docId, active, groups, readOnly, notes
   const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
   useEffect(() => { if (!active) { setPopup(null); setSource(null); } }, [active]);
   useEffect(() => {
-    if (!active) return;
+    if (!hotkeys) return;
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (dirtyRef.current) void saveRef.current(); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [active]);
+  }, [hotkeys]);
 
   // The Notes panel follows the text as it is written.
   const read = doc ? JSON.stringify({ keys: [...citedKeys(draft)], headings: headingsOf(draft), links: documentLinksOf(draft) }) : null;
@@ -198,10 +202,10 @@ export function DocumentView({ projectId, docId, active, groups, readOnly, notes
   };
 
   const back = <button className="linklike doc-back" onClick={onClose}>← Script</button>;
-  if (!doc) return <main className={'center-col doc-view' + (active ? '' : ' off')}>{back}<p className={error ? 'error' : 'muted'}>{error || 'Loading…'}</p></main>;
+  if (!doc) return <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>{back}<p className={error ? 'error' : 'muted'}>{error || 'Loading…'}</p></main>;
 
   return (
-    <main className={'center-col doc-view' + (active ? '' : ' off')}>
+    <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
       <div className="doc">
         <div className="doc-top">
           {back}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activate, applyAddress, arrange, canAddScript, closeTabs, neighbourId, readViews, scriptTab, switchStep, type Views } from '../web/src/tabs.ts';
+import { activate, addScript, applyAddress, canAddScript, canMove, canSplitFrom, closeTabs, groupsOf, joinGroups, moveTab, neighbourId, readViews, scriptTab, shownIn, splitFrom, switchStep, type Views } from '../web/src/tabs.ts';
 
 const one: Views = { tabs: [{ id: 'a', kind: 'script', segmentId: 's1' }], active: 'a', lastScript: 'a' };
 
@@ -53,13 +53,69 @@ test('there are at most two views of the script', () => {
   assert.equal(read.active, 'c');
 });
 
-test('documents stand between the two script views', () => {
-  const ids = (v: Views) => v.tabs.map((t) => (t.kind === 'doc' ? t.docId : t.id));
-  const two: Views = { tabs: [...one.tabs, { id: 'b', kind: 'script', segmentId: 's2' }], active: 'b', lastScript: 'b' };
-  const opened = applyAddress(applyAddress(two, undefined, 'd1'), undefined, 'd2');
-  assert.deepEqual(ids(opened), ['a', 'd1', 'd2', 'b']);
-  // The script view left alone stands at the left, so that a new one comes at the right.
-  assert.deepEqual(ids(closeTabs(opened, ['a'])), ['b', 'd1', 'd2']);
-  const d: Views['tabs'][number] = { id: 'd', kind: 'doc', docId: 'd1' };
-  assert.deepEqual(arrange([d, ...two.tabs]).map((t) => t.id), ['a', 'd', 'b']);
+const ids = (v: Views) => groupsOf(v).map((g) => g.map((t) => (t.kind === 'doc' ? t.docId : t.id)).join(' '));
+const doc = (id: string) => (v: Views) => v.tabs.find((t) => t.kind === 'doc' && t.docId === id)!.id;
+// a, d1, d2, b
+const full = () => applyAddress(applyAddress(addScript(one, { id: 'b', kind: 'script', segmentId: 's2' }), undefined, 'd1'), undefined, 'd2');
+const start = () => { let v = activate(full(), 'a'); v = moveTab(v, doc('d1')(v), 0, 'b'); v = moveTab(v, doc('d2')(v), 0, 'b'); return activate(v, 'a'); };
+
+test('the second view comes at the end; documents stay together', () => {
+  assert.deepEqual(ids(addScript(one, { id: 'b', kind: 'script' })), ['a b']);
+  assert.deepEqual(ids(applyAddress(applyAddress(addScript(one, { id: 'b', kind: 'script' }), 's1'), undefined, 'd1')), ['a d1 b']);
+  assert.deepEqual(ids(applyAddress(applyAddress(one, undefined, 'd1'), undefined, 'd2')), ['a d1 d2']);
+  assert.deepEqual(ids(start()), ['a d1 d2 b']);
+});
+
+test('a split takes a view and those after it; a front view stays alone', () => {
+  const v = start();
+  assert.deepEqual(ids(splitFrom(v, doc('d2')(v))), ['a d1', 'd2 b']);
+  assert.deepEqual(ids(splitFrom(v, 'a')), ['a', 'd1 d2 b']);
+  assert.deepEqual(ids(splitFrom(v, 'b')), ['a d1 d2', 'b']);
+  const front = moveTab(v, doc('d1')(v), 0, 'a');
+  // the others would hold both script views: the second joins the view split off
+  assert.deepEqual(ids(splitFrom(front, doc('d1')(front))), ['d1 b', 'a d2']);
+  const side = moveTab(v, 'b', 0, doc('d1')(v));
+  assert.deepEqual(ids(splitFrom(side, doc('d1')(side))), ['a', 'd1 d2 b']);
+  assert.equal(splitFrom(v, doc('d2')(v)).active, doc('d2')(v));
+});
+
+test('there are at most three groups, and a group of one is not split', () => {
+  const two = splitFrom(start(), 'a');
+  assert.equal(canSplitFrom(two, 'a'), false);
+  const three = splitFrom(two, 'b');
+  assert.deepEqual(ids(three), ['a', 'd1 d2', 'b']);
+  assert.equal(canSplitFrom(three, doc('d2')(three)), false);
+  assert.deepEqual(ids(joinGroups(three)), ['a d1 d2 b']);
+});
+
+test('views move between groups, but a split group takes one script view', () => {
+  const two = splitFrom(start(), 'b');
+  assert.equal(canMove(two, 'b', 0), false);
+  assert.equal(moveTab(two, 'b', 0, null), two);
+  assert.deepEqual(ids(moveTab(two, 'a', 0, null)), ['d1 d2 a', 'b']);
+  const moved = moveTab(two, doc('d1')(two), 1, null);
+  assert.deepEqual(ids(moved), ['a d2', 'b d1']);
+  assert.equal(shownIn(moved, groupsOf(moved)[1]!), doc('d1')(moved));
+  // the script views change sides, and the group left empty goes away
+  const left = moveTab(two, 'a', 1, 'b');
+  assert.equal(left, two);
+  assert.deepEqual(ids(closeTabs(two, ['b'])), ['a d1 d2']);
+  assert.deepEqual(ids(moveTab(start(), 'b', 0, 'a')), ['b a d1 d2']);
+});
+
+test('while split, a new document keeps off the script in use and a new view off the other script', () => {
+  const two = splitFrom(addScript(applyAddress(one, undefined, 'd1'), { id: 'b', kind: 'script' }), 'a');
+  assert.deepEqual(ids(closeTabs(two, ['b'])), ['a', 'd1']);
+  const bare = activate(splitFrom(addScript(one, { id: 'b', kind: 'script' }), 'b'), 'a');
+  assert.deepEqual(ids(applyAddress(bare, undefined, 'd1')), ['a', 'b d1']);
+  const added = addScript(closeTabs(two, ['b']), { id: 'c', kind: 'script' });
+  assert.deepEqual(ids(added), ['a', 'd1 c']);
+});
+
+test('each group shows the view used last in it, also after a reload', () => {
+  let v = splitFrom(start(), 'b');
+  v = activate(activate(v, doc('d2')(v)), 'b');
+  const read = readViews(JSON.stringify(v));
+  assert.deepEqual(ids(read), ids(v));
+  assert.equal(shownIn(read, groupsOf(read)[0]!), doc('d2')(v));
 });

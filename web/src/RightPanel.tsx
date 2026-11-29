@@ -1,3 +1,4 @@
+import { ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { LibraryPanel, type FileCue, type LibFocus } from './Library.tsx';
@@ -161,7 +162,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   );
 }
 
-export function RightPanel({ projectId, meId, characters, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab, libFocus, onLibFocused }: {
+export function RightPanel({ projectId, meId, characters, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab, libFocus, onLibFocused, folded, onFold }: {
   projectId: string; meId: string; characters: Character[]; readOnly: boolean;
   onCharacters: () => void; onError: (m: string) => void;
   openDialog: (s: CharacterDialogState) => void;
@@ -172,6 +173,8 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   mobileTab?: 'characters' | 'library' | 'notes';
   /** A file to show in the Library tab. */
   libFocus: LibFocus | null; onLibFocused: () => void;
+  /** Folded to a strip of icons; no `onFold`, no folding. */
+  folded?: boolean; onFold?: (folded: boolean) => void;
 }) {
   const [remove, setRemove] = useState<Character | null>(null);
   const removeNotes = remove ? notes.filter((n) => !n.rootNoteId && n.target?.kind === 'character' && n.target.id === remove.id).length : 0;
@@ -188,13 +191,20 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   // Looked at again whenever the tab changes, so a placeholder uploaded in the Library shows when you come back here.
   useEffect(loadPlaceholder, [projectId, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening the editor (also from a cue's "New character…") brings the Characters tab forward.
-  useEffect(() => { if (editor && !mobileTab) setTab('characters'); }, [editor]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (editor && !mobileTab) { setTab('characters'); onFold?.(false); } }, [editor]); // eslint-disable-line react-hooks/exhaustive-deps
   // A cue's notes icon or a Library badge asks for the Notes tab.
-  useEffect(() => { if (noteRequest && !mobileTab) setTab('notes'); }, [noteRequest?.n]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (libFocus && !mobileTab) setTab('library'); }, [libFocus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (noteRequest && !mobileTab) { setTab('notes'); onFold?.(false); } }, [noteRequest?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (libFocus && !mobileTab) { setTab('library'); onFold?.(false); } }, [libFocus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <aside className="right">
+    <aside className={'right' + (folded ? ' folded' : '')}>
+      {folded && (
+        <div className="panel-strip">
+          <button type="button" className="fold" aria-label="Expand the right panel" title="Expand" onClick={() => onFold?.(false)}><ChevronIcon /></button>
+          {([['characters', 'Characters', <PersonIcon />], ['library', 'Library', <FolderIcon />], ['notes', 'Notes', <NoteIcon />]] as const).map(([id, name, icon]) => (
+            <button key={id} type="button" className={tab === id ? 'on' : ''} aria-label={name} title={name} onClick={() => { setTab(id); onFold?.(false); }}>{icon}</button>))}
+        </div>)}
       <div className="tabs">
+        {onFold && <button type="button" className="fold" aria-label="Collapse the right panel" title="Collapse" onClick={() => onFold(true)}><ChevronIcon right /></button>}
         <button className={tab === 'characters' ? 'on' : ''} onClick={() => { setTab('characters'); if (editor) onCloseEditor(); }}>Characters</button>
         <button className={tab === 'library' ? 'on' : ''} onClick={() => setTab('library')}>Library</button>
         <button className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>Notes</button>

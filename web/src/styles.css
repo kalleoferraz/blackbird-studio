@@ -476,7 +476,7 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
   .m-banner { flex: none; padding: 6px 12px; font-size: .85rem; background: var(--panel2); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .script .script-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .script-body > * { grid-area: 1 / 1; visibility: hidden; }
-  .script-body[data-mview="script"] > .center-col, .script-body[data-mview="index"] > .story, .script-body[data-mview="documents"] > .story,
+  .script-body[data-mview="script"] > .centre, .script-body[data-mview="index"] > .story, .script-body[data-mview="documents"] > .story,
   .script-body[data-mview="characters"] > .right, .script-body[data-mview="library"] > .right, .script-body[data-mview="notes"] > .right { visibility: visible; }
   .script-body > .right { display: block; border-left: 0; }
   .story { border-right: 0; }

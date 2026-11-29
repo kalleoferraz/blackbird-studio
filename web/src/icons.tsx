@@ -1,0 +1,37 @@
+// Flat one-colour icons, drawn in the quill's manner.
+import type { ReactNode } from 'react';
+
+/** A quill: the sign of a script view. The shaft runs to the tip, with the vane on one side, as on a real feather seen flat. */
+export const QuillIcon = () => (
+  <svg className="vt-quill" viewBox="2 112 592 592" aria-hidden="true">
+    <path d="M498 138C500 200 480 250 450 298C425 338 398 368 370 392L275 405L356 424C325 478 280 522 232 542C198 556 168 550 142 538L160 525C205 440 270 350 345 280C405 225 455 185 498 138Z" />
+    <path className="vt-shaft" d="M84 682C100 636 124 576 153 515C205 400 270 315 345 245C400 196 450 158 496 133" />
+  </svg>
+);
+
+const Flat = ({ name, children }: { name: string; children: ReactNode }) => <svg className={name} viewBox="0 0 24 24" aria-hidden="true">{children}</svg>;
+
+/** A page with a turned corner, the sign of a document; its lines are cut out as the quill's split is. */
+export const PageIcon = () => (
+  <Flat name="vt-page">
+    <path fillRule="evenodd" d="M6 2h7v5.5a1.5 1.5 0 0 0 1.5 1.5H20v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM7.5 11.5v1.6h9v-1.6zM7.5 15v1.6h9V15zM7.5 18.4V20H13v-1.600z" />
+    <path d="M14.4 2.3L19.7 7.6h-4.8a.5.5 0 0 1-.5-.5z" />
+  </Flat>
+);
+export const PersonIcon = () => (
+  <Flat name="flat-icon"><circle cx="12" cy="7.5" r="5" /><path d="M3 22c0-5 4-8 9-8s9 3 9 8z" /></Flat>
+);
+export const FolderIcon = () => (
+  <Flat name="flat-icon"><path d="M2 6a2 2 0 0 1 2-2h5l2.500 2.500H20a2 2 0 0 1 2 2H2z" /><path d="M2 10h20v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" /></Flat>
+);
+export const NoteIcon = () => (
+  <Flat name="flat-icon"><path fillRule="evenodd" d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 5v-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM7 7.400V9h10V7.400zM7 11.200v1.600h6.500v-1.600z" /></Flat>
+);
+/** Three columns standing side by side. */
+export const ColumnsIcon = () => (
+  <Flat name="flat-icon"><rect x="2" y="4" width="5.600" height="16" rx="1.200" /><rect x="9.200" y="4" width="5.600" height="16" rx="1.200" /><rect x="16.400" y="4" width="5.600" height="16" rx="1.200" /></Flat>
+);
+/** A chevron to the left, or to the right, on a side panel that folds. */
+export const ChevronIcon = ({ right }: { right?: boolean }) => (
+  <Flat name="chevron-icon"><path d={right ? 'M9 5l7 7-7 7' : 'M15 5l-7 7 7 7'} /></Flat>
+);

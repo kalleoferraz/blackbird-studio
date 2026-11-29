@@ -8,7 +8,8 @@ import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
 import { foldKey } from '../../src/shared/documents.ts';
-import { Writing } from './Writing.tsx';
+import { ScriptColumn } from './ScriptColumn.tsx';
+import { ChevronIcon, PageIcon, QuillIcon } from './icons.tsx';
 import { PlaceholderContext } from './characterArt.tsx';
 import { RightPanel, type CharacterDialogState } from './RightPanel.tsx';
 import { ShowFileContext, type FileRef } from './TakeInfo.tsx';
@@ -28,17 +29,20 @@ import { Timeline } from './Timeline.tsx';
 import { MobileLanesPanel } from './MobileLanes.tsx';
 import { Playbacks } from './playbacks.ts';
 import { ViewTabs } from './ViewTabs.tsx';
-import { activate, activeTab, applyAddress, canAddScript, closeTabs, hashOf, neighbourId, newTabId, patchScript, readViews, scriptTab, switchStep, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
+import { activate, activeTab, addScript, applyAddress, canAddScript, closeTabs, groupOf, groupsOf, hashOf, joinGroups, MIN_COLUMN, moveTab, neighbourId, newTabId, patchScript, readViews, scriptTab, shownIn, splitFrom, switchStep, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
 import { LibPlayContext, LibraryPlayer, type LibTrack } from './libplayer.ts';
 import { FileInfoPanel } from './Library.tsx';
 import { IntegrationsDialog } from './Integrations.tsx';
 import { ContentSink } from './contentSink.ts';
 
+/** The width of a folded side panel. */
+const STRIP = 44;
+
 export function ScriptView({ me, projectId, segmentId: routeSegment, docId: routeDoc, onAccount, onLogout }: { me: Me; projectId: string; segmentId?: string; docId?: string; onAccount: () => void; onLogout: () => void }) {
   // The open views (script views and documents), kept in the browser per project. The address follows the one shown.
   const viewsKey = `rs.tabs.${projectId}`;
   const [saved0] = useState(() => { let raw: string | null = null; try { raw = localStorage.getItem(viewsKey); } catch { /* ignore */ } return { raw, ...readViews(raw) }; });
-  const [views, setViews] = useState<Views>(() => applyAddress({ tabs: saved0.tabs, active: saved0.active, lastScript: saved0.lastScript }, routeSegment, routeDoc));
+  const [views, setViews] = useState<Views>(() => applyAddress({ tabs: saved0.tabs, active: saved0.active, lastScript: saved0.lastScript, recent: saved0.recent }, routeSegment, routeDoc));
   const viewsRef = useRef(views); viewsRef.current = views;
   const shownTab = activeTab(views);
   // While a document is shown the script view last used waits behind it.
@@ -52,13 +56,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     setViews((v) => applyAddress(v, routeSegment, routeDoc));
   }, [routeSegment, routeDoc]);
   const scrolls = useRef<Record<string, number>>({ ...saved0.scroll });
-  // A view whose segment changes starts that segment at its top.
-  const shownSegments = useRef(new Map(saved0.tabs.map((t) => [t.id, t.kind === 'script' ? t.segmentId : undefined])));
-  for (const t of views.tabs) {
-    if (t.kind !== 'script') continue;
-    if (shownSegments.current.has(t.id) && shownSegments.current.get(t.id) !== t.segmentId) delete scrolls.current[t.id];
-    shownSegments.current.set(t.id, t.segmentId);
-  }
   const showAddress = useCallback((v: Views) => {
     const hash = hashOf(projectId, activeTab(v));
     if (location.hash === hash) return;
@@ -79,11 +76,25 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   useEffect(() => { if (docId) setLeftTab('documents'); }, [docId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [project, setProject] = useState<ProjectCard | null>(null);
   const [story, setStory] = useState<Story | null>(null);
-  const [content, setContent] = useState<SegmentContent | null>(null);
+  // The segments loaded for the script views, shared by them: an edit shows in both views of a segment.
+  const [segments, setSegments] = useState<Record<string, SegmentContent>>({});
+  const segmentsRef = useRef(segments); segmentsRef.current = segments;
+  const setContent = useCallback((c: SegmentContent) => setSegments((was) => ({ ...was, [c.segment.id]: c })), []);
+  const content = (segmentId && segments[segmentId]) || null;
+  // Reads the segments on screen again.
+  const reloadSegments = () => {
+    const ids = new Set(viewsRef.current.tabs.flatMap((t) => (t.kind === 'script' && t.segmentId ? [t.segmentId] : [])));
+    for (const id of ids) {
+      void api<SegmentContent>('GET', `/api/segments/${id}`).then(setContent)
+        .catch(() => setSegments((was) => { const next = { ...was }; delete next[id]; return next; }));
+    }
+  };
   const [characters, setCharacters] = useState<Character[]>([]);
   const [error, setError] = useState('');
   const [leftW, setLeftW] = useLocalState('rs.leftW', 280);
   const [rightW, setRightW] = useLocalState('rs.rightW', 320);
+  const [leftFolded, setLeftFolded] = useLocalState('rs.leftFolded', false);
+  const [rightFolded, setRightFolded] = useLocalState('rs.rightFolded', false);
   const [dialog, setDialog] = useState<CharacterDialogState>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState('');
@@ -160,7 +171,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   // there. Saved views carry each its own place instead.
   const resumeKey = `rs.resume.${projectId}`;
   const resume = useRef<Pos | null>((() => { if (saved0.raw) return null; try { const r = JSON.parse(localStorage.getItem(resumeKey) ?? 'null'); return r && typeof r.segmentId === 'string' && Number.isFinite(r.scene) && Number.isFinite(r.ms) ? (r as Pos) : null; } catch { return null; } })());
-  const resumeScroll = useRef(false);
   // A script view without a segment, or with one that is gone, shows the one the script stopped in, or the first one.
   useEffect(() => {
     if (!story) return;
@@ -190,15 +200,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     const next = closeTabs(viewsRef.current, gone);
     setViews(next); showAddress(next);
   }, [documentsLoaded, documents, showAddress]);
-  useEffect(() => {
-    if (!segmentId) { setContent(null); return; }
-    let live = true;
-    api<SegmentContent>('GET', `/api/segments/${segmentId}`).then((c) => live && setContent(c)).catch((e) => live && setError(errorText(e)));
-    return () => { live = false; };
-  }, [segmentId]);
-
-  // Opening another segment starts at its top; re-clicking the open one leaves the scroll where it is.
-  const mainRef = useRef<HTMLElement>(null);
   const [tlDesk, setTlDesk] = useLocalState('rs.timelineOpen', true);
   // A phone keeps its own switch, closed at first: upright it opens the lane levels, sideways the timeline.
   const [tlPhone, setTlPhone] = useLocalState('rs.timelineOpenPhone', false);
@@ -213,36 +214,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     setAudioEdit(e);
   }), [tlOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setAudioEdit(null), [segmentId]);
-  // The scene at the top of the view, named in the view's tab.
-  const [topScene, setTopScene] = useState<string | null>(null);
-  useEffect(() => {
-    const root = mainRef.current;
-    if (!root || !content) { setTopScene(null); return; }
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      if (!root.offsetParent) return; // hidden behind a document
-      const line = root.getBoundingClientRect().top + 31;
-      let id: string | null = null;
-      root.querySelectorAll<HTMLElement>('.scene[data-scene-id]').forEach((s) => { if (s.getBoundingClientRect().top <= line) id = s.dataset.sceneId ?? null; });
-      setTopScene(id);
-    };
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
-    update();
-    root.addEventListener('scroll', onScroll, { passive: true });
-    return () => { root.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf); };
-  }, [content, views.active]);
-  useEffect(() => {
-    if (docId || !content || content.segment.id !== segmentId) return;
-    const found = content.scenes.findIndex((s) => s.id === topScene);
-    const i = Math.max(0, found);
-    const scene = content.scenes[i];
-    const at = scene ? { scene: i + 1, label: scene.label } : undefined;
-    const tab = scriptTab(viewsRef.current);
-    if (tab.at?.scene === at?.scene && tab.at?.label === at?.label) return;
-    setViews((v) => patchScript(v, tab.id, { at }));
-  }, [topScene, content, segmentId, docId, views.active]);
-
   const readOnly = project?.role === 'viewer';
   // The project's character placeholder (an image called profile_placeholder in the Characters folder).
   const [placeholder, setPlaceholder] = useState<string | null>(null);
@@ -253,36 +224,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     }).catch(() => undefined);
   }, [projectId]);
   useEffect(loadPlaceholder, [loadPlaceholder]);
-  // On a wide screen the script is at its maximum width and leaves room at its left: speech cues show their character there
-  // (the circle is 50 to 100 px, whatever fits). The room is measured, not assumed, so it follows the panels and the window.
-  useEffect(() => {
-    const main = mainRef.current;
-    if (!main) return;
-    if (isMobile && !landscape) { main.removeAttribute('data-faces'); return; } // a phone held sideways has room for them
-    const update = () => {
-      const doc = main.querySelector('.doc');
-      if (!doc) { main.removeAttribute('data-faces'); return; }
-      const free = doc.getBoundingClientRect().left - (main.getBoundingClientRect().left + main.clientLeft);
-      const room = Math.min(100, Math.floor(free - 30)); // 30: the tail, its gap and a margin at the window edge
-      if (room < 50) { main.removeAttribute('data-faces'); return; }
-      main.setAttribute('data-faces', '');
-      // All circles of a scene share one size: the room available, or the shortest cue of that scene if smaller.
-      main.querySelectorAll<HTMLElement>('.scene').forEach((sc) => {
-        let size = room;
-        sc.querySelectorAll<HTMLElement>('.cue.faced').forEach((q) => { size = Math.min(size, Math.floor(q.offsetHeight - 4)); });
-        sc.style.setProperty('--face', Math.max(size, 24) + 'px');
-      });
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(main);
-    const watched = new Set<Element>();
-    const watch = () => main.querySelectorAll('.cue.faced').forEach((q) => { if (!watched.has(q)) { watched.add(q); ro.observe(q); } });
-    watch();
-    const mo = new MutationObserver(() => { watch(); update(); });
-    mo.observe(main, { childList: true, subtree: true });
-    return () => { ro.disconnect(); mo.disconnect(); };
-  }, [isMobile, landscape, content?.segment.id]);
   const refreshAfterEdit = () => { void loadProject(); void loadStory(); void loadNotes(); loadPlaceholder(); };
   const onContent = (c: SegmentContent) => { setContent(c); refreshAfterEdit(); };
   // On a phone, changing segment must not add history steps (Back would walk through segments instead of panels).
@@ -297,7 +238,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const showCue = (c: { segmentId: string; cueId: string }) => {
     setShowing({ segmentId: c.segmentId, cueId: c.cueId });
     showView('script');
-    if (c.segmentId !== segmentId || docId) { if (c.segmentId !== segmentId) expectedNav.current = c.segmentId; openSegment(c.segmentId); }
+    if (c.segmentId !== segmentId || docId) openSegment(c.segmentId);
   };
 
   // A citation the open document is asked to show; n makes asking twice for the same one count.
@@ -313,28 +254,59 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   };
   const openDocumentRef = useRef(openDocument); openDocumentRef.current = openDocument;
 
+  // ---- split: each group of views has its own column, when there is room for all ----
+  const [centreEl, setCentreEl] = useState<HTMLDivElement | null>(null);
+  const [centreWidth, setCentreWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!centreEl) return;
+    const measure = () => setCentreWidth(centreEl.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(centreEl);
+    return () => ro.disconnect();
+  }, [centreEl]);
+  const groups = groupsOf(views);
+  // A phone, or a window too narrow for the groups, shows them as one; they return when there is room.
+  const room = isMobile ? 1 : Math.floor(centreWidth / MIN_COLUMN);
+  const splitOn = groups.length > 1 && groups.length <= room;
+  // The views on screen.
+  const visible = new Set(splitOn ? groups.map((g) => shownIn(views, g)) : [views.active]);
+  for (const t of views.tabs) if (t.kind === 'doc' && visible.has(t.id)) visitedDocs.current.add(t.docId);
+  // With no script on screen the script stops; beside a document, it goes on.
+  const covered = !views.tabs.some((t) => t.kind === 'script' && visible.has(t.id));
+
   // ---- playheads: one for each script view; the navigation bar shows that of the view shown ----
   const [playbacks] = useState(() => new Playbacks());
   useEffect(() => () => playbacks.dispose(), [playbacks]);
   const savedPos = useRef<Record<string, Pos>>({ ...saved0.pos });
-  const storeOf = (t: ScriptTab) => playbacks.get(t.id, savedPos.current[t.id]);
+  // Without saved views, the first one starts where the script stopped.
+  const storeOf = (t: ScriptTab) => {
+    const r = resume.current;
+    return playbacks.get(t.id, savedPos.current[t.id] ?? (r && (!t.segmentId || t.segmentId === r.segmentId) ? r : undefined));
+  };
+  useEffect(() => { if (content) resume.current = null; }, [content]);
   const playback = storeOf(scriptTab(views));
   const playbackRef = useRef(playback); playbackRef.current = playback;
   useEffect(() => { playbacks.keep(new Set(views.tabs.map((t) => t.id))); }, [playbacks, views.tabs]);
 
-  // Showing another view. A script view comes back where its playhead is: it may have played on out of sight.
+  // Showing another view, or turning to one that stands beside the one in use.
   const switchTo = (id: string, from: Views = viewsRef.current) => {
     if (playback.rec) { setError('Stop the recording first.'); return; }
     (document.activeElement as HTMLElement | null)?.blur?.();
-    let next = activate(from, id);
-    const t = activeTab(next);
-    if (t.kind === 'script') {
-      const s = storeOf(t), w = s.wantedSegment();
-      if (w && w !== t.segmentId) { next = patchScript(next, t.id, { segmentId: w, at: undefined }); expectedNav.current = w; }
-      if (s.playing) delete scrolls.current[t.id];
-      if (t.id !== from.lastScript) setAudioEdit(null);
-    }
+    const next = activate(from, id);
+    if (next.lastScript !== from.lastScript) setAudioEdit(null);
     setViews(next); showView('script'); showAddress(next);
+  };
+  /** A view side by side with others was clicked: it becomes the one in use, without moving anything. */
+  const focusView = (id: string) => {
+    const was = viewsRef.current;
+    if (!splitOn || was.active === id) return;
+    const next = activate(was, id);
+    if (next.lastScript !== was.lastScript) {
+      if (playback.rec) return; // the bar stays with the take
+      setAudioEdit(null);
+    }
+    viewsRef.current = next; setViews(next); showAddress(next);
   };
   const switchRef = useRef(switchTo); switchRef.current = switchTo;
   const closeDocument = () => switchTo(viewsRef.current.lastScript);
@@ -352,8 +324,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     const copy: ScriptTab = { ...from, id };
     if (playback.pos) savedPos.current[id] = playback.pos;
     if (scrolls.current[from.id] !== undefined) scrolls.current[id] = scrolls.current[from.id]!;
-    shownSegments.current.set(id, copy.segmentId);
-    switchTo(id, { ...viewsRef.current, tabs: [...viewsRef.current.tabs, copy] });
+    switchTo(id, addScript(viewsRef.current, copy));
   };
   // Option+Tab (Alt+Q elsewhere than on a Mac) goes to the next view, with Shift to the one before.
   useEffect(() => {
@@ -374,22 +345,24 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const libTrack = useSyncExternalStore(lib.subscribe, () => lib.track);
   const [libInfo, setLibInfo] = useState(false);
   useEffect(() => { if (!libTrack) setLibInfo(false); }, [libTrack]);
+  useEffect(() => { if (covered) playbacks.pauseAll(); }, [covered, docId, playbacks]);
   const playLib = useCallback((t: LibTrack, startFrac?: number) => {
     if (playback.rec) { setError('Stop the recording first.'); return; } // the sound would go into the microphone
     playbacks.pauseAll();
     lib.play(t, startFrac);
   }, [playback, playbacks, lib]);
-  useEffect(() => { if (docId) playbacks.pauseAll(); }, [docId, playbacks]);
   const [follow, setFollow] = useLocalState('rs.follow', true);
-  useEffect(() => { playbacks.setHoldScene(!follow); }, [playbacks, follow]);
+  // Before the views' own effects, which move their playheads.
+  useLayoutEffect(() => { playbacks.setHoldScene(!follow); }, [playbacks, follow]);
   const [editingN, setEditingN] = useState(0);
   const editing = editingN > 0;
   const setEditing = useCallback((on: boolean) => setEditingN((n) => Math.max(0, n + (on ? 1 : -1))), []);
   const contentRef = useRef(content); contentRef.current = content;
+  const playbackNow = useRef(playback); playbackNow.current = playback;
   const onContentRef = useRef(onContent); onContentRef.current = onContent;
   const [trim, setTrim] = useState<TrimRequest | null>(null);
   const record = useCallback((cueId: string) => {
-    const c = contentRef.current;
+    const playback = playbackNow.current, c = contentRef.current;
     const si = c ? c.scenes.findIndex((s) => s.cues.some((q) => q.id === cueId)) : -1;
     if (!c || si < 0) return;
     lib.close();
@@ -406,10 +379,10 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       },
       onError: setError,
     });
-  }, [playback, playbacks, lib]);
+  }, [playbacks, lib]);
   const nav = useMemo(() => ({ store: playback, setEditing, record }), [playback, setEditing, record]);
   const order = useMemo(() => (story ? story.chapters.flatMap((c) => c.segments.map((x) => x.id)) : []), [story]);
-  useEffect(() => playbacks.setOrder(order), [playbacks, order]);
+  useLayoutEffect(() => playbacks.setOrder(order), [playbacks, order]);
   const sub = playback.subscribe;
   const wanted = useSyncExternalStore(sub, () => playback.wantedSegment() ?? '');
   const curCue = useSyncExternalStore(sub, () => playback.currentCueId());
@@ -452,58 +425,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       try { await api('POST', `/api/notes/${noteId}/done`, { done }); await loadNotes(); void loadProject(); } catch (e) { setError(errorText(e)); }
     },
     show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, readOnly, loadNotes, loadProject, showView]);
-  // Opening a segment yourself (index, address, back button) puts the playhead at its start. Moves the bar makes
-  // itself are marked in `expectedNav` so they are not mistaken for that.
-  const expectedNav = useRef<string | null>(null);
-  useEffect(() => {
-    if (!segmentId) return;
-    if (resume.current && resume.current.segmentId === segmentId) { const r = resume.current; resume.current = null; resumeScroll.current = true; playback.seek(r); return; }
-    resume.current = null;
-    if (expectedNav.current === segmentId) { expectedNav.current = null; return; }
-    if (playback.wantedSegment() !== segmentId) playback.jump(segmentId, 'start', false);
-  }, [segmentId, playback]);
-  // Follow: the open segment goes where the playhead goes (not while a cue is being edited).
-  useEffect(() => {
-    const w = playback.wantedSegment();
-    if (follow && !editing && !docId && w && segmentId && w !== segmentId) { expectedNav.current = w; openSegment(w); }
-  }, [follow, editing, wanted, segmentId]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The playhead's segment: the open one when its content is loaded, otherwise fetched for the bar alone.
-  useEffect(() => {
-    if (!wanted) return;
-    if (content && content.segment.id === wanted) { playback.setData(toNav(content)); return; }
-    if (follow && !editing) return; // the view is on its way there and supplies the content
-    let live = true;
-    api<SegmentContent>('GET', `/api/segments/${wanted}`).then((c) => live && playback.setData(toNav(c))).catch(() => undefined);
-    return () => { live = false; };
-  }, [wanted, content, follow, editing, playback]);
-  // A view playing out of sight gets the content of the segments it moves into; when it stops, its tab takes its place.
-  const fetching = useRef(new Set<string>());
-  const feed = (id: string, store: PlaybackStore) => {
-    if (id === viewsRef.current.lastScript || !store.pos && !store.pending) return;
-    const w = store.wantedSegment();
-    if (!w || (!store.pending && store.current())) return;
-    if (contentRef.current?.segment.id === w) { store.setData(toNav(contentRef.current)); return; }
-    if (fetching.current.has(`${id}|${w}`)) return;
-    fetching.current.add(`${id}|${w}`);
-    api<SegmentContent>('GET', `/api/segments/${w}`).then((c) => { if (store.wantedSegment() === w) store.setData(toNav(c)); })
-      .catch(() => undefined).finally(() => fetching.current.delete(`${id}|${w}`));
-  };
-  playbacks.hooks = {
-    changed: feed,
-    stopped: (id, store) => {
-      const w = store.wantedSegment();
-      if (id === viewsRef.current.lastScript || !w || !store.pos) return;
-      const seg = store.current();
-      const at = seg && seg.id === w ? { scene: store.pos.scene + 1, label: seg.scenes[store.pos.scene]?.label ?? null } : undefined;
-      delete scrolls.current[id]; shownSegments.current.set(id, w);
-      queueMicrotask(() => setViews((v) => (id === v.lastScript ? v : patchScript(v, id, { segmentId: w, at }))));
-    },
-  };
-  useEffect(() => { playbacks.forEach((s, id) => feed(id, s)); }, [views.lastScript]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Content shown (and edited) here also serves the other playheads that are in the same segment.
-  useEffect(() => {
-    if (content) playbacks.forEach((s) => { if (s !== playbackRef.current && s.wantedSegment() === content.segment.id) s.setData(toNav(content)); });
-  }, [content, playbacks]);
   // The views, their places and scroll positions are saved in the browser.
   const saveViews = useRef(() => undefined as void);
   saveViews.current = () => {
@@ -511,9 +432,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     playbacks.forEach((s, id) => { if (s.pos) savedPos.current[id] = s.pos; });
     const ids = new Set(v.tabs.map((t) => t.id));
     const only = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([id]) => ids.has(id)));
-    // A view playing out of sight is saved where it has got to.
-    const tabs = v.tabs.map((t) => { const at = t.kind === 'script' && t.id !== v.lastScript ? savedPos.current[t.id] : undefined; return t.kind === 'script' && at && at.segmentId !== t.segmentId ? { ...t, segmentId: at.segmentId, at: undefined } : t; });
-    try { localStorage.setItem(viewsKey, JSON.stringify({ ...v, tabs, pos: only(savedPos.current), scroll: only(scrolls.current) })); } catch { /* ignore */ }
+    try { localStorage.setItem(viewsKey, JSON.stringify({ ...v, pos: only(savedPos.current), scroll: only(scrolls.current) })); } catch { /* ignore */ }
   };
   useEffect(() => { saveViews.current(); }, [views, wanted, curCue, curScene]);
   useLayoutEffect(() => { // before the playheads are let go
@@ -521,64 +440,14 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     window.addEventListener('pagehide', save);
     return () => { window.removeEventListener('pagehide', save); save(); };
   }, []);
-  // Showing a script view brings back its scroll position.
-  const shownKey = !docId && content && content.segment.id === segmentId ? `${views.lastScript}|${segmentId}` : null;
-  const restored = useRef<string | null>(null);
-  const holdFollow = useRef(false);
-  const scrolled = useRef(''); // the place Follow last scrolled to
-  useLayoutEffect(() => {
-    if (docId) { restored.current = null; return; }
-    const main = mainRef.current;
-    if (!shownKey || !main || restored.current === shownKey) return;
-    restored.current = shownKey;
-    const top = scrolls.current[views.lastScript];
-    main.scrollTop = top ?? 0;
-    // Follow must not scroll away from it.
-    holdFollow.current = false;
-    if (top === undefined || playback.playing || !follow) return;
-    const here = playback.currentCueId() || playback.currentSceneId();
-    if (here) scrolled.current = `${follow}|${here}`; else holdFollow.current = true;
-  }, [shownKey, docId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const main = mainRef.current;
-    if (!main || !shownKey) return;
-    const keep = () => { if (restored.current === shownKey && main.offsetParent) scrolls.current[viewsRef.current.lastScript] = main.scrollTop; };
-    let timer: ReturnType<typeof setTimeout>;
-    const onScroll = () => { keep(); clearTimeout(timer); timer = setTimeout(() => saveViews.current(), 300); };
-    main.addEventListener('scroll', onScroll, { passive: true });
-    return () => { main.removeEventListener('scroll', onScroll); clearTimeout(timer); };
-  }, [shownKey]);
-  // Remember the playhead's place; on opening, scroll to it once.
+  // Remember the playhead's place.
   useEffect(() => {
     const p = playback.pos;
     if (p) { try { localStorage.setItem(resumeKey, JSON.stringify({ segmentId: p.segmentId, scene: p.scene, ms: p.ms })); } catch { /* ignore */ } }
   }, [wanted, curCue, curScene, playback, resumeKey]);
-  useEffect(() => {
-    if (!resumeScroll.current) return;
-    const el = (curCue && document.querySelector(`[data-cue-id="${curCue}"]`)) || (curScene && document.querySelector(`[data-scene-id="${curScene}"]`));
-    if (el) { resumeScroll.current = false; (el as HTMLElement).scrollIntoView({ block: 'center' }); }
-  }, [curCue, curScene, content]);
-  // Follow: scroll to the cue (or empty scene) under the playhead when it changes, and when Follow is switched on.
-  useEffect(() => {
-    if (!follow || editing) return;
-    const id = `${follow}|${curCue || curScene}`;
-    if (holdFollow.current) { if (curCue || curScene) { holdFollow.current = false; scrolled.current = id; } return; }
-    if (scrolled.current === id) return;
-    const el = (curCue && document.querySelector(`[data-cue-id="${curCue}"]`)) || (curScene && document.querySelector(`[data-scene-id="${curScene}"]`));
-    if (el) { scrolled.current = id; (el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-  }, [follow, editing, curCue, curScene, content]);
-  useEffect(() => {
-    if (!showing || !content || content.segment.id !== showing.segmentId) return;
-    const si = content.scenes.findIndex((sc) => sc.cues.some((q) => q.id === showing.cueId));
-    setShowing(null);
-    if (si < 0) return;
-    const q = content.scenes[si]!.cues.find((x) => x.id === showing.cueId)!;
-    playback.seek({ segmentId: content.segment.id, scene: si, ms: q.startMs });
-    setTimeout(() => (document.querySelector(`[data-cue-id="${showing.cueId}"]`) as HTMLElement | null)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
-  }, [showing, content, playback]);
 
   const renameTitle = async (kind: 'chapter' | 'segment', id: string, title: string) => {
-    try { await api(`PATCH`, `/api/${kind === 'chapter' ? 'chapters' : 'segments'}/${id}`, { title }); await loadStory(); if (segmentId) setContent(await api<SegmentContent>('GET', `/api/segments/${segmentId}`)); }
+    try { await api(`PATCH`, `/api/${kind === 'chapter' ? 'chapters' : 'segments'}/${id}`, { title }); await loadStory(); reloadSegments(); }
     catch (e) { setError(errorText(e)); }
   };
 
@@ -591,18 +460,27 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   };
 
   const leftShown = isMobile ? (mview === 'documents' ? 'documents' : 'script') : leftTab;
+  const foldLeft = !isMobile && leftFolded, foldRight = !isMobile && rightFolded;
+  const scriptTabs = views.tabs.filter((t): t is ScriptTab => t.kind === 'script');
+  // In a stable order, so that moving a tab does not move its view in the page (it would lose its scroll position).
+  const mounted = [...views.tabs].sort((a, b) => a.id.localeCompare(b.id));
+  const columnStyle = (t: ViewTab) => (splitOn ? { gridColumn: groupOf(t) + 1, borderLeft: groupOf(t) ? '1px solid var(--line)' : undefined } : undefined);
+  const columnsStyle = splitOn ? { gridTemplateColumns: `repeat(${groups.length}, minmax(0, 1fr))` } : undefined;
+  // A changed arrangement is used like a switch of views, unless nothing is to be shown anew.
+  const rearrange = (next: Views) => { if (next.active === viewsRef.current.active) setViews(next); else switchTo(next.active, next); };
 
   if (error && !project) return <div className="page"><a href="#/">← Projects</a><p className="error">{error}</p></div>;
   if (!project || !story) return <div className="center muted">Loading…</div>;
+  const transport = !covered; // the bar and the timeline belong to a script view
 
   return (
     <ShowFileContext.Provider value={showFile}>
     <NavContext.Provider value={nav}>
-    <ContentSink.Provider value={(c) => { if (content && c.segment.id === content.segment.id) onContent(c); else refreshAfterEdit(); }}>
+    <ContentSink.Provider value={(c) => { if (segmentsRef.current[c.segment.id]) onContent(c); else refreshAfterEdit(); }}>
     <LibPlayContext.Provider value={playLib}>
     <NotesContext.Provider value={notesInfo}>
     <PlaceholderContext.Provider value={placeholder}>
-    <div className={'script' + (isMobile && landscape ? ' m-land' : '') + (isMobile && landscape && fullTimeline && !docId ? ' tl-on' : '')}>
+    <div className={'script' + (isMobile && landscape ? ' m-land' : '') + (isMobile && landscape && fullTimeline && transport ? ' tl-on' : '')}>
       {isMobile ? (
         <header className="topbar mobile-top">
           <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
@@ -638,16 +516,24 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       </header>)}
       {integrations && <IntegrationsDialog projectId={projectId} onClose={() => setIntegrations(false)} />}
       {isMobile && (error || saved) && <div className={'m-banner ' + (error ? 'error' : 'muted')} onClick={() => { setError(''); setSaved(''); }}>{error || saved}</div>}
-      <div className="script-body" data-mview={isMobile ? mview : undefined} style={{ '--lw': `${leftW}px`, '--rw': `${rightW}px` } as CSSProperties}>
-        {!isMobile && <Splitter side="left" width={leftW} onChange={setLeftW} />}
-        {!isMobile && <Splitter side="right" width={rightW} onChange={setRightW} />}
-        <div className="story">
+      <div className={'script-body' + (foldRight ? ' right-folded' : '')} data-mview={isMobile ? mview : undefined}
+        style={{ '--lw': foldLeft ? `${STRIP}px` : `${leftW}px`, '--rw': foldRight ? `${STRIP}px` : `${rightW}px` } as CSSProperties}>
+        {!isMobile && !foldLeft && <Splitter side="left" width={leftW} onChange={setLeftW} />}
+        {!isMobile && !foldRight && <Splitter side="right" width={rightW} onChange={setRightW} />}
+        <div className={'story' + (foldLeft ? ' folded' : '')}>
+          {foldLeft && (
+            <div className="panel-strip">
+              <button type="button" className="fold" aria-label="Expand the left panel" title="Expand" onClick={() => setLeftFolded(false)}><ChevronIcon right /></button>
+              {(['script', 'documents'] as const).map((t) => <button key={t} type="button" className={leftShown === t ? 'on' : ''} aria-label={t === 'script' ? 'Script' : 'Documents'} title={t === 'script' ? 'Script' : 'Documents'}
+                onClick={() => { setLeftTab(t); setLeftFolded(false); }}>{t === 'script' ? <QuillIcon /> : <PageIcon />}</button>)}
+            </div>)}
           <div className="tabs" role="tablist">
             {(['script', 'documents'] as const).map((t) => <button key={t} role="tab" aria-selected={leftShown === t} className={leftShown === t ? 'on' : ''} onClick={() => setLeftTab(t)}>{t === 'script' ? 'Script' : 'Documents'}</button>)}
+            {!isMobile && <button type="button" className="fold" aria-label="Collapse the left panel" title="Collapse" onClick={() => setLeftFolded(true)}><ChevronIcon /></button>}
           </div>
-          {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={docId ? undefined : segmentId} readOnly={!!readOnly}
+          {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} readOnly={!!readOnly}
             onPick={() => showView('script')}
-            onStory={setStory} onOpenSegment={openSegment} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); if (segmentId) void api<SegmentContent>('GET', `/api/segments/${segmentId}`).then(setContent).catch(() => setContent(null)); }} />
+            onStory={setStory} onOpenSegment={openSegment} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); reloadSegments(); }} />
           : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} readOnly={!!readOnly} onGroups={setDocuments} onOpen={openDocument}
             onDeleted={(ids) => {
               const gone = views.tabs.filter((t) => t.kind === 'doc' && ids.includes(t.docId)).map((t) => t.id);
@@ -659,41 +545,59 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             }}
             onChanged={() => { void loadProject(); void loadNotes(); window.dispatchEvent(new Event('library-changed')); }} onError={setError} />}
         </div>
-        <ViewTabs views={views} story={story} documents={documents} dirty={dirtyDocs} storeOf={storeOf} onClose={closeView} onAdd={addView}
-          onPick={(t) => { if (t.id !== views.active) switchTo(t.id); else if (t.kind === 'script') mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' }); else showView('script'); }} />
-        <main className={'center-col' + (docId ? ' off' : '')} ref={mainRef}>
-          {content ? (
-            <>
-            <div className="doc">
-              <div className="seg-titles">
-              <TitleEdit className="chapter-title" value={content.segment.chapterTitle} disabled={!!readOnly} onSave={(v) => renameTitle('chapter', content.segment.chapterId, v)} />
-              <TitleEdit className="segment-title" value={content.segment.title} disabled={!!readOnly} onSave={(v) => renameTitle('segment', content.segment.id, v)} />
-              </div>
-              <Writing content={content} characters={characters} readOnly={!!readOnly} onContent={onContent} onError={setError}
-                onNewCharacter={(then) => { if (isMobile) showView('characters'); openEditor({ then }); }}
-                onOpenCharacter={readOnly ? undefined : (c) => { if (isMobile) showView('characters'); openEditor({ character: c }); }} />
-            </div>
-            </>
-          ) : <p className="muted">Select or add a segment.</p>}
-        </main>
-        {views.tabs.map((t) => t.kind === 'doc' && visitedDocs.current.has(t.docId) && <DocumentView key={t.docId} projectId={projectId} docId={t.docId} active={t.id === views.active}
-          groups={documents} readOnly={!!readOnly} notes={notes} story={story} onClose={closeDocument} onGroups={setDocuments} onOpenDocument={openDocument}
-          spot={spot?.docId === t.docId ? spot : null} onLive={onLive} onDirty={markDirty} onSaved={() => { void loadProject(); void loadNotes(); void loadDocuments(); }} />)}
+        {/* Dragging needs the groups as they are: not while a narrow window shows them as one. */}
+        <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={story} documents={documents} dirty={dirtyDocs} storeOf={storeOf} onClose={closeView} onAdd={addView}
+          split={isMobile ? undefined : { room, onSplit: (id) => rearrange(splitFrom(viewsRef.current, id)), onJoin: () => rearrange(joinGroups(viewsRef.current)) }}
+          onMove={isMobile || (groups.length > 1 && !splitOn) ? undefined : (id, group, before) => {
+            const next = moveTab(viewsRef.current, id, group, before);
+            if (next !== viewsRef.current) switchTo(next.active, next);
+          }}
+          onPick={(t) => {
+            if (t.id !== views.active) switchTo(t.id);
+            else if (t.kind === 'script') centreEl?.querySelector(`[data-view-id="${t.id}"]`)?.scrollTo({ top: 0, behavior: 'smooth' });
+            else showView('script');
+          }} />
+        <div className={'centre' + (splitOn ? ' split' : '')} ref={setCentreEl} style={columnsStyle}>
+          {mounted.map((t) => t.kind === 'script' ? (
+            <ScriptColumn key={t.id} tab={t} store={storeOf(t)} content={t.segmentId ? segments[t.segmentId] : undefined}
+              shown={visible.has(t.id)} current={splitOn && t.id === views.lastScript} style={columnStyle(t)}
+              follow={follow} narrow={isMobile} landscape={landscape} readOnly={!!readOnly} scrolls={scrolls}
+              resume={t.id === views.lastScript && !!resume.current && resume.current.segmentId === t.segmentId}
+              showing={t.id === views.lastScript ? showing : null} onShown={() => setShowing(null)}
+              onFocus={() => focusView(t.id)} onLoaded={setContent} onContent={onContent}
+              onSegment={(id) => {
+                if (viewsRef.current.active === t.id) openSegment(id);
+                else setViews((v) => patchScript(v, t.id, { segmentId: id, at: undefined }));
+              }}
+              onAt={(at) => setViews((v) => patchScript(v, t.id, { at }))} onScrolled={() => saveViews.current()}
+              onEditing={setEditing} record={record} onRename={(kind, id, title) => void renameTitle(kind, id, title)}
+              characters={characters} onError={setError}
+              onNewCharacter={(then) => { if (isMobile) showView('characters'); openEditor({ then }); }}
+              onOpenCharacter={readOnly ? undefined : (c) => { if (isMobile) showView('characters'); openEditor({ character: c }); }} />
+          ) : visitedDocs.current.has(t.docId) && (
+            <DocumentView key={t.id} projectId={projectId} docId={t.docId} active={visible.has(t.id)}
+              hotkeys={visible.has(t.id) && (t.id === views.active || shownTab.kind !== 'doc')}
+              style={columnStyle(t)} onFocus={() => focusView(t.id)}
+              groups={documents} readOnly={!!readOnly} notes={notes} story={story} onClose={closeDocument} onGroups={setDocuments} onOpenDocument={openDocument}
+              spot={spot?.docId === t.docId ? spot : null} onLive={onLive} onDirty={markDirty} onSaved={() => { void loadProject(); void loadNotes(); void loadDocuments(); }} />
+          ))}
+        </div>
         <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} readOnly={!!readOnly}
           onCharacters={() => { void loadCharacters(); void loadNotes(); void loadProject(); }} onError={setError} openDialog={openEditor}
           editor={dialog} allCharacters={characters}
           onCloseEditor={() => closeEditor(!!dialog?.then)}
-          onEditorSaved={() => { void loadCharacters(); void loadNotes(); if (segmentId) void api<SegmentContent>('GET', `/api/segments/${segmentId}`).then(setContent); }}
+          onEditorSaved={() => { void loadCharacters(); void loadNotes(); reloadSegments(); }}
+          folded={foldRight} onFold={isMobile ? undefined : setRightFolded}
           notes={notes} story={story} noteFocus={shownFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
           mobileTab={isMobile && (mview === 'characters' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>
-      {content && project.type !== 'textbook' && fullTimeline && !docId && <Timeline follow={follow} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
+      {content && project.type !== 'textbook' && fullTimeline && transport && <Timeline key={views.lastScript} follow={follow} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
       {libTrack && libInfo && <FileInfoPanel file={libTrack} notes={notes} onClose={() => setLibInfo(false)} onError={setError}
         onOpenCue={(c) => { lib.close(); showCue(c); }} onShowNote={() => notesInfo.show({ assetId: libTrack.id })} />}
       {content && !docId && isMobile && !landscape && tlOpen && !audioEdit && project.type !== 'textbook' && <MobileLanesPanel content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} onClose={() => setTlOpen(false)} />}
       {content && !docId && isMobile && audioEdit && !fullTimeline && <MobileAudioPanel content={content} edit={audioEdit} onEdit={setAudioEdit} onContent={onContent} onError={setError} onClose={() => setAudioEdit(null)} />}
-      {(!docId || libTrack) && <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} editing={editing} mobile={isMobile}
+      {(transport || libTrack) && <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} editing={editing} mobile={isMobile}
         timeline={project.type !== 'textbook' ? { open: tlOpen, onToggle: () => setTlOpen(!tlOpen) } : undefined} />}
       {addNote && <AddNoteDialog projectId={projectId} target={addNote.target} label={addNote.label} onClose={() => setAddNote(null)}
         onSaved={() => { void loadNotes(); void loadProject(); }} />}
@@ -729,14 +633,6 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
     'sep',
     ...accountItems(o.onAccount, o.onLogout),
   ];
-}
-
-function TitleEdit({ value, onSave, className, disabled }: { value: string; onSave: (v: string) => void; className: string; disabled: boolean }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
-  if (disabled) return <div className={className}>{value}</div>;
-  return <input className={'inline ' + className} value={v} onChange={(e) => setV(e.target.value)}
-    onBlur={() => v.trim() && v !== value && onSave(v.trim())} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
 }
 
 /** A draggable divider between a side panel and the writing panel; the width is remembered in the browser. */
