@@ -221,3 +221,43 @@ export function switchStep(e: { code: string; altKey: boolean; ctrlKey: boolean;
   if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== (mac ? 'Tab' : 'KeyQ')) return 0;
   return e.shiftKey ? -1 : 1;
 }
+
+// ---- the width of the tabs ------------------------------------------------------
+
+/** What a tab would take to show its content: a script view has several paths, from the shortest to the fullest. */
+export type TabNeed = number[];
+
+/**
+ * The widths of the tabs of a header `room` wide. When every tab fits with its shortest content, script views take
+ * longer paths while there is room, and no tab is wider than what it shows. Otherwise the room is shared evenly: a
+ * tab that needs less than its share has what it needs, and the longer ones are cut to the same width, never under
+ * `least` (the header then scrolls).
+ */
+export function fitTabs(needs: readonly TabNeed[], room: number, least: number): number[] {
+  const wanted = needs.map((n) => Math.max(least, n[0]!));
+  let spare = room - wanted.reduce((a, b) => a + b, 0);
+  if (spare < 0) {
+    const order = wanted.map((_, i) => i).sort((a, b) => wanted[a]! - wanted[b]!);
+    const widths = [...wanted];
+    let left = room;
+    order.forEach((i, k) => {
+      const share = Math.floor(left / (order.length - k));
+      widths[i] = Math.max(least, Math.min(wanted[i]!, share));
+      left -= widths[i]!;
+    });
+    return widths;
+  }
+  // One step longer for each script view in turn.
+  const at = needs.map(() => 0);
+  for (let grew = true; grew;) {
+    grew = false;
+    needs.forEach((n, i) => {
+      const next = n[at[i]! + 1];
+      if (next === undefined) return;
+      const w = Math.max(least, next), more = w - wanted[i]!;
+      if (more > spare) return;
+      spare -= more; wanted[i] = w; at[i] = at[i]! + 1; grew = true;
+    });
+  }
+  return wanted;
+}

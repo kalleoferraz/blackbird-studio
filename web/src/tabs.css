@@ -13,7 +13,6 @@
 .vt-pick { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; border: 0; border-radius: 0; background: none; padding: 0 4px 0 12px; text-align: left; color: var(--muted); font-size: .8rem; }
 .vt:not(.on) .vt-path .lv, .vt:not(.on) .vt-path .lv.last { color: var(--muted); }
 .vt-path { display: block; min-width: 0; flex: 1; }
-.vt-path .vt-size { display: block; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-weight: 600; padding-right: 12px; }
 .vt-doc { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 18rem; }
 .vt-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vt.on .vt-doc { color: var(--text); }
@@ -25,8 +24,8 @@
 .vt-quill .vt-shaft { fill: none; stroke: currentColor; stroke-width: 30; stroke-linecap: round; }
 .vt-page { flex: none; width: 17px; height: 17px; fill: currentColor; }
 .vt-pick > .vt-quill { margin-right: 7px; }
-/* While split, only the script view that has the player is yellow (.current). */
-.viewtabs:not(.split) .vt.on .vt-pick > .vt-quill, .vt.on .vt-page { color: var(--primary); }
+/* One quill is yellow (.yolk): the script view that is playing, or else the one in use. */
+.vt.yolk .vt-pick > .vt-quill, .vt.on .vt-page { color: var(--primary); }
 .vt-add { flex: none; display: flex; align-items: center; justify-content: center; gap: 2px; width: 46px; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); font-size: 1.05rem; }
 .vt-add:hover:not(:disabled) { color: var(--text); }
 .vt-add:disabled { opacity: .35; cursor: default; }
@@ -48,7 +47,6 @@
 .centre > .script-col.away { visibility: hidden; }
 .centre.split > .center-col { grid-row: 1; padding-left: 16px; padding-right: 16px; }
 .centre.split > .script-col[data-faces] { padding-left: 16px; }
-.vt.current .vt-pick > .vt-quill { color: var(--primary); }
 .vt-split { flex: none; display: grid; place-items: center; width: 38px; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); }
 .vt-split .flat-icon { width: 16px; height: 16px; fill: currentColor; }
 .vt-split.on { color: var(--primary); }

@@ -1,14 +1,16 @@
 import './tabs.css';
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent } from 'react';
 import { Menu } from './ui.tsx';
 import { PathBar } from './NavBar.tsx';
 import { scriptPathCandidates, where } from './nav.ts';
 import { plainIndex } from './format.ts';
 import type { PlaybackStore } from './playback.ts';
 import { ColumnsIcon, PageIcon, QuillIcon } from './icons.tsx';
-import { canAddScript, canClose, canMove, cutsIn, groupsOf, MAX_GROUPS, onlyAction, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
+import { canAddScript, canClose, canMove, cutsIn, fitTabs, groupsOf, MAX_GROUPS, onlyAction, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
 import type { DocGroup, Story } from './types.ts';
 
+/** No tab is narrower, in px (as in tabs.css). */
+const LEAST = 120;
 /** What a drag of a tab carries; nothing else takes it. */
 const DRAG = 'application/x-view-tab';
 
@@ -29,6 +31,20 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
   onPick: (t: ViewTab) => void; onClose: (t: ViewTab) => void; onAdd: () => void;
 }) {
   const bar = useRef<HTMLDivElement>(null);
+  const fit = useCallback(() => { bar.current?.querySelectorAll<HTMLElement>('.vt-list').forEach(fitList); }, []);
+  useLayoutEffect(fit);
+  useEffect(() => {
+    const ro = new ResizeObserver(fit);
+    bar.current?.querySelectorAll('.vt-list').forEach((el) => ro.observe(el));
+    return () => ro.disconnect();
+  }, [fit, groups.length]);
+  useEffect(() => { void document.fonts?.ready.then(fit); }, [fit]);
+  // The yellow quill: the script view that is playing; when none is, the one in use (while split, the one with the player).
+  const scripts = views.tabs.filter((t): t is ScriptTab => t.kind === 'script');
+  const playing = useSyncExternalStore(
+    (changed) => { const off = scripts.map((t) => storeOf(t).subscribe(changed)); return () => off.forEach((f) => f()); },
+    () => scripts.find((t) => storeOf(t).playing)?.id ?? '');
+  const yolk = playing || (groups.length > 1 ? views.lastScript : views.active);
   useEffect(() => { bar.current?.querySelectorAll('.vt.on').forEach((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' })); }, [views.active, views.tabs.length, groups.length]);
   const dragged = useRef<string | null>(null);
   const [drop, setDrop] = useState<{ group: number; before: string | null } | null>(null);
@@ -89,11 +105,11 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
               const title = t.kind === 'doc' ? titleOf(t) : '';
               return (
                 <div key={t.id} data-tab={t.id} data-view={t.kind}
-                  className={'vt' + (on ? ' on' : '') + (t.id === views.active ? ' focus' : '') + (split_ && t.id === views.lastScript ? ' current' : '') + (drop?.before === t.id ? ' drop-before' : '')}
+                  className={'vt' + (on ? ' on' : '') + (t.id === views.active ? ' focus' : '') + (t.id === yolk ? ' yolk' : '') + (drop?.before === t.id ? ' drop-before' : '')}
                   draggable={!!onMove} onDragStart={(e) => { dragged.current = t.id; e.dataTransfer.setData(DRAG, t.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={endDrag}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }} onAuxClick={(e) => { if (e.button === 1 && canClose(views, t)) onClose(t); }}>
                   <button type="button" role="tab" aria-selected={on} className="vt-pick" onClick={() => onPick(t)}>
-                    {t.kind === 'script' ? <><QuillIcon /><ScriptLabel tab={t} on={on} store={storeOf(t)} story={story} /></>
+                    {t.kind === 'script' ? <><QuillIcon /><ScriptLabel tab={t} on={on} store={storeOf(t)} story={story} onPath={fit} /></>
                       : <span className="vt-doc" title={title}>
                         {dirty.has(t.docId) && <span className="vt-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes">●</span>}
                         <PageIcon /><span className="vt-title">{title}</span></span>}
@@ -115,6 +131,22 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
       {split && menu && <Menu anchor={menu} items={[]} onClose={() => setMenu(null)}>{splitMenu()}</Menu>}
     </div>
   );
+}
+
+/** Gives each tab of a header its width (see fitTabs). */
+function fitList(list: HTMLElement) {
+  const tabs = [...list.querySelectorAll<HTMLElement>(':scope > .vt')], at = list.scrollLeft;
+  // As wide as their content, to see what each takes.
+  tabs.forEach((el) => { el.style.flex = '0 0 max-content'; });
+  const needs = tabs.map((el) => {
+    const width = Math.ceil(el.getBoundingClientRect().width);
+    const path = el.querySelector<HTMLElement>('.vt-path');
+    if (!path) return [width];
+    const rest = width - path.getBoundingClientRect().width;
+    return [...path.querySelectorAll<HTMLElement>('.cand')].map((c) => Math.ceil(rest + c.offsetWidth) + 1).sort((a, b) => a - b);
+  });
+  fitTabs(needs, list.clientWidth, LEAST).forEach((w, i) => { tabs[i]!.style.flex = `0 0 ${w}px`; });
+  list.scrollLeft = at;
 }
 
 /**
@@ -163,7 +195,7 @@ function scriptName(tab: ScriptTab, story: Story): string {
 }
 
 /** A script view's place on the path; a view playing out of sight follows its playhead. */
-function ScriptLabel({ tab, on, store, story }: { tab: ScriptTab; on: boolean; store: PlaybackStore; story: Story }) {
+function ScriptLabel({ tab, on, store, story, onPath }: { tab: ScriptTab; on: boolean; store: PlaybackStore; story: Story; onPath: () => void }) {
   const playing = useSyncExternalStore(store.subscribe, () => {
     const seg = !on && store.playing ? store.current() : null;
     return seg && store.pos ? JSON.stringify([seg.id, where(seg, store.pos).scene, seg.scenes[store.pos.scene]?.label ?? null]) : '';
@@ -172,14 +204,14 @@ function ScriptLabel({ tab, on, store, story }: { tab: ScriptTab; on: boolean; s
   const segmentId = live?.[0] ?? tab.segmentId;
   const at = live ? { scene: live[1], label: live[2] } : tab.at;
   const info = pathInfo(tab, story, segmentId, at);
+  // A path that changes out of sight needs another width.
+  useLayoutEffect(() => { onPath(); }, [playing, onPath]);
   if (!info) return <span className="vt-title">Script</span>;
   const full = scriptPathCandidates(info);
   // Without a scene the path ends at the segment.
   const candidates = at ? full : [full[0]!.slice(0, 2), ['…', full[0]![1]!], [full[0]![1]!]];
   return (
     <span className="vt-path">
-      {/* gives the tab the width of the whole path, as far as there is room */}
-      <span className="vt-size" aria-hidden="true">{candidates[0]!.join(' › ')}</span>
       <PathBar candidates={candidates} label={candidates[0]!.join(' › ')} />
     </span>
   );

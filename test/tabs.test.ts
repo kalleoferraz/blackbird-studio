@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activate, addScript, applyAddress, canAddScript, canMove, cutsIn, closeTabs, groupsOf, joinGroups, moveTab, neighbourId, onlyAction, readViews, scriptTab, shownIn, splitAt, switchStep, type Views } from '../web/src/tabs.ts';
+import { activate, addScript, applyAddress, canAddScript, canMove, cutsIn, closeTabs, fitTabs, groupsOf, joinGroups, moveTab, neighbourId, onlyAction, readViews, scriptTab, shownIn, splitAt, switchStep, type Views } from '../web/src/tabs.ts';
 
 const one: Views = { tabs: [{ id: 'a', kind: 'script', segmentId: 's1' }], active: 'a', lastScript: 'a' };
 
@@ -147,4 +147,19 @@ test('the split button acts at once when there is only one thing to do', () => {
   assert.equal(only(larger), null);
   assert.equal(only(larger, 2), 'join'); // no room for a third group
   assert.equal(only(cut(cut(v, 'd1'), 'b')), 'join'); // three groups, whatever they hold
+});
+
+test('tabs take no more than they show, and script views leave room to documents', () => {
+  const script = [100, 200, 400];
+  // Room for all: the script view takes its longest path, nothing is stretched.
+  assert.deepEqual(fitTabs([script, [150]], 1000, 80), [400, 150]);
+  // Less room: a shorter path, and the document keeps its whole title.
+  assert.deepEqual(fitTabs([script, [250]], 500, 80), [200, 250]);
+  assert.deepEqual(fitTabs([script, [250]], 400, 80), [100, 250]);
+  // Not even the shortest contents fit: short tabs stay whole, the long ones share what is left.
+  assert.deepEqual(fitTabs([[100], [300], [300]], 500, 80), [100, 200, 200]);
+  // Never under the least width.
+  assert.deepEqual(fitTabs([[40], [300], [300]], 200, 80), [80, 80, 80]);
+  // Two script views grow in turn.
+  assert.deepEqual(fitTabs([script, script], 450, 80), [200, 200]);
 });
