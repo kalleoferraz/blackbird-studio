@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from './api.ts';
 import { ago, formatDateTime } from './format.ts';
-import { Dialog, errorText } from './ui.tsx';
+import { Dialog, errorText, Message } from './ui.tsx';
 import type { OutputFormat } from '../../src/shared/voice.ts';
 
 interface Info {
@@ -46,7 +46,7 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId: string; 
   return (
     <Dialog title="Integrations" wide onClose={onClose}>
       {!info && !error && <p className="muted">Loading…</p>}
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => { if (info) setError(''); else onClose(); }} />
       {info && g && e && (
         <div className="integrations">
           <section className="integ-panel">
@@ -101,7 +101,7 @@ function ProjectVoiceSettings({ projectId, onSaved }: { projectId: string; onSav
   const [busy, setBusy] = useState(false);
   const show = (r: VoiceSettingsInfo) => { setV(r); setModel(r.own.model ?? ''); setFormat(r.own.outputFormat ?? ''); };
   useEffect(() => { void api<VoiceSettingsInfo>('GET', `/api/projects/${projectId}/voices/settings`).then(show).catch((e) => setNote({ ok: false, text: errorText(e) })); }, [projectId]);
-  if (!v) return note ? <p className="error small">{note.text}</p> : null;
+  if (!v) return note ? <Message text={note.text} onClose={() => setNote(null)} /> : null;
   const changed = model.trim() !== (v.own.model ?? '') || format !== (v.own.outputFormat ?? '');
   const save = async () => {
     setBusy(true); setNote(null);
@@ -124,6 +124,7 @@ function ProjectVoiceSettings({ projectId, onSaved }: { projectId: string; onSav
       </select></label>
       <p className="muted small">A format the plan does not include is refused by ElevenLabs when audio is generated, and the studio shows why. Music has no WAV output, so WAV is asked for as PCM there.</p>
       {v.canEdit && <div className="row end"><button type="button" className="primary" disabled={busy || !changed} onClick={() => void save()}>Save</button></div>}
-      {note && <p className={note.ok ? 'muted small' : 'error small'}>{note.text}</p>}
+      {note?.ok && <p className="muted small">{note.text}</p>}
+      <Message text={note && !note.ok ? note.text : ''} onClose={() => setNote(null)} />
     </div>);
 }

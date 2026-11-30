@@ -7,7 +7,7 @@ import { useLocalState } from './ui.tsx';
 import { useLibValue, type LibraryPlayer } from './libplayer.ts';
 import { LibWave } from './WavePlayer.tsx';
 
-const ICONS = {
+export const ICONS = {
   segPrev: <><rect x="4" y="6" width="2.6" height="12" rx="1" /><path d="M20 6.2v11.6L9 12z" /></>,
   scenePrev: <><path d="M12.5 6.2v11.6L3.5 12z" /><path d="M21.5 6.2v11.6L12.5 12z" /></>,
   cuePrev: <><rect x="3" y="11" width="4.5" height="2" rx="1" /><path d="M20 6.2v11.6L9 12z" /></>,
@@ -19,7 +19,7 @@ const ICONS = {
   back: <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
   pause: <><rect x="6.5" y="5" width="3.8" height="14" rx="1" /><rect x="13.7" y="5" width="3.8" height="14" rx="1" /></>,
 };
-const Icon = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" aria-hidden="true">{children}</svg>;
+export const Icon = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" aria-hidden="true">{children}</svg>;
 
 const BUTTONS: { icon: keyof typeof ICONS; label: string; keys: string; dir: 'prev' | 'next'; level: Level }[] = [
   { icon: 'segPrev', label: 'Previous segment', keys: 'Alt+←', dir: 'prev', level: 'segment' },

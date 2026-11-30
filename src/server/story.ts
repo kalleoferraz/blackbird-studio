@@ -5,6 +5,8 @@ import { newUlid } from '../db/ids.js';
 import { closeGap, openGap, parkRow } from '../db/positions.js';
 import { touchProject } from '../db/touch.js';
 import { asset, chapter, character, clip, cue, generation, lane, project, segment, scene } from '../db/schema.js';
+import { elevenLabs } from '../voice/elevenlabs.js';
+import { assetAudio } from './voices.js';
 import { dropTake, generateForCue, holdTake, pendingTake, spokenText, type Generated } from '../voice/generate.js';
 import { parseVoiceSettings } from '../voice/character-voice.js';
 import { MAX_VARIATIONS, dropVariation, generateVariations, parseSfxSettings, saveSfxSettings, sfxSettings, variation } from '../voice/sfx.js';
@@ -531,14 +533,14 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     });
   });
 
-  /**
-   * A take recorded in the browser (a 24-bit WAV master, from which the worker derives the MP3 copy and the peaks; an MP3 is still accepted): stored under Storyline with the naming scheme, attached to the
-   * cue as its next take and chosen. The cue then lasts as long as the take.
-   */
-  app.post('/api/cues/:id/recording', { onRequest: authenticate(), bodyLimit: MAX_UPLOAD + 4096 }, async (request, reply) => {
-    const id = checkId((request.params as { id: string }).id);
-    const data = request.body;
-    if (!Buffer.isBuffer(data)) throw badRequest('invalid_body', 'Send the recording as application/octet-stream.');
+  /** The uploaded bytes of a recording. */
+  const recordingOf = (body: unknown): Buffer => {
+    if (!Buffer.isBuffer(body)) throw badRequest('invalid_body', 'Send the recording as application/octet-stream.');
+    return body;
+  };
+
+  /** Stores a recording under Storyline, attaches it to the cue as its next take and chooses it. */
+  async function storeRecording(request: { account?: { id: string }; query: unknown; log: { error(o: unknown): void } }, id: string, data: Buffer) {
     const capture = captureOf(request.query as Record<string, unknown>);
     const { projectId, folder, name } = await withDb(async (db) => {
       const access = await accessToEntity(db, userId(request), 'cue', id, { edit: true });
@@ -550,14 +552,81 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (loudness) await saveLoudness(stored.asset.id, loudness);
     // Before the encoding starts: the worker adds to the media info it finds.
     if (capture) await withDb((db) => db.update(asset).set({ mediaInfo: { ...((stored.asset.mediaInfo ?? {}) as Record<string, unknown>), capture } }).where(eq(asset.id, stored.asset.id)));
-    if (stored.asset.status === 'pending') kickAudioJobs(request.log);
+    if (stored.asset.status === 'pending') kickAudioJobs(request.log as Parameters<typeof kickAudioJobs>[0]);
     const level = await autoLevel(projectId, id, loudness);
-    const result = await segmentWrite(request, 'cue', id, async (tx) => {
+    return segmentWrite(request, 'cue', id, async (tx) => {
       const created = await addClip(tx, id, { assetId: stored.asset.id, keepCueLength: false, choose: true, origin: 'human-recorded', level });
       await learnSpeechRate(tx, id, created); // a speech take teaches the project how fast it is spoken
       return { created, path: stored.asset.path };
     });
-    return reply.code(201).send(result);
+  }
+
+  /**
+   * A take recorded in the browser (a 24-bit WAV master, from which the worker derives the MP3 copy and the peaks; an MP3 is still accepted): stored under Storyline with the naming scheme, attached to the
+   * cue as its next take and chosen. The cue then lasts as long as the take.
+   */
+  app.post('/api/cues/:id/recording', { onRequest: authenticate(), bodyLimit: MAX_UPLOAD + 4096 }, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    return reply.code(201).send(await storeRecording(request, id, recordingOf(request.body)));
+  });
+
+  /**
+   * "Record cue": a new speech cue without a character, made from a recording (placed after `afterCueId`, or first in
+   * the scene). If the recording cannot be stored, no cue is left behind. The text is filled in by `transcribe`.
+   */
+  app.post('/api/scenes/:id/record-cue', { onRequest: authenticate(), bodyLimit: MAX_UPLOAD + 4096 }, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    const data = recordingOf(request.body);
+    const after = (request.query as Record<string, unknown>).afterCueId;
+    const afterCueId = after === undefined || after === '' ? null : checkId(after);
+    const { cueId } = await segmentWrite(request, 'scene', id, async (tx) => {
+      const created = await insertCue(tx, id, { afterCueId, type: 'speech', characterId: null, text: '' }, userId(request));
+      return { cueId: created.id };
+    }) as unknown as { cueId: string };
+    try {
+      return reply.code(201).send({ ...(await storeRecording(request, cueId, data)), cueId });
+    } catch (e) {
+      await segmentWrite(request, 'cue', cueId, async (tx) => { await deleteCue(tx, cueId); return {}; }).catch((x) => request.log.error(x));
+      throw e;
+    }
+  });
+
+  /**
+   * Writes the words of a speech cue's chosen take into its text. Only an empty text is filled: nothing is overwritten.
+   * With `preview`, nothing is written: the words are returned, for the text field of a cue being edited.
+   */
+  app.post('/api/cues/:id/transcribe', small, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const preview = (request.body as { preview?: unknown } | null)?.preview === true;
+    const row = await withDb(async (db) => {
+      await accessToEntity(db, userId(request), 'cue', id, { edit: true });
+      return (await db.select({ type: cue.type, text: cue.textMd, clipId: clip.id, origin: clip.origin, a: asset, language: project.language })
+        .from(cue)
+        .leftJoin(clip, eq(clip.id, cue.clipId))
+        .leftJoin(asset, eq(asset.id, clip.assetId))
+        .innerJoin(scene, eq(scene.id, cue.sceneId))
+        .innerJoin(segment, eq(segment.id, scene.segmentId))
+        .innerJoin(chapter, eq(chapter.id, segment.chapterId))
+        .innerJoin(project, eq(project.id, chapter.projectId))
+        .where(eq(cue.id, id))
+        .limit(1))[0]!;
+    });
+    if (row.type !== 'speech') throw badRequest('speech_only', 'Only speech cues can be transcribed.');
+    if (!preview && row.text.trim()) throw new HttpError(409, 'has_text', 'The cue already has text; clear it first.');
+    if (!row.clipId || !row.a) throw badRequest('no_take', 'This cue has no audio to transcribe.');
+    const { client } = await elevenLabs(row.a.projectId);
+    // A take just recorded may still be encoding: until it is ready, the master is sent instead of the MP3 copy.
+    const source = row.a.status === 'ready' ? row.a : { ...row.a, lightweightPath: null };
+    const text = (await client.transcribe(await assetAudio(source), row.language.split('-')[0]!.toLowerCase())).slice(0, 20000);
+    if (!text) throw new HttpError(422, 'no_speech', 'No words were found in the recording.');
+    if (preview) return { text };
+    return segmentWrite(request, 'cue', id, async (tx) => {
+      // Text typed while the transcription was running wins.
+      const now = (await tx.select({ text: cue.textMd }).from(cue).where(eq(cue.id, id)).limit(1))[0]!;
+      if (now.text.trim()) return {};
+      await updateCue(tx, id, { text });
+      if (row.origin === 'human-recorded') await learnSpeechRate(tx, id, row.clipId!);
+    });
   });
 
   /** Stores a generated take under Storyline as the cue's next take (chosen or not), with its generation record. */

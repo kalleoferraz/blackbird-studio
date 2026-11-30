@@ -62,6 +62,8 @@ export class LibraryPlayer {
     if (a.paused) { if (a.ended) a.currentTime = 0; void a.play().catch((e) => { this.error = String(e?.message ?? e); this.emit(); }); }
     else a.pause();
   }
+  clearError() { this.error = ''; this.emit(); }
+
   seek(seconds: number) {
     if (!this.audio) return;
     const t = Math.max(0, this.dur > 0 ? Math.min(this.dur, seconds) : seconds);

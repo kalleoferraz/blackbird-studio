@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { Brand } from './Brand.tsx';
-import { Confirm, Dialog, errorText } from './ui.tsx';
+import { Confirm, Dialog, errorText, Message } from './ui.tsx';
 
 interface AdminUser { id: string; email: string; displayName: string; isAdmin: boolean; disabled: boolean; mustChangePassword: boolean; memberships: { projectId: string; title: string; role: string }[] }
 interface AdminTeam { id: string; name: string; members: { id: string; email: string; displayName: string }[] }
@@ -36,7 +36,7 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
     <div className="page">
       <header className="topbar"><Brand /><span className="muted">Administration</span><span className="grow" />
         <span className="muted">{me.user.email}</span><button onClick={onLogout}>Sign out</button></header>
-      {message && <p className="error">{message}</p>}
+      <Message text={message} onClose={() => setMessage('')} />
       <section className="card">
         <h2>Accounts</h2>
         <table className="table">
@@ -144,7 +144,8 @@ function SnapshotSettings() {
           {cfg?.source.token === 'app' && <button type="button" disabled={busy} onClick={() => void clearToken()}>Remove saved token</button>}
         </div>
       </form>
-      {note && <p className={note.ok ? 'muted' : 'error'} role="status">{note.text}</p>}
+      {note?.ok && <p className="muted" role="status">{note.text}</p>}
+        <Message text={note && !note.ok ? note.text : ''} onClose={() => setNote(null)} />
     </section>
   );
 }
@@ -201,7 +202,8 @@ function VoiceSettingsCard() {
           {cfg?.source.key === 'app' && <button type="button" disabled={busy} onClick={() => void clearKey()}>Remove saved key</button>}
         </div>
       </form>
-      {note && <p className={note.ok ? 'muted' : 'error'} role="status">{note.text}</p>}
+      {note?.ok && <p className="muted" role="status">{note.text}</p>}
+        <Message text={note && !note.ok ? note.text : ''} onClose={() => setNote(null)} />
       {plan && (
         <div className="voice-plan">
           <h3>Plan</h3>

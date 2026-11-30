@@ -6,7 +6,7 @@ import type { Language, Me, Member, ProjectCard } from './types.ts';
 import { ago, formatBytes } from './format.ts';
 import { BlackbirdIcon } from './Brand.tsx';
 import { AccountMenu } from './AccountMenu.tsx';
-import { Confirm, Dialog, errorText } from './ui.tsx';
+import { Confirm, Dialog, errorText, Message } from './ui.tsx';
 import { RestoreLibrary } from './RestoreLibrary.tsx';
 import { CoverCropDialog } from './CoverCrop.tsx';
 
@@ -38,7 +38,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
     setExporting(true);
     try { await api('GET', `/api/projects/${projectId}/export/check`); startDownload(`/api/projects/${projectId}/export?stamp=${encodeURIComponent(stamp())}`); setError(''); } catch (e) { setError(errorText(e)); } finally { setExporting(false); }
   };
-  if (error && !p) return <div className="page"><a href="#/">← Projects</a><p className="error">{error}</p></div>;
+  if (error && !p) return <Message text={error} onClose={() => go('/')} />;
   if (!p) return <div className="center muted">Loading…</div>;
   const author = p.role === 'author';
 
@@ -46,7 +46,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
     <div className="page">
       <header className="topbar"><a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a><a href="#/">← Projects</a><a href={`#/p/${p.id}/s`}>Script</a><span className="grow" />
         <AccountMenu me={me} onAccount={onAccount} onLogout={onLogout} /></header>
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <section className="card details-card">
         <Cover p={p} author={author} onChange={(card) => setP(card)} setError={setError} reload={load} />
         <div className="details-main">
@@ -175,7 +175,7 @@ function DeleteProject({ p, onClose }: { p: ProjectCard; onClose: () => void }) 
       <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} />
       <label className="check"><input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles(e.target.checked)} />
         Also delete the project's files (library, covers, pictures) from disk. Unchecked, they are kept on the server.</label>
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end"><button onClick={onClose}>Cancel</button>
         <button className="danger solid" disabled={typed !== p.title} onClick={async () => {
           try { await api('DELETE', `/api/projects/${p.id}`, { confirmTitle: typed, deleteFiles }); go('/'); } catch (e) { setError(errorText(e)); }

@@ -176,6 +176,59 @@ describe('clips', () => {
     assert.equal((await rec(Buffer.from('not audio at all'))).status >= 400, true);
   });
 
+  it('records a new speech cue without a character, and leaves none behind when the recording is unusable', async () => {
+    const before = (await content()).scenes[0];
+    const first = before.cues[0].id;
+    const headers = { 'content-type': 'application/octet-stream' };
+    const url = `/api/scenes/${before.id}/record-cue?afterCueId=${first}`;
+    const wav = wavFile({ seconds: 2, seed: 131, sampleRate: 48000, channels: 1, bits: 24 });
+    assert.equal((await call('cy', 'POST', url, wav, headers)).status, 404);
+    const r = await call('ann', 'POST', url, wav, headers);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const made = cueOf(r.body, r.body.cueId);
+    assert.deepEqual([made.type, made.characterId, made.text, made.clipId], ['speech', null, '', r.body.created]);
+    assert.ok(Math.abs(made.lengthMs - 2000) < 100, String(made.lengthMs));
+    assert.equal(r.body.scenes[0].cues.length, before.cues.length + 1);
+    const bad = await call('ann', 'POST', url, Buffer.from('not audio at all'), headers);
+    assert.ok(bad.status >= 400, String(bad.status));
+    assert.equal((await content()).scenes[0].cues.length, before.cues.length + 1);
+    // No ElevenLabs key: the transcription says so and the take stays.
+    const t = await call('ann', 'POST', `/api/cues/${r.body.cueId}/transcribe`, {});
+    assert.equal(t.status, 409, JSON.stringify(t.body));
+    await audioJobsIdle();
+    // With a key (here a local stand-in for ElevenLabs) the words go into the cue, once.
+    const { createServer } = await import('node:http');
+    const sent: string[] = [];
+    const fake = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => { sent.push(`${req.url}\n${body}`); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ text: ' Once upon a time. ' })); });
+    });
+    await new Promise<void>((ok) => fake.listen(0, '127.0.0.1', ok));
+    process.env.ELEVENLABS_API_KEY = 'k-test';
+    process.env.ELEVENLABS_API_URL = `http://127.0.0.1:${(fake.address() as { port: number }).port}`;
+    try {
+      const done = await call('ann', 'POST', `/api/cues/${r.body.cueId}/transcribe`, {});
+      assert.equal(done.status, 200, JSON.stringify(done.body));
+      const filled = cueOf(done.body, r.body.cueId);
+      assert.equal(filled.text, 'Once upon a time.');
+      assert.equal(filled.lengthMs, made.lengthMs); // the take keeps deciding the length
+      assert.match(sent[0]!, /^\/v1\/speech-to-text\n/);
+      assert.match(sent[0]!, /name="model_id"\r\n\r\nscribe_v3/);
+      assert.match(sent[0]!, /name="language_code"\r\n\r\nen/);
+      assert.equal((await call('ann', 'POST', `/api/cues/${r.body.cueId}/transcribe`, {})).status, 409); // nothing is overwritten
+      assert.equal(sent.length, 1);
+      const heard = await call('ann', 'POST', `/api/cues/${r.body.cueId}/transcribe`, { preview: true }); // returned, not written
+      assert.equal(heard.status, 200, JSON.stringify(heard.body));
+      assert.deepEqual(heard.body, { text: 'Once upon a time.' });
+      assert.equal(sent.length, 2);
+    } finally {
+      delete process.env.ELEVENLABS_API_KEY;
+      delete process.env.ELEVENLABS_API_URL;
+      fake.close();
+    }
+  });
+
   it('renames the Storyline folders when a chapter or segment is renamed or moved', async () => {
     const story = (await call('ann', 'GET', `/api/projects/${ids.p}/story`)).body;
     const ch = story.chapters[0];

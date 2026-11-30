@@ -18,6 +18,8 @@ export function audioMenuItems(cue: Cue, o: {
   /** Opens "Generate audio" with a preset; absent where it is not offered. */
   generate?: (preset: GeneratePreset) => void;
   voice?: VoiceStatus | null;
+  /** Writes the words of the chosen take into the empty text; absent where it is not offered. */
+  transcribe?: () => void;
   /** Asks what to do with the chosen audio (see RemoveAudioDialog). */
   removeAudio: () => void;
   /** Opens the cue in the timeline with the envelope of a setting to edit (and the settings panel); absent where there is no timeline (a phone). */
@@ -33,6 +35,8 @@ export function audioMenuItems(cue: Cue, o: {
     ...(cue.clips.length ? ['sep' as const] : []),
     { label: 'Record a take…', disabled: cue.type !== 'speech' || !!o.nav?.store.rec, onClick: () => o.nav?.record(cue.id) },
     { label: 'Choose audio…', onClick: o.chooseAudio },
+    ...(o.transcribe && chosen && cue.type === 'speech' && !cue.text.trim()
+      ? [{ label: 'Transcribe audio', disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : 'off', onClick: o.transcribe } as MenuItem] : []),
     // A sound effect opens its own dialog (prompt and settings, variations); speech and music have the Default / Custom / take submenu.
     ...(o.generate ? [cue.type === 'sfx'
       ? { label: 'Generate audio…', disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : 'off', onClick: () => o.generate!('sfx') } as MenuItem

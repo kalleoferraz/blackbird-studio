@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, uploadFile } from './api.ts';
 import { formatBytes } from './format.ts';
-import { Dialog, errorText } from './ui.tsx';
+import { Dialog, errorText, Message } from './ui.tsx';
 import { readZipEntry, readZipIndex } from './zip.ts';
 
 /** The project file inside an exported zip (its root). It is not a library file. */
@@ -93,7 +93,7 @@ export function RestoreLibrary({ projectId, zip, title = 'Update assets only', o
   return (
     <Dialog title={title} wide={stage === 'choose'} onClose={finished ? onClose : () => undefined}>
       <p className="muted small">{zip.name}</p>
-      {fatal && <p className="error">{fatal}</p>}
+      <Message text={fatal} onClose={onClose} />
       {stage === 'scan' && !fatal && <p>Reading the zip…</p>}
       {stage === 'choose' && <>
         <p>{existing.length === 1 ? 'This file is' : `These ${existing.length} files are`} already in the library. Keep the version that is here, or replace it with the one from the zip? A replaced audio file gets a new waveform, and the cues that play it get the task “Check if new audio is fitting”.</p>

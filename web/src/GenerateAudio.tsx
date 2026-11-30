@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import type { Character, Cue, SegmentContent } from './types.ts';
-import { Dialog, errorText, useLocalState } from './ui.tsx';
+import { Dialog, errorText, useLocalState, Message } from './ui.tsx';
 
 export type GeneratePreset = 'default' | 'custom' | 'take' | 'sfx';
 
@@ -69,7 +69,7 @@ function TextOrTakeDialog({ cue, characters, preset, onContent, onClose }: {
         </>
       )}
       {busy && <p className="muted" role="status">Generating {what}… {cue.type === 'music' ? 'Music can take a few minutes.' : 'This can take a little while.'}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end">
         <button type="button" disabled={busy} onClick={onClose}>{error ? 'Close' : 'Cancel'}</button>
         <button type="button" className="primary" disabled={busy || (mode === 'take' && !source)} onClick={() => void go()}>{error ? 'Try again' : 'Generate'}</button>
@@ -113,7 +113,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
   const [note, setNote] = useState('');
   const n = useRef(0);
   useEffect(() => { api<SfxSettings>('GET', `/api/cues/${cue.id}/sfx`).then(setS).catch((e) => setError(errorText(e))); }, [cue.id]);
-  if (!s) return <Dialog title="Generate a sound effect" onClose={onClose}>{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</Dialog>;
+  if (!s) return error ? <Message text={error} onClose={onClose} /> : <Dialog title="Generate a sound effect" onClose={onClose}><p className="muted">Loading…</p></Dialog>;
   const set = (p: Partial<SfxSettings>) => setS({ ...s, ...p });
   const body = { prompt: s.prompt, durationMs: s.durationMs, loop: s.loop, promptInfluence: s.promptInfluence, model: s.model };
   const run = async (kind: 'gen' | 'keep' | 'save', fn: () => Promise<void>) => { setBusy(kind); setError(''); setNote(''); try { await fn(); } catch (e) { setError(errorText(e)); } setBusy(''); };
@@ -122,7 +122,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
     const added = r.variations.map((v) => ({ ...v, n: ++n.current }));
     setVars((old) => [...old, ...added]);
     setS({ ...s, saved: true });
-    if (r.errors.length) setNote(`${r.errors.length} of ${count} could not be made: ${r.errors[0]}`);
+    if (r.errors.length) setError(`${r.errors.length} of ${count} could not be made: ${r.errors[0]}`);
   });
   const save = () => run('save', async () => { setS(await api<SfxSettings>('PUT', `/api/cues/${cue.id}/sfx`, body)); setNote('Settings saved.'); });
   const toggle = (id: string) => {
@@ -173,7 +173,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
         </ul>
       </>}
       {note && <p className="muted small">{note}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end">
         <button type="button" disabled={!!busy} onClick={onClose}>{vars.length ? 'Close without keeping' : 'Close'}</button>
         <button type="button" className="primary" disabled={!!busy || !keep.size} onClick={() => void keepNow()}>{busy === 'keep' ? 'Saving…' : `Keep ${keep.size || ''} as take${keep.size === 1 ? '' : 's'}`}</button>

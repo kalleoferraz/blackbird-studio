@@ -5,7 +5,7 @@ import { ago, plainIndex } from './format.ts';
 import type { NoteFocus, NoteItem, NoteRequest, NoteTargetKind, NoteType, ReferenceItem, Story } from './types.ts';
 import { RefKey, useNotes } from './notesContext.tsx';
 import { documentKey, documentTarget, headingKey } from '../../src/shared/documents.ts';
-import { Confirm, Dialog, MenuButton, errorText, useLocalState } from './ui.tsx';
+import { Confirm, Dialog, MenuButton, errorText, useLocalState, Message } from './ui.tsx';
 
 const TYPES: NoteType[] = ['comment', 'task', 'reference'];
 const TYPE_LABEL: Record<NoteType, string> = { comment: 'Comments', task: 'Tasks', reference: 'References' };
@@ -500,7 +500,7 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
         placeholder={replyTo ? 'Reply…' : isRef ? (internal || known ? 'Comment on this use (optional, Markdown)' : 'Source or description (Markdown)') : type === 'task' ? 'What needs to be done?' : 'Write a note (Markdown)…'}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape') onDone(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ok && !busy) void submit(); }} />
-      {error && <p className="error small">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end compact">
         <button type="button" onClick={onDone}>Cancel</button>
         <button className="primary" disabled={!ok || busy}>{editing ? 'Save' : replyTo ? 'Reply' : 'Add'}</button>

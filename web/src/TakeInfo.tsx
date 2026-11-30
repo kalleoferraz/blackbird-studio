@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from './api.ts';
 import type { Clip } from './types.ts';
 import { formatDurationLong, formatTakeTime } from './format.ts';
-import { errorText } from './ui.tsx';
+import { errorText, Message } from './ui.tsx';
 
 /** Shows a file in the Library (provided by the script view, used by a take's info in the audio menus). */
 export const ShowFileContext = createContext<(file: FileRef) => void>(() => undefined);
@@ -41,7 +41,7 @@ export function TakeInfo({ clipId, lengthMs, onDone }: { clipId: string; lengthM
   return (
     <div role="group" aria-label="Take info">
       <div className="menu-label">Take info</div>
-      {error ? <p className="error">{error}</p> : !info ? <p className="muted">Loading…</p> : (
+      {error ? <Message text={error} onClose={onDone} /> : !info ? <p className="muted">Loading…</p> : (
         <dl className="facts take-facts">
           <dt>Take</dt><dd>{takeLabel(info.origin)} {formatTakeTime(info.createdAt)}</dd>
           <dt>Duration</dt><dd>{formatDurationLong(lengthMs)}</dd>

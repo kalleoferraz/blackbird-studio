@@ -7,7 +7,7 @@ import { safeLink } from './docLinks.ts';
 import { CiteDialog, SourceSummary, citeStyle } from './Cite.tsx';
 import { CITATION, FONT_COLORS, HEADING_LINE, citedKeys, decodeHeading, documentLinksOf, documentTarget, foldKey, headingKey, headingsOf, plainHeading, type DocumentLink } from '../../src/shared/documents.ts';
 import { useNotes } from './notesContext.tsx';
-import { Dialog, errorText, useLocalState } from './ui.tsx';
+import { Dialog, Message, errorText, useLocalState } from './ui.tsx';
 import { plainIndex } from './format.ts';
 import './documents.css';
 
@@ -45,6 +45,7 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
   const [load, setLoad] = useState(0); // counts loads, so the editor starts again from a newly loaded text
   const [mode, setMode] = useLocalState<'formatted' | 'markdown'>('rs.docMode', 'formatted');
   const [error, setError] = useState('');
+  const [loadSeen, setLoadSeen] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState('');
   const [dialog, setDialog] = useState<null | { kind: 'link'; href: string; text: string; selected: boolean } | { kind: 'doc'; text: string; target?: string }>(null);
@@ -202,7 +203,7 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
   };
 
   const back = <button className="linklike doc-back" onClick={onClose}>← Script</button>;
-  if (!doc) return <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>{back}<p className={error ? 'error' : 'muted'}>{error || 'Loading…'}</p></main>;
+  if (!doc) return <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>{back}<p className="muted">{error ? 'This document could not be loaded.' : 'Loading…'}</p><Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
 
   return (
     <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
@@ -223,7 +224,7 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
           <button onClick={() => void fetchDoc()}>Load that version (discard mine)</button>
           <button onClick={() => void overwrite()}>Save mine over it</button>
         </div>}
-        {error && <p className="error small" onClick={() => setError('')}>{error}</p>}
+        <Message text={error} onClose={() => setError('')} />
         {!readOnly && <div className="doc-tools" role="toolbar">
           {TOOLS.map((t, i) => {
             if (t === 'sep') return <span key={i} className="sep" />;

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type CSSPropert
 import { api } from './api.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
 import { formatClock, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
-import { CHARACTER_DRAG, Confirm, MenuButton, errorText, useIsMobile, type MenuItem } from './ui.tsx';
+import { CHARACTER_DRAG, Confirm, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
 import { useNav, useStoreValue } from './playback.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
@@ -13,6 +13,7 @@ import { CueNoteIcons, useNotes } from './notesContext.tsx';
 import { CueFace } from './characterArt.tsx';
 import { renderMd } from './md.tsx';
 import { editCueAudio } from './AudioSettings.tsx';
+import { CcIcon, MicIcon, useCapture } from './RecordCue.tsx';
 
 interface Props {
   content: SegmentContent;
@@ -84,6 +85,9 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
   };
 
   const total = content.scenes.length;
+  const capture = useCapture();
+  const isMobile = useIsMobile();
+  const lastScene = content.scenes[total - 1];
   return (
     <GenerateCtx.Provider value={(cue, preset) => setGenerating({ cue, preset })}>
     <div className="writing">
@@ -92,7 +96,10 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
           draft={draft} setDraft={setDraft} startDraft={startDraft} saveDraft={saveDraft}
           call={call} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} />
       ))}
-      {!readOnly && <button className="add-scene" onClick={() => void call('POST', `/api/segments/${content.segment.id}/scenes`, {})}>+ Add scene</button>}
+      {!readOnly && <div className="segment-end">
+        <button className="add-scene" onClick={() => void call('POST', `/api/segments/${content.segment.id}/scenes`, {})}>+ Add scene</button>
+        {isMobile && capture && lastScene && <button className="record-end" onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon /> Record cue</button>}
+      </div>}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
       {confirm && <Confirm title={confirm.title} message={confirm.message} confirmLabel={confirm.label} danger onConfirm={confirm.run} onClose={() => setConfirm(null)} />}
@@ -122,6 +129,8 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
     if (label.trim() !== (seg.label ?? '')) void call('PATCH', `/api/scenes/${seg.id}`, { label: label.trim() || null });
   };
   const nav = useNav();
+  const capture = useCapture();
+  const record = capture ? (afterId: string | null) => capture.record(seg.id, afterId) : undefined;
   const notes = useNotes();
   const menu: MenuItem[] = [
     { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
@@ -178,19 +187,19 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
         const add = (afterId: string | null) => startDraft(seg.id, afterId);
         return (<>
           {seg.cues.length === 0 && draftAfter(null)}
-          {seg.cues.length === 0 && !readOnly && <Gap seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} last always />}
+          {seg.cues.length === 0 && !readOnly && <Gap onRecord={record} seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} last always />}
           {seg.cues.map((c, i) => (
             <div key={c.id} className={dropAt === c.id + ':b' ? 'drop-before' : dropAt === c.id + ':a' ? 'drop-after' : undefined}
               onDragOver={(e) => { if (!dragOn(e)) return; e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setDropAt(c.id + (e.clientY > r.top + r.height / 2 ? ':a' : ':b')); }}
               onDrop={(e) => { if (!dragOn(e)) return; e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); dropCue(e.clientY > r.top + r.height / 2 ? c.id : i === 0 ? null : seg.cues[i - 1]!.id); }}>
               {i === 0 && draftAfter(null)}
-              {i === 0 && !readOnly && <Gap seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} before />}
+              {i === 0 && !readOnly && <Gap onRecord={record} seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} before />}
               <CueBlock cue={c} lane={lanes.get(c.laneId)} characters={characters} readOnly={readOnly} call={call} isLast={i === seg.cues.length - 1}
-                around={{ above: () => add(i === 0 ? null : seg.cues[i - 1]!.id), split: i > 0 ? () => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: c.id }) : undefined }}
+                around={{ above: () => add(i === 0 ? null : seg.cues[i - 1]!.id), recordAbove: record && (() => record(i === 0 ? null : seg.cues[i - 1]!.id)), split: i > 0 ? () => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: c.id }) : undefined }}
                 startDraft={() => startDraft(seg.id, c.id)} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter}
                 onSeek={() => nav?.store.seek({ segmentId, scene: index, ms: c.startMs })} place={{ segmentId, sceneId: seg.id, chapterId }} />
               {draftAfter(c.id)}
-              {!readOnly && <Gap seg={seg} afterId={c.id} canSplit={i < seg.cues.length - 1} nextId={seg.cues[i + 1]?.id} call={call} onAdd={add} last={i === seg.cues.length - 1} />}
+              {!readOnly && <Gap onRecord={record} seg={seg} afterId={c.id} canSplit={i < seg.cues.length - 1} nextId={seg.cues[i + 1]?.id} call={call} onAdd={add} last={i === seg.cues.length - 1} />}
             </div>
           ))}
         </>);
@@ -199,8 +208,8 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
   );
 }
 
-function Gap({ seg, afterId, canSplit, nextId, call, onAdd, last, before, always }: {
-  seg: Scene; afterId: string | null; canSplit: boolean; nextId?: string; call: Call; onAdd: (afterId: string | null) => void; last?: boolean; before?: boolean; always?: boolean;
+function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onRecord, last, before, always }: {
+  onRecord?: (afterId: string | null) => void; seg: Scene; afterId: string | null; canSplit: boolean; nextId?: string; call: Call; onAdd: (afterId: string | null) => void; last?: boolean; before?: boolean; always?: boolean;
 }) {
   // The space is reserved, so the layout does not move when the buttons appear on hover.
   return (
@@ -208,6 +217,7 @@ function Gap({ seg, afterId, canSplit, nextId, call, onAdd, last, before, always
       <div className="gap-inner">
         <span className="gap-line" />
         <button onClick={() => onAdd(afterId)}>Add cue</button>
+        {onRecord && <button onClick={() => onRecord(afterId)}>Record cue</button>}
         {canSplit && nextId && <button onClick={() => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: nextId })}>Split scene here</button>}
         <span className="gap-line" />
       </div>
@@ -218,7 +228,7 @@ function Gap({ seg, afterId, canSplit, nextId, call, onAdd, last, before, always
 function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, around, drafting, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter, onSeek, place }: {
   cue: Cue; lane?: Lane; characters: Character[]; readOnly: boolean; call: Call; isLast: boolean; startDraft: () => void;
   /** Adding above and splitting the scene here: the gaps between cues have these buttons on a mouse; on a phone the cue's own menu does. */
-  around?: { above: () => void; split?: () => void };
+  around?: { above: () => void; recordAbove?: () => void; split?: () => void };
   /** Present for a cue that only exists in the browser so far. */
   drafting?: { patch: (b: Partial<Draft>) => void; save: (text: string, more: boolean) => Promise<boolean>; cancel: () => void };
   setConfirm: (c: any) => void; setPicking: (p: { cue: Cue; colour: string } | null) => void; setRemoving: (c: Cue | null) => void; onNewCharacter: Props['onNewCharacter']; onOpenCharacter?: Props['onOpenCharacter'];
@@ -228,6 +238,8 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   place?: { segmentId: string; sceneId: string; chapterId: string };
 }) {
   const openGenerate = useContext(GenerateCtx);
+  const capture = useCapture();
+  const transcribing = !!capture?.transcribing.has(cue.id);
   const voice = useVoiceStatus();
   const notes = useNotes();
   const isMobile = useIsMobile();
@@ -236,6 +248,20 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const [editLen, setEditLen] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (!editing) setText(cue.text); }, [cue.text, editing]);
+  // "CC" while editing: the words of the cue's audio replace the text in the field, to be saved or cancelled like typed text.
+  const [hearing, setHearing] = useState(false);
+  const [hearingFailed, setHearingFailed] = useState('');
+  const asked = useRef(0);
+  useEffect(() => { if (!editing) { asked.current++; setHearing(false); } }, [editing]); // a late answer is dropped
+  const hear = async () => {
+    const mine = ++asked.current;
+    setHearing(true);
+    try {
+      const r = await api<{ text: string }>('POST', `/api/cues/${cue.id}/transcribe`, { preview: true });
+      if (asked.current === mine) { setText(r.text); area.current?.focus(); }
+    } catch (e) { if (asked.current === mine) setHearingFailed(errorText(e)); }
+    if (asked.current === mine) setHearing(false);
+  };
   // Focus and put the caret at the end only when editing starts; doing it on every keystroke threw the caret to the end.
   useEffect(() => {
     if (editing && area.current) {
@@ -311,6 +337,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const audioMenu = audioMenuItems(cue, {
     nav, run: (m, u, b) => void patch2(m, u, b),
     generate: openGenerate ? (p) => openGenerate(cue, p) : undefined, voice,
+    transcribe: capture && !transcribing ? () => capture.transcribe(cue.id) : undefined,
     chooseAudio: () => setPicking({ cue, colour: colour.toLowerCase() === '#000000' ? '#EDE4DC' : colour }),
     removeAudio: () => setRemoving(cue),
     edit: isMobile ? undefined : (kind) => editCueAudio(cue.id, kind),
@@ -323,7 +350,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const audioClass = 'audio-btn' + (audioMissing ? ' missing' : chosenClip ? ' has' : ' none');
   const audioTitle = cue.clips.length ? 'No take chosen' : 'No audio yet: record a take or choose audio';
   const audioName = chosenClip ? (audioMissing ? `${chosenClip.name} – file missing: re-upload it in the Library` : cue.muted ? `${chosenClip.name} (muted)` : chosenClip.name) : audioTitle;
-  const placeholder = cue.type === 'speech' ? 'Spoken text (Markdown)…' : cue.type === 'sfx' ? 'Describe the sound effect…' : 'Describe the music…';
+  const placeholder = transcribing ? 'Transcribing…' : cue.type === 'speech' ? 'Spoken text (Markdown)…' : cue.type === 'sfx' ? 'Describe the sound effect…' : 'Describe the music…';
   const black = colour.toLowerCase() === '#000000';
   const isNarr = cue.type === 'speech' && !!character?.isNarrator;
   const showAudio = !drafting && (readOnly ? cue.clips.length > 0 : true);
@@ -346,7 +373,8 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         if (characters.some((c) => c.id === id)) void patch({ type: 'speech', characterId: id });
       }}
       style={isNarr ? ({ '--lane': colour } as CSSProperties) : undefined}
-      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (recPhase === 'count' ? ' armed' : '')} data-cue-id={cue.id} onClick={onCueClick}>
+      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (recPhase === 'count' ? ' armed' : '')} data-cue-id={cue.id} onClick={onCueClick}>
+      <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
       {isNow && <span className="progress" style={{ height: `${shown / 10}%` }} />}
       <span className={'strip' + (black ? ' black' : '') + (isNarr ? ' dotted' : '')} style={isNarr ? { borderColor: colour } : { background: colour }} />
       {isNarr && <svg className="ntail" viewBox="0 0 14 22" aria-hidden="true"><path className="fill" d="M14 0 1.5 11 14 22Z" /><path className="edge" d="M14 .5 1.5 11 14 21.5" /></svg>}
@@ -373,6 +401,10 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
             </div>)}
           {editing && (
             <div className="edit-actions">
+              {cue.type === 'speech' && chosenClip && !audioMissing && (
+                <button className={'round transcribe' + (hearing ? ' busy' : '')} aria-label="Transcribe the audio into the text" disabled={hearing || !voice?.enabled}
+                  title={!voice?.enabled ? 'Transcription is off: no ElevenLabs key' : hearing ? 'Transcribing…' : 'Replace the text with the words of the audio (ElevenLabs)'}
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => void hear()}><CcIcon /></button>)}
               <button className="round cancel" title="Cancel (Esc)" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>
                 <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></button>
               <button className="round confirm" title="Save (Ctrl+Enter)" onMouseDown={(e) => e.preventDefault()} onClick={() => void save(false)}>
@@ -384,6 +416,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
               { label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) },
               ...(around && isMobile ? [
                 { label: 'Add cue above', onClick: around.above } as MenuItem,
+                ...(around.recordAbove ? [{ label: 'Record cue above', onClick: around.recordAbove } as MenuItem] : []),
                 { label: 'Add cue below', onClick: startDraft } as MenuItem,
                 { label: 'Split scene here', disabled: !around.split, onClick: () => around.split?.() } as MenuItem] : []),
               'sep',

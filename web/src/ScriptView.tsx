@@ -16,7 +16,7 @@ import { ShowFileContext, type FileRef } from './TakeInfo.tsx';
 import type { LibFocus } from './Library.tsx';
 import { ago, cueCountOrder, inOrder } from './format.ts';
 import { BlackbirdIcon } from './Brand.tsx';
-import { ChangeCount, MenuButton, errorText, useIsLandscape, useIsMobile, useLocalState, type MenuItem } from './ui.tsx';
+import { ChangeCount, MenuButton, Message, errorText, useIsLandscape, useIsMobile, useLocalState, type MenuItem } from './ui.tsx';
 import { NavBar } from './NavBar.tsx';
 import { MobileAudioPanel } from './MobileAudio.tsx';
 import { accountItems } from './AccountMenu.tsx';
@@ -24,6 +24,7 @@ import { onEditCueAudio, type AudioEdit } from './AudioSettings.tsx';
 import { NavContext, type PlaybackStore } from './playback.ts';
 import { toNav, type Pos } from './nav.ts';
 import { recordTake } from './recording.ts';
+import { CaptureContext, RecordCuePanel, useCaptureController } from './RecordCue.tsx';
 import { TrimDialog, type TrimRequest } from './TrimDialog.tsx';
 import { Timeline } from './Timeline.tsx';
 import { MobileLanesPanel } from './MobileLanes.tsx';
@@ -381,6 +382,15 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     });
   }, [playbacks, lib]);
   const nav = useMemo(() => ({ store: playback, setEditing, record }), [playback, setEditing, record]);
+  const capture = useCaptureController({
+    // Nothing else may sound or record while the microphone is open.
+    prepare: () => {
+      if (playbackNow.current.rec) { setError('Stop the recording first.'); return false; }
+      lib.close(); playbacks.pauseAll(); return true;
+    },
+    onContent: (c) => { if (segmentsRef.current[c.segment.id]) onContentRef.current(c); else refreshAfterEdit(); },
+    onError: setError,
+  });
   const order = useMemo(() => (story ? story.chapters.flatMap((c) => c.segments.map((x) => x.id)) : []), [story]);
   useLayoutEffect(() => playbacks.setOrder(order), [playbacks, order]);
   const sub = playback.subscribe;
@@ -469,13 +479,14 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   // A changed arrangement is used like a switch of views, unless nothing is to be shown anew.
   const rearrange = (next: Views) => { if (next.active === viewsRef.current.active) setViews(next); else switchTo(next.active, next); };
 
-  if (error && !project) return <div className="page"><a href="#/">← Projects</a><p className="error">{error}</p></div>;
+  if (error && !project) return <Message text={error} onClose={() => go('/')} />;
   if (!project || !story) return <div className="center muted">Loading…</div>;
   const transport = !covered; // the bar and the timeline belong to a script view
 
   return (
     <ShowFileContext.Provider value={showFile}>
     <NavContext.Provider value={nav}>
+    <CaptureContext.Provider value={capture.context}>
     <ContentSink.Provider value={(c) => { if (segmentsRef.current[c.segment.id]) onContent(c); else refreshAfterEdit(); }}>
     <LibPlayContext.Provider value={playLib}>
     <NotesContext.Provider value={notesInfo}>
@@ -500,8 +511,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
         <a href={`#/p/${projectId}`}>{project.title}</a>
         {project.subtitle && <span className="topbar-sub" title={project.subtitle}>{project.subtitle}</span>}<span className="grow" />
-        {error && <span className="error inline-error" onClick={() => setError('')}>{error}</span>}
-        {saved && <span className="muted">{saved}</span>}
         <span className="muted small">{project.dirtySince ? 'Unsaved changes' : `Snapshot ${ago(project.lastSnapshotAt)}`}{readOnly && ' · view only'}</span>
         <MenuButton className="m-menu" title="Menu" items={[
           { label: 'Project properties', onClick: () => go(`/p/${projectId}`) },
@@ -514,8 +523,10 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </MenuButton>
       </header>)}
+      {capture.target && <RecordCuePanel {...capture.panel} />}
       {integrations && <IntegrationsDialog projectId={projectId} onClose={() => setIntegrations(false)} />}
-      {isMobile && (error || saved) && <div className={'m-banner ' + (error ? 'error' : 'muted')} onClick={() => { setError(''); setSaved(''); }}>{error || saved}</div>}
+      <Message title="Snapshot" text={saved} onClose={() => setSaved('')} />
+      <Message text={error} onClose={() => setError('')} />
       <div className={'script-body' + (foldRight ? ' right-folded' : '')} data-mview={isMobile ? mview : undefined}
         style={{ '--lw': foldLeft ? `${STRIP}px` : `${leftW}px`, '--rw': foldRight ? `${STRIP}px` : `${rightW}px` } as CSSProperties}>
         {!isMobile && !foldLeft && <Splitter side="left" width={leftW} onChange={setLeftW} />}
@@ -607,6 +618,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     </NotesContext.Provider>
     </LibPlayContext.Provider>
     </ContentSink.Provider>
+    </CaptureContext.Provider>
     </NavContext.Provider>
     </ShowFileContext.Provider>
   );

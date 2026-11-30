@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { api, assetUrl } from './api.ts';
-import { Dialog, errorText } from './ui.tsx';
+import { Dialog, errorText, Message } from './ui.tsx';
 import { CARD_COVER_RATIO, type CoverCrop } from '../../src/shared/cover.ts';
 
 /** Places a picture inside its frame (positioned, overflow hidden) so that the frame shows exactly the cropped part. */
@@ -101,7 +101,7 @@ export function CoverCropDialog({ projectId, assetId, crop, onSaved, onClose }: 
           </div>}
         </div>
       </div>
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end">
         <button className="crop-reset" disabled={k === null || busy} onClick={() => { setArea(centred(k!)); setChosen(false); }}>Reset</button>
         <button onClick={onClose}>Cancel</button>

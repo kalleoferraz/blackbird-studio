@@ -3,7 +3,7 @@ import { api } from './api.ts';
 import type { ReferenceItem } from './types.ts';
 import { citable, foldKey } from '../../src/shared/documents.ts';
 import { useNotes } from './notesContext.tsx';
-import { Dialog, errorText } from './ui.tsx';
+import { Dialog, errorText, Message } from './ui.tsx';
 
 /**
  * Chooses the source a document cites. A new key makes a new source (stored at once); `initial` is the key of a
@@ -45,7 +45,7 @@ export function CiteDialog({ projectId, initial, onClose, onDone }: {
             <label>Link<input autoFocus={!!initial} value={link} placeholder="https://…" onChange={(e) => setLink(e.target.value)} /></label>
             <label>Description (Markdown)<textarea rows={3} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} /></label>
           </>}
-        {error && <p className="error">{error}</p>}
+        <Message text={error} onClose={() => setError('')} />
         <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!ok}>{initial ? 'Add source' : 'Insert'}</button></div>
       </form>
     </Dialog>

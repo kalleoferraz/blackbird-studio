@@ -7,6 +7,8 @@ import { projectVoiceSettings, voiceConfig } from './settings.js';
 import { DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL } from '../shared/voice.js';
 import type { VoiceSettings } from '../shared/voice.js';
 
+export const TRANSCRIPTION_MODEL = 'scribe_v3';
+
 export interface Subscription {
   tier: string; status: string; characterCount: number; characterLimit: number; nextResetUnix: number | null;
   voiceLimit: number; voiceSlotsUsed: number; professionalVoiceLimit: number | null; canClone: boolean;
@@ -261,6 +263,19 @@ export class ElevenLabs {
       json: { prompt: body.prompt, model_id: 'music_v2_5', ...(body.lengthMs ? { music_length_ms: body.lengthMs } : {}) },
       timeoutMs: 600_000,
     });
+  }
+
+  /** Speech to text (Scribe): the words of a recording. Without a language code the model detects the language. */
+  async transcribe(audio: { name: string; data: Uint8Array; type: string }, languageCode?: string | null): Promise<string> {
+    const form = new FormData();
+    form.set('file', new Blob([new Uint8Array(audio.data)], { type: audio.type }), audio.name);
+    form.set('model_id', TRANSCRIPTION_MODEL);
+    if (languageCode) form.set('language_code', languageCode);
+    // The text goes into the script: no "(laughs)" tags, and no timestamps, which nothing uses.
+    form.set('tag_audio_events', 'false');
+    form.set('timestamps_granularity', 'none');
+    const r = await this.json<{ text?: string }>('POST', '/v1/speech-to-text', 'transcribing a recording', { form, timeoutMs: 600_000 });
+    return (r.text ?? '').trim();
   }
 
   /** The voice changer: a recording spoken again in another voice. */

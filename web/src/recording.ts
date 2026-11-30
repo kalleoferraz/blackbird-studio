@@ -40,7 +40,7 @@ export async function recordTake(o: {
   const cancel = () => { aborted = true; mic?.close(); store.pause(); store.setRec(null); wake(); };
   const startOver = () => { if (!aborted) { restart = true; wake(); } };
   const onKey = (e: KeyboardEvent) => {
-    if (typing(e) || e.repeat) return;
+    if (typing(e) || e.repeat || document.querySelector('.backdrop')) return; // an open dialog has the keys (Esc closes it)
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
     else if (e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); startOver(); }
   };

@@ -1,13 +1,14 @@
+import { Message } from './ui.tsx';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatDuration, formatTenths } from './format.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import type { LibraryPlayer } from './libplayer.ts';
 
-const BAR = 2, GAP = 2;
+export const BAR = 2, GAP = 2;
 /** Tenths of a second under a minute (sound effects are short), minutes and seconds above. */
 const clock = (ms: number) => (ms < 60_000 ? formatTenths(ms) : formatDuration(ms));
-const PLAYED = '#EF9B0B';
-const REST = 'rgba(237, 228, 220, 0.42)';
+export const PLAYED = '#EF9B0B';
+export const REST = 'rgba(237, 228, 220, 0.42)';
 
 /** The waveform of an asset (null while it loads, or when there is none). */
 export function usePeaks(assetId: string, hasPeaks: boolean): Peaks | null {
@@ -90,7 +91,8 @@ export function LibWave({ lib }: { lib: LibraryPlayer }) {
         if (e.key === 'ArrowRight') { e.preventDefault(); lib.seek(lib.pos + 5); }
         if (e.key === 'ArrowLeft') { e.preventDefault(); lib.seek(lib.pos - 5); }
       }} />
-      <span className="lib-time">{clock(lib.pos * 1000)} / {clock(total * 1000)}{lib.error ? <span className="error"> · {lib.error}</span> : null}</span>
+      <span className="lib-time">{clock(lib.pos * 1000)} / {clock(total * 1000)}</span>
+      <Message text={lib.error} onClose={() => lib.clearError()} />
     </div>
   );
 }

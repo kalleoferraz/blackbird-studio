@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { BlackbirdIcon } from './Brand.tsx';
-import { errorText } from './ui.tsx';
+import { errorText, Message } from './ui.tsx';
 
 export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const [email, setEmail] = useState('');
@@ -21,7 +21,7 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
       <h1 className="brand"><BlackbirdIcon />Blackbird Studio</h1>
       <label>Email<input type="email" autoFocus autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <button className="primary" disabled={busy || !email || !password}>Sign in</button>
     </form>
   );
@@ -45,7 +45,7 @@ export function ChangePassword({ forced, onDone, onCancel }: { forced?: boolean;
       <label>Current password<input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></label>
       <label>New password<input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
       <label>New password again<input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end">
         {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
         <button className="primary" disabled={!current || !next}>Save</button>

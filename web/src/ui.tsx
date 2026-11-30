@@ -156,9 +156,17 @@ export function MenuButton({ items, children, className, title }: { items: MenuI
   );
 }
 
+const openDialogs: object[] = [];
+
 export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+  // With one dialog over another (an error over a form), Escape closes only the one on top.
+  const me = useRef({});
+  useEffect(() => { const it = me.current; openDialogs.push(it); return () => { openDialogs.splice(openDialogs.indexOf(it), 1); }; }, []);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || openDialogs[openDialogs.length - 1] !== me.current) return;
+      e.preventDefault(); onClose();
+    };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [onClose]);
@@ -188,6 +196,21 @@ export function Confirm({ title, message, confirmLabel, danger, onConfirm, onClo
           onClick={async () => { setBusy(true); try { await onConfirm(); } finally { onClose(); } }}>{confirmLabel}</button>
       </div>
     </Dialog>
+  );
+}
+
+/** A message for the user (an error unless a title says otherwise); nothing while it is empty. */
+export function Message({ text, title = 'Something went wrong', onClose }: { text: string; title?: string; onClose: () => void }) {
+  if (!text) return null;
+  // A portal's events still reach the React parents: keep clicks and Escape from acting on what is underneath.
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+  return (
+    <div style={{ display: 'contents' }} onClick={stop} onMouseDown={stop} onPointerDown={stop} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+      <Dialog title={title} onClose={onClose}>
+        <p className="message-text" role="alert">{text}</p>
+        <div className="row end"><button type="button" className="primary" autoFocus onClick={onClose}>OK</button></div>
+      </Dialog>
+    </div>
   );
 }
 

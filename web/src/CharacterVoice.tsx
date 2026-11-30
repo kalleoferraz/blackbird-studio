@@ -5,7 +5,7 @@ import { ContentSink } from './contentSink.ts';
 import { RegenerateDialog } from './RegenerateSpeeches.tsx';
 import { ApiError, api, uploadFile } from './api.ts';
 import type { Character, LibFile, LibListing, SegmentContent, VoiceSettings } from './types.ts';
-import { Confirm, Dialog, errorText, useLocalState } from './ui.tsx';
+import { Confirm, Dialog, errorText, useLocalState, Message } from './ui.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
 import { useNav, useStoreValue } from './playback.ts';
 import { ACCOUNT_FILTERS, PUBLIC_FILTERS, VOICE_LANGUAGES } from '../../src/shared/voice.ts';
@@ -43,7 +43,7 @@ function useSamplePlayer(projectId: string, characterId: string) {
     } catch (e) { setError(errorText(e)); setPlaying(null); }
     setLoading(null);
   };
-  return { play, stop, playing, loading, error };
+  return { play, stop, playing, loading, error, clearError: () => setError('') };
 }
 
 /** The sample text: the first few seconds of the cue selected in the script (under the playhead), editable. */
@@ -185,7 +185,7 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
         <button type="button" className="primary" disabled={busy || !changed} onClick={() => void saveSettings()}>Save settings</button>
       </div>}
       {note && <p className="muted small">{note}</p>}
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       {picker && <VoicePicker projectId={projectId} character={character} onClose={() => setPicker(false)} onSaved={(c) => { setPicker(false); onSaved(c); }} onCharacterChanged={onSaved} />}
       {design && <DesignDialog projectId={projectId} character={character} onClose={() => setDesign(false)} onSaved={(c) => { setDesign(false); onSaved(c); }} />}
       {clone && character.folder && <CloneDialog projectId={projectId} character={character} onClose={() => setClone(false)} onSaved={(c) => { setClone(false); onSaved(c); }} />}
@@ -404,7 +404,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
           placeholder="Sample text: select a cue in the script, or type a line"
           title={`Spoken by a voice's new-sample icon, in the project's language with ${character.name}'s directions: about ${sampleCredits(sampleText.text, model)} credits per voice, free to hear again`} />
       </div>
-      {sample.error && <p className="error">{sample.error}</p>}
+      <Message text={sample.error} onClose={sample.clearError} />
       <ul className="voice-list fill">
         {rows.map((r) => (
           <li key={r.publicOwnerId ? r.publicOwnerId + '/' + r.voiceId : r.voiceId} className={r.voiceId === character.voice?.id ? 'current' : ''}>
@@ -433,7 +433,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
       {!loading && !rows.length && !error && <p className="muted">{tab === 'project' ? 'No character of this project has a voice yet.' : tab === 'excluded' ? 'No voice is excluded in this project.' : 'No voices found.'}</p>}
       {loading && <p className="muted">Loading…</p>}
       {more && !loading && <button type="button" onClick={() => void load(true)}>Load more</button>}
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end"><button type="button" onClick={onClose}>Close</button></div>
       {managing && <ManageClone projectId={projectId} voiceId={managing.voiceId} character={character} onClose={() => { setManaging(null); void load(false); }}
         onChanged={(ch) => { if (managing.voiceId === character.voice?.id) onCharacterChanged(ch === 'removed' ? { ...character, voice: null } : { ...character, voice: { ...character.voice!, name: ch.name } }); }} />}
@@ -521,7 +521,7 @@ function CloneDialog({ projectId, character, onClose, onSaved, addTo, onAdded }:
       <input ref={input} type="file" accept="audio/*,.wav,.mp3" multiple hidden onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); e.target.value = ''; }} />
       <label className="vs-check"><input type="checkbox" checked={noise} onChange={(e) => setNoise(e.target.checked)} /> Remove background noise <span className="muted small">(may lower quality on clean samples)</span></label>
       <label className="vs-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> I have the right and the consent of the speaker to clone this voice.</label>
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end"><button type="button" onClick={onClose}>Cancel</button>
         <button type="button" className="primary" disabled={busy || !consent || !ready || (!addTo && total < 10_000)} onClick={() => void go()}>{busy ? 'Working…' : addTo ? 'Add samples' : 'Clone voice'}</button></div>
     </Dialog>);
@@ -593,7 +593,7 @@ function SampleRecorder({ characterName, onSave, onCancel }: { characterName: st
           </div>
         </>
       )}
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
     </div>);
 }
 
@@ -650,7 +650,7 @@ function ManageClone({ projectId, voiceId, character, onClose, onChanged }: {
         <h3 className="voice-sub">Used by</h3>
         <p className="muted small">{users.length ? users.join(', ') : 'No character uses this voice.'}</p>
       </>}
-      {error && <p className="error">{error}</p>}
+      <Message text={error} onClose={() => { if (d) setError(''); else onClose(); }} />
       <div className="row end">
         {d && <button type="button" className="danger" disabled={busy} onClick={() => setAskRemove(true)}>Remove voice…</button>}
         <span className="grow" />
@@ -764,7 +764,7 @@ function DesignDialog({ projectId, character, onClose, onSaved }: { projectId: s
             </li>))}
         </ul>
       </>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <Message text={error} onClose={() => setError('')} />
       <div className="row end">
         <button type="button" disabled={!!busy} onClick={onClose}>{list.length ? 'None, close' : 'Close'}</button>
         <button type="button" className="primary" disabled={!!busy || !chosen} onClick={() => void save()}>{busy === 'save' ? 'Saving…' : `Use for ${character.name}`}</button>

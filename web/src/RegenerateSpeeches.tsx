@@ -5,7 +5,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api.ts';
 import { ContentSink } from './contentSink.ts';
 import type { Character, SegmentContent, VoiceSettings } from './types.ts';
-import { Dialog, errorText, useLocalState } from './ui.tsx';
+import { Dialog, errorText, useLocalState, Message } from './ui.tsx';
 
 interface SpeechCue {
   cueId: string; chapter: { index: string; title: string }; segment: { position: number; title: string }; scene: { position: number; label: string | null };
@@ -121,8 +121,8 @@ export function RegenerateDialog({ projectId, character, direction, settings, on
         <div className="quota-head"><span>{running ? 'Generating…' : 'Finished'}</span><span className="muted small">{done} of {total} done{failed ? ` · ${failed} failed` : ''}</span></div>
         <div className="quota-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done + failed}><div className="quota-fill" style={{ width: `${((done + failed) / total) * 100}%` }} /></div>
       </div>}
-      {fatal && <p className="error" role="alert">Stopped: {fatal}</p>}
-      {error && <p className="error">{error}</p>}
+      <Message text={fatal && `Stopped: ${fatal}`} onClose={() => setFatal('')} />
+      <Message text={error} onClose={() => { if (cues) setError(''); else onClose(); }} />
       <div className="row rg-foot">
         <label className="rg-par" title="How many cues are generated at the same time. ElevenLabs allows 2 on the free plan, 3 Starter, 5 Creator, 10 Pro (other than Flash and Turbo models).">At once
           <select value={parallel} disabled={running} onChange={(e) => setParallel(Number(e.target.value))}>{[1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>

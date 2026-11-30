@@ -3,13 +3,25 @@
 
 import workletUrl from './recorder-worklet.js?url';
 
+const PEAK_FRAMES = 2048; // about 23 bars a second
+
 export class MicRecorder {
   private chunks: Float32Array[] = [];
   private keeping = false;
   private closed = false;
+  /** The loudest sample (0..1) of each kept slice of `PEAK_FRAMES`, for the live waves. */
+  readonly peaks: number[] = [];
 
   private constructor(private ctx: AudioContext, private stream: MediaStream, private node: AudioWorkletNode) {
-    node.port.onmessage = (e: MessageEvent<Float32Array>) => { if (this.keeping) this.chunks.push(e.data); };
+    node.port.onmessage = (e: MessageEvent<Float32Array>) => {
+      if (!this.keeping) return;
+      this.chunks.push(e.data);
+      for (let at = 0; at < e.data.length; at += PEAK_FRAMES) {
+        let peak = 0;
+        for (let i = at; i < Math.min(at + PEAK_FRAMES, e.data.length); i++) peak = Math.max(peak, Math.abs(e.data[i]!));
+        this.peaks.push(peak);
+      }
+    };
   }
 
   /** Asks for the microphone and gets ready; nothing is kept until `start`. */
@@ -30,7 +42,14 @@ export class MicRecorder {
     }
   }
 
-  start() { this.chunks = []; this.keeping = true; }
+  start() { this.chunks = []; this.peaks.length = 0; this.keeping = true; }
+
+  pause() { this.keeping = false; }
+  resume() { if (!this.closed) this.keeping = true; }
+
+  /** How much has been kept so far (pauses excluded). */
+  get keptMs() { return (this.chunks.reduce((n, c) => n + c.length, 0) / this.ctx.sampleRate) * 1000; }
+  get sampleRate() { return this.ctx.sampleRate; }
 
   /** Releases the microphone. */
   close() {

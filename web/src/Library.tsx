@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { formatBytes, formatDuration, formatDate } from './format.ts';
 import type { LibFile, LibFolder, LibListing, NoteItem } from './types.ts';
-import { Confirm, Dialog, MenuButton, errorText, useLocalState } from './ui.tsx';
+import { Confirm, Dialog, MenuButton, errorText, useLocalState, Message } from './ui.tsx';
 import { AssetNoteIcons, RefKey, useNotes } from './notesContext.tsx';
 import { forgetPeaks } from './peaks.ts';
 import { LibPlayContext } from './libplayer.ts';
@@ -438,7 +438,7 @@ function NameDialog({ title, label, action, initial, onClose, onSubmit }: {
     <Dialog title={title} onClose={onClose}>
       <form onSubmit={async (e) => { e.preventDefault(); try { await onSubmit(name.trim()); } catch (er) { setError(errorText(er)); } }}>
         <label>{label}<input autoFocus value={name} onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} /></label>
-        {error && <p className="error">{error}</p>}
+        <Message text={error} onClose={() => setError('')} />
         <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!name.trim()}>{action}</button></div>
       </form>
     </Dialog>

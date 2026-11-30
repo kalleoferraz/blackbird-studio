@@ -5,7 +5,7 @@ import { LibraryPanel, type FileCue, type LibFocus } from './Library.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { CharacterNoteIcons, useNotes } from './notesContext.tsx';
 import type { Character, LibListing, NoteFocus, NoteItem, NoteRequest, Story } from './types.ts';
-import { CHARACTER_DRAG, ColourPicker, Confirm, Dialog, errorText, useLocalState } from './ui.tsx';
+import { CHARACTER_DRAG, ColourPicker, Confirm, Dialog, errorText, useLocalState, Message } from './ui.tsx';
 import { nextColour } from '../../src/shared/palette.ts';
 import { Initials } from './characterArt.tsx';
 import { CharacterVoice } from './CharacterVoice.tsx';
@@ -131,7 +131,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
               {current.description && <div className="char-view-desc">{current.description}</div>}
             </div>
           </div>
-          {error && <p className="error">{error}</p>}
+          <Message text={error} onClose={() => setError('')} />
           <div className="char-notes"><CharacterNoteIcons characterId={current.id} /></div>
           {!readOnly && <div className="row char-view-actions">
             <button type="button" onClick={startEdit}>Edit</button>
@@ -145,7 +145,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
           <label>Default colour</label>
           <ColourPicker value={colour} onChange={setColour} />
           <label>Description (Markdown, optional)<textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-          {error && <p className="error">{error}</p>}
+          <Message text={error} onClose={() => setError('')} />
           <div className="row end"><button type="button" onClick={cancelEdit}>Cancel</button><button className="primary" disabled={!name.trim()}>Save</button></div>
         </form>
       )}

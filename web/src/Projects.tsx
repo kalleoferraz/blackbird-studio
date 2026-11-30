@@ -8,7 +8,7 @@ import { Brand } from './Brand.tsx';
 import { InstallButton } from './install.tsx';
 import { cropStyle } from './CoverCrop.tsx';
 import { CARD_COVER_RATIO } from '../../src/shared/cover.ts';
-import { Dialog, errorText } from './ui.tsx';
+import { Dialog, errorText, Message } from './ui.tsx';
 import { PROJECT_FILE, RestoreLibrary } from './RestoreLibrary.tsx';
 import { readZipEntry, readZipIndex } from './zip.ts';
 
@@ -70,7 +70,7 @@ export function Projects({ me, onLogout, onAccount }: { me: Me; onLogout: () => 
       <div className="row"><h1 className="grow">Projects</h1><button disabled={busy} onClick={() => picker.current?.click()}>Import</button>
         <button className="primary" onClick={() => setCreating(true)}>New project</button>
         <input ref={picker} type="file" hidden accept=".zip,.json,application/zip,application/json" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); e.target.value = ''; }} /></div>
-      {message && <p className="error">{message}</p>}
+      <Message text={message} onClose={() => setMessage('')} />
       {list === null ? <p className="muted">Loading…</p> : list.length === 0 ? <p className="muted">No projects yet. Create the first one.</p> : (
         <div className="grid">
           {list.map((p) => (
@@ -112,7 +112,7 @@ function NewProject({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         <label>Subtitle (optional)<input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} /></label>
         <label>Language<select value={language} onChange={(e) => setLanguage(e.target.value)}>
           {langs.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.label}</option>)}</select></label>
-        {error && <p className="error">{error}</p>}
+        <Message text={error} onClose={() => setError('')} />
         <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!title.trim()}>Create</button></div>
       </form>
     </Dialog>
