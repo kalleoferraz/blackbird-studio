@@ -33,7 +33,7 @@ export function audioMenuItems(cue: Cue, o: {
     ...cue.clips.map((k): MenuItem => ({ label: `${takeLabel(k.origin)} ${formatTakeTime(k.createdAt)}`, checked: k.id === cue.clipId, info: (close) => createElement(TakeInfo, { clipId: k.id, lengthMs: k.lengthMs, onDone: close }),
       onClick: () => { if (k.id !== cue.clipId) o.run('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: k.id }); } })),
     ...(cue.clips.length ? ['sep' as const] : []),
-    { label: 'Record a take…', disabled: cue.type !== 'speech' || !!o.nav?.store.rec, onClick: () => o.nav?.record(cue.id) },
+    { label: 'Record a take…', disabled: cue.type !== 'speech', onClick: () => o.nav?.record(cue.id) },
     { label: 'Choose audio…', onClick: o.chooseAudio },
     ...(o.transcribe && chosen && cue.type === 'speech' && !cue.text.trim()
       ? [{ label: 'Transcribe audio', disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : 'off', onClick: o.transcribe } as MenuItem] : []),

@@ -162,6 +162,7 @@ textarea.cue-text { resize: none; overflow: hidden; padding: 0; background: tran
   .record-cc { order: 1; }
   /* The room that centres the controls; it gives way first. (132 = half the controls, "CC" and the gap after it.) */
   .record-grid::before { content: ""; order: 2; flex: 0 100000 calc(50% - 132px); margin-left: -12px; }
+  .record-grid.plain::before { flex-basis: calc(50% - 92px); margin-left: 0; } /* no "CC": a take for a cue */
   .record-grid .nav-ctrls { order: 3; flex: none; }
   .record-grid .record-wave { order: 4; flex: 0 1 var(--len, 0px); }
   .record-grid .record-time { order: 5; flex: none; margin-left: auto; }
@@ -344,7 +345,6 @@ span.num { background: var(--panel2); border: 1px solid var(--line); border-radi
 .nav-ctrls button.play.rec:hover:not(:disabled) { background: #f0553f; }
 .nav-ctrls button.play.rec:disabled { background: #E5412D; color: #fff; opacity: .7; }
 .rec-count { font: 700 20px/1 ui-monospace, SFMono-Regular, Menlo, monospace; animation: rec-blink 1s steps(1, end) infinite; }
-.rec-dot { display: grid; place-items: center; animation: rec-blink 1s steps(1, end) infinite; }
 .nav-ctrls button.play.rec svg { width: 26px; height: 26px; }
 .record-bar .nav-ctrls { gap: 10px; justify-content: center; } .record-bar .nav-ctrls button.play.rec { margin: 0 8px; }
 /* Discard and save: flat circles, told apart from the bar only by a long, soft gradient (no shadow). */
@@ -380,7 +380,6 @@ span.num { background: var(--panel2); border: 1px solid var(--line); border-radi
 .cue.recording .progress { background: rgba(242, 106, 61, .22); }
 .cue.recording .strip { background: var(--alert) !important; }
 .cue.recording .now-tag { background: var(--alert); color: #fff; }
-.cue.armed::after { content: ""; position: absolute; inset: 0; border: 1px dashed var(--alert); border-radius: 5px; pointer-events: none; }
 
 .audio-btn { border: 0; background: none; padding: 2px; color: var(--muted); display: inline-grid; place-items: center; border-radius: 4px; line-height: 0; }
 button.audio-btn:hover { color: var(--primary); background: var(--line); }

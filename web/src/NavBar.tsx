@@ -78,14 +78,12 @@ export function NavBar({ store, lib, libInfo, story, follow, onFollow, editing, 
   useSyncExternalStore(store.subscribe, store.getVersion);
   const seg = store.current();
   const pos = store.pos;
-  const recView = store.recView();
-  const recKind = recView.startsWith('count') ? 'count' : recView;
-  // The fold is remembered; it opens by itself while a take is being recorded, so the stop button is never out of reach.
+  // The fold is remembered.
   const [folded, setFolded] = useLocalState('rs.navFolded', false);
   const libOn = useLibValue(lib, (l) => !!l.track);
   const libPlaying = useLibValue(lib, (l) => l.playing);
   const libPath = useLibValue(lib, (l) => l.track?.path ?? '');
-  const hidden = !!mobile && folded && !recView && !libOn;
+  const hidden = !!mobile && folded && !libOn;
 
   // ---- the path of the playhead by name (chapter › segment › scene; the cue is not part of it) ----
   const chapter = pos && story.chapters.find((c) => c.segments.some((x) => x.id === pos.segmentId));
@@ -103,7 +101,7 @@ export function NavBar({ store, lib, libInfo, story, follow, onFollow, editing, 
       const t = e.target as HTMLElement | null;
       if (t?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('.backdrop')) return;
       if (lib.track) { if (e.key === ' ') { if (t?.closest('button, a')) return; e.preventDefault(); lib.toggle(); } return; } // the library sound has no script keys
-      if (e.key === ' ') { if (t?.closest('button, a')) return; e.preventDefault(); if (store.rec) store.rec.stop(); else store.toggle(); return; }
+      if (e.key === ' ') { if (t?.closest('button, a')) return; e.preventDefault(); store.toggle(); return; }
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
       store.move(e.altKey ? 'segment' : e.shiftKey ? 'scene' : 'cue', e.key === 'ArrowLeft' ? 'prev' : 'next');
@@ -131,14 +129,6 @@ export function NavBar({ store, lib, libInfo, story, follow, onFollow, editing, 
           {libOn ? (
             <button type="button" className="play" aria-label={libPlaying ? 'Pause' : 'Play'} title={libPlaying ? 'Pause (Space)' : 'Play (Space)'}
               onClick={() => lib.toggle()}><Icon>{libPlaying ? ICONS.pause : ICONS.play}</Icon></button>
-          ) : recView ? (
-            <button type="button" className={'play rec ' + recKind} disabled={recView === 'saving'}
-              aria-label={recView === 'saving' ? 'Saving the take' : store.rec?.phase === 'count' ? 'Cancel the recording' : 'Stop recording'}
-              title={recView === 'saving' ? 'Saving the take…' : store.rec?.phase === 'count' ? 'Cancel (Space or Esc) · Backspace counts in again' : 'Stop recording (Space) · Esc cancels without saving · Backspace starts over'}
-              onClick={() => store.rec?.stop()}>
-              {recKind === 'count' ? <span key={recView} className="rec-count">{recView.slice(6) === '0' ? '…' : recView.slice(6)}</span>
-                : recKind === 'saving' ? <span className="rec-count">…</span> : <span className="rec-dot"><Icon>{ICONS.rec}</Icon></span>}
-            </button>
           ) : (
           <button type="button" className="play" disabled={!pos} aria-label={store.playing ? 'Pause' : 'Play'} title={store.playing ? 'Pause (Space)' : 'Play (Space)'}
             onClick={() => store.toggle()}><Icon>{store.playing ? ICONS.pause : ICONS.play}</Icon></button>)}

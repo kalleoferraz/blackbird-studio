@@ -529,7 +529,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
         <span className="grow" />
         <span className="muted small tl-hint">{readOnly ? 'View only' : 'Drag a cue to move it (Ctrl: no magnet) · Shift: select several · drag its right edge to resize · Ctrl+↑/↓: level (with Shift: a point at the playhead)'}</span>
-        <button className="tl-rec" disabled={!canRecord} data-testid="timeline-record" onClick={() => target && nav?.record(target.id)}
+        <button className="tl-rec" disabled={!canRecord} data-testid="timeline-record" onClick={() => target && nav?.record(target.id, true)}
           title={canRecord ? 'Record a take for the selected cue' : 'Select a speech cue to record it'}><i />Record</button>
         <button className="tl-zoom" onClick={() => zoomBy(1 / 1.5)} title="Zoom out">−</button>
         <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
@@ -580,7 +580,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         </div>
       </div>
       {menu && <Menu anchor={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)}
-        items={audioMenuItems(menu.cue, { nav, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: () => setRemoving(menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}
+        items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: () => setRemoving(menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
       {generating && <GenerateDialog cue={generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}

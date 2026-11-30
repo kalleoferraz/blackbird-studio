@@ -284,7 +284,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const play = useStoreValue(nav?.store, (st) => st.cueState(cue.id), -1);
   // The cue being recorded progresses like a playing one (in red-orange) and stays full once its estimated length is over.
   const recPhase = useStoreValue(nav?.store, (st) => st.recPhase(cue.id), '');
-  const recording = recPhase === 'rec';
+  const recording = recPhase !== '';
   const shown = recording && play === 2000 ? 1000 : recording && play < 0 ? 0 : play;
   const isNow = shown >= 0 && shown <= 1000, played = shown === 2000 && !recording;
   // A click puts the playhead at the cue, but a double click (which starts editing) must not move it, so the seek waits a moment.
@@ -373,7 +373,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         if (characters.some((c) => c.id === id)) void patch({ type: 'speech', characterId: id });
       }}
       style={isNarr ? ({ '--lane': colour } as CSSProperties) : undefined}
-      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (recPhase === 'count' ? ' armed' : '')} data-cue-id={cue.id} onClick={onCueClick}>
+      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '')} data-cue-id={cue.id} onClick={onCueClick}>
       <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
       {isNow && <span className="progress" style={{ height: `${shown / 10}%` }} />}
       <span className={'strip' + (black ? ' black' : '') + (isNarr ? ' dotted' : '')} style={isNarr ? { borderColor: colour } : { background: colour }} />

@@ -8,8 +8,8 @@ import {
 
 const TICK_MS = 100;
 
-/** A take being recorded: counting in (count 3..1, 0 while the microphone is asked for), recording, or saving. */
-export interface RecState { cueId: string; phase: 'count' | 'rec' | 'saving'; count: number; stop: () => void; cancel: () => void }
+/** A take being recorded along with the playhead (from the timeline). */
+export interface RecState { cueId: string; phase: 'rec' | 'paused' }
 
 export class PlaybackStore {
   pos: Pos | null = null;
@@ -64,6 +64,15 @@ export class PlaybackStore {
     this.emit();
   }
   seek(p: Pos) { this.pos = p; this.pending = null; this.emit(); }
+  /** Puts the playhead `ms` after `from`, running into later scenes of the segment but no further. */
+  seekInto(from: Pos, ms: number) {
+    this.seek(from);
+    const d = this.current();
+    if (!d) return;
+    const s = advance(d, from, ms, []);
+    if ('pos' in s) this.pos = s.pos; else if ('end' in s) this.pos = s.end;
+    this.emit();
+  }
 
   private moveFor(level: Level, dir: 'prev' | 'next'): Move | null {
     const d = this.current();
@@ -80,13 +89,11 @@ export class PlaybackStore {
     this.emit();
   }
 
-  setRec(r: Omit<RecState, never> | null) { this.rec = r; this.emit(); }
+  setRec(r: RecState | null) { this.rec = r; this.emit(); }
   play() { if (this.pos && !this.playing) { this.start(); this.emit(); } }
   pause() { if (this.playing) { this.stop(); this.emit(); } }
   /** The recording phase for one cue ('' when it is not the one being recorded). */
   recPhase(cueId: string): string { return this.rec?.cueId === cueId ? this.rec.phase : ''; }
-  /** What the play button shows while a take is made, as one primitive: '' none, 'count:3', 'rec', 'saving'. */
-  recView(): string { return !this.rec ? '' : this.rec.phase === 'count' ? `count:${this.rec.count}` : this.rec.phase; }
 
   toggle() { if (this.pos) { if (this.playing) this.stop(); else this.start(); this.emit(); } }
   private start() {
@@ -126,7 +133,7 @@ export class PlaybackStore {
     else { this.pos = s.end; this.stop(); }
     this.emit();
   }
-  dispose() { this.rec?.cancel(); this.stop(); this.subs.clear(); }
+  dispose() { this.rec = null; this.stop(); this.subs.clear(); }
 
   // ---- values for the screen (primitives, so a component re-renders only when its own value changes) ----
   currentCueId(): string {
@@ -158,7 +165,7 @@ export class PlaybackStore {
   key(): number { return this.pos ? posKey(this.pos) : -1; }
 }
 
-export interface NavCtx { store: PlaybackStore; setEditing: (on: boolean) => void; record: (cueId: string) => void }
+export interface NavCtx { store: PlaybackStore; setEditing: (on: boolean) => void; record: (cueId: string, fromTimeline?: boolean) => void }
 export const NavContext = createContext<NavCtx | null>(null);
 export const useNav = () => useContext(NavContext);
 

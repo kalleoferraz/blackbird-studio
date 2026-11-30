@@ -26,7 +26,7 @@ export function LiveWave({ peaks, height, review }: { peaks: () => readonly numb
   const source = useRef(peaks); source.current = peaks;
   const now = useRef(review); now.current = review;
   /** How far the waves are scrolled, in px; `follow` keeps their end in sight. */
-  const view = useRef({ left: 0, follow: true, head: 0 });
+  const view = useRef({ left: 0, follow: true, head: 0, mark: null as number | null });
   const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
   const end = () => Math.max(0, source.current().length * STEP - GAP - (canvas.current?.clientWidth ?? 0));
 
@@ -44,6 +44,9 @@ export function LiveWave({ peaks, height, review }: { peaks: () => readonly numb
       const head = r && mark !== null ? r.head() : null;
       if (!r) v.follow = true;
       v.left = v.follow ? end() : Math.min(v.left, end());
+      // A mark set out of sight (by a key) is brought into view.
+      if (mark !== null && mark !== v.mark && (mark * STEP < v.left || mark * STEP > v.left + w)) { v.follow = false; v.left = Math.max(0, Math.min(end(), mark * STEP - 12)); }
+      v.mark = mark;
       // Playing past the right edge turns the page.
       if (head !== null && r!.playing && !drag.current) {
         const x = head * STEP, before = v.head * STEP;

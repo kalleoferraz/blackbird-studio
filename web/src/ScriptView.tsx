@@ -23,9 +23,7 @@ import { accountItems } from './AccountMenu.tsx';
 import { onEditCueAudio, type AudioEdit } from './AudioSettings.tsx';
 import { NavContext, type PlaybackStore } from './playback.ts';
 import { toNav, type Pos } from './nav.ts';
-import { recordTake } from './recording.ts';
 import { CaptureContext, RecordCuePanel, useCaptureController } from './RecordCue.tsx';
-import { TrimDialog, type TrimRequest } from './TrimDialog.tsx';
 import { Timeline } from './Timeline.tsx';
 import { MobileLanesPanel } from './MobileLanes.tsx';
 import { Playbacks } from './playbacks.ts';
@@ -364,27 +362,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const contentRef = useRef(content); contentRef.current = content;
   const playbackNow = useRef(playback); playbackNow.current = playback;
   const onContentRef = useRef(onContent); onContentRef.current = onContent;
-  const [trim, setTrim] = useState<TrimRequest | null>(null);
-  const record = useCallback((cueId: string) => {
-    const playback = playbackNow.current, c = contentRef.current;
-    const si = c ? c.scenes.findIndex((s) => s.cues.some((q) => q.id === cueId)) : -1;
-    if (!c || si < 0) return;
-    lib.close();
-    playbacks.pauseAll(playback); // the other views would be heard in the take
-    const q = c.scenes[si]!.cues.find((x) => x.id === cueId)!;
-    void recordTake({
-      store: playback, cueId,
-      seek: () => playback.seek({ segmentId: c.segment.id, scene: si, ms: q.startMs }),
-      review: (take) => new Promise((resolve) => setTrim({ take, text: q.text, resolve })),
-      upload: async (wav, mic) => {
-        const from = `?device=${encodeURIComponent(mic.device)}&rate=${mic.rate}`;
-        onContentRef.current(await uploadFile<SegmentContent>('POST', `/api/cues/${cueId}/recording${from}`, wav));
-        window.dispatchEvent(new Event('library-changed'));
-      },
-      onError: setError,
-    });
-  }, [playbacks, lib]);
-  const nav = useMemo(() => ({ store: playback, setEditing, record }), [playback, setEditing, record]);
   const capture = useCaptureController({
     // Nothing else may sound or record while the microphone is open.
     prepare: () => {
@@ -394,6 +371,28 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     onContent: (c) => { if (segmentsRef.current[c.segment.id]) onContentRef.current(c); else refreshAfterEdit(); },
     onError: setError,
   });
+  const { recordTake } = capture;
+  // A take for a cue. From the timeline the playhead runs along from the cue's start, with the other lanes sounding.
+  const record = useCallback((cueId: string, fromTimeline?: boolean) => {
+    const store = playbackNow.current, c = contentRef.current;
+    const si = c ? c.scenes.findIndex((s) => s.cues.some((q) => q.id === cueId)) : -1;
+    if (!c || si < 0) return;
+    if (store.rec) { setError('Stop the recording first.'); return; }
+    lib.close();
+    playbacks.pauseAll(fromTimeline ? store : undefined); // anything else would be heard in the take
+    if (!fromTimeline) { store.pause(); recordTake({ cueId }); return; }
+    const q = c.scenes[si]!.cues.find((x) => x.id === cueId)!;
+    const start = { segmentId: c.segment.id, scene: si, ms: q.startMs };
+    const sync = {
+      run: (ms: number) => { store.setRec({ cueId, phase: 'rec' }); store.seekInto(start, ms); store.play(); },
+      hold: () => { store.pause(); store.setRec({ cueId, phase: 'paused' }); },
+      seek: (ms: number) => store.seekInto(start, ms),
+      end: () => { store.pause(); store.setRec(null); },
+    };
+    store.pause(); store.seek(start);
+    recordTake({ cueId, timeline: { text: q.text, sync } });
+  }, [playbacks, lib, recordTake]);
+  const nav = useMemo(() => ({ store: playback, setEditing, record }), [playback, setEditing, record]);
   const order = useMemo(() => (story ? story.chapters.flatMap((c) => c.segments.map((x) => x.id)) : []), [story]);
   useLayoutEffect(() => playbacks.setOrder(order), [playbacks, order]);
   const sub = playback.subscribe;
@@ -623,7 +622,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         timeline={project.type !== 'textbook' ? { open: tlOpen, onToggle: () => setTlOpen(!tlOpen) } : undefined} />}
       {addNote && <AddNoteDialog projectId={projectId} target={addNote.target} label={addNote.label} onClose={() => setAddNote(null)}
         onSaved={() => { void loadNotes(); void loadProject(); }} />}
-      {trim && <TrimDialog req={trim} onDone={(keep) => { trim.resolve(keep); setTrim(null); }} />}
     </div>
     </PlaceholderContext.Provider>
     </NotesContext.Provider>
