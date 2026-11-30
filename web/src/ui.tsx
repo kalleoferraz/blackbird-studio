@@ -104,19 +104,22 @@ function ItemRow({ item, onClose, ...fly }: { item: Extract<MenuItem, { onClick:
 }
 
 /** A popover menu anchored to an element, or to a point (a right click); closes on outside click or Escape. */
-export function Menu({ anchor, items, onClose, children }: { anchor: HTMLElement | { x: number; y: number }; items: MenuItem[]; onClose: () => void; children?: ReactNode }) {
+export function Menu({ anchor, items, onClose, children, className, place, style }: { anchor: HTMLElement | { x: number; y: number }; items: MenuItem[]; onClose: () => void; children?: ReactNode; className?: string;
+  /** Where it opens, when that is not under the anchor. */
+  place?: { x: number; y: number }; style?: CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [openItem, setOpenItem] = useState<number | null>(null);
   const fly = (i: number): FlyState => ({ open: openItem === i, show: () => setOpenItem(i), hide: () => setOpenItem((was) => (was === i ? null : was)) });
   useLayoutEffect(() => {
-    const a = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y - 2 };
+    const point = place ?? (anchor instanceof HTMLElement ? null : anchor);
+    const a = point ? { left: point.x, right: point.x, top: point.y, bottom: point.y - 2 } : (anchor as HTMLElement).getBoundingClientRect();
     const m = ref.current!.getBoundingClientRect();
     let left = a.left, top = a.bottom + 2;
     if (left + m.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - m.width - 8);
     if (top + m.height > window.innerHeight - 8) top = Math.max(8, a.top - m.height - 2);
     setPos({ left, top });
-  }, [anchor]);
+  }, [anchor, place]);
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(anchor instanceof HTMLElement && anchor.contains(e.target as Node))) onClose(); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -125,7 +128,7 @@ export function Menu({ anchor, items, onClose, children }: { anchor: HTMLElement
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
   }, [anchor, onClose]);
   return createPortal(
-    <div ref={ref} className="menu" style={{ left: pos?.left ?? -999, top: pos?.top ?? -999 }}>
+    <div ref={ref} className={'menu' + (className ? ' ' + className : '')} style={{ ...style, left: pos?.left ?? -999, top: pos?.top ?? -999 }}>
       {items.map((it, i) =>
         it === 'sep' ? <div key={i} className="menu-sep" /> : 'heading' in it ? <div key={i} className="menu-label">{it.heading}</div>
           : 'sub' in it ? <SubItem key={i} label={it.label} sub={it.sub} disabled={it.disabled} onClose={onClose} {...fly(i)} />

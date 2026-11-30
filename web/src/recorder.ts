@@ -9,6 +9,8 @@ export class MicRecorder {
   private chunks: Float32Array[] = [];
   private keeping = false;
   private closed = false;
+  private source: AudioBufferSourceNode | null = null;
+  private playedFrom = 0; private playedAt = 0; private rest = 0;
   /** The loudest sample (0..1) of each kept slice of `PEAK_FRAMES`, for the live waves. */
   readonly peaks: number[] = [];
 
@@ -45,7 +47,57 @@ export class MicRecorder {
   start() { this.chunks = []; this.peaks.length = 0; this.keeping = true; }
 
   pause() { this.keeping = false; }
-  resume() { if (!this.closed) this.keeping = true; }
+  resume() { this.stopPlaying(); if (!this.closed) this.keeping = true; }
+
+  // ---- listening back while paused; places are counted in bars (one of `peaks`), with fractions while playing ----
+
+  /** Where listening back is. */
+  get head() {
+    if (!this.source) return this.rest;
+    return Math.min(this.peaks.length, this.playedFrom + (Math.max(0, this.ctx.currentTime - this.playedAt) * this.ctx.sampleRate) / PEAK_FRAMES);
+  }
+  seek(bar: number) { this.stopPlaying(); this.rest = bar; }
+
+  /** Plays what was kept from `from` to the end; `ended` is called when it gets there by itself. False when there is nothing to play. */
+  play(from: number, ended: () => void): boolean {
+    this.stopPlaying();
+    const frames = this.chunks.reduce((n, c) => n + c.length, 0), start = Math.round(from * PEAK_FRAMES);
+    if (this.closed || start >= frames) return false;
+    const buffer = this.ctx.createBuffer(1, frames - start, this.ctx.sampleRate), out = buffer.getChannelData(0);
+    let at = -start;
+    for (const c of this.chunks) {
+      if (at + c.length > 0) out.set(at < 0 ? c.subarray(-at) : c, Math.max(0, at));
+      at += c.length;
+    }
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.ctx.destination);
+    source.onended = () => { if (this.source !== source) return; this.source = null; this.rest = this.peaks.length; ended(); };
+    void this.ctx.resume().catch(() => undefined);
+    this.playedFrom = from; this.playedAt = this.ctx.currentTime; this.source = source;
+    source.start();
+    return true;
+  }
+  stopPlaying() {
+    const source = this.source;
+    if (!source) return;
+    this.rest = this.head; this.source = null;
+    source.stop();
+  }
+
+  /** Drops what was kept from bar `bar` on, so that recording goes on from there. */
+  cut(bar: number) {
+    this.stopPlaying();
+    let left = bar * PEAK_FRAMES;
+    const kept: Float32Array[] = [];
+    for (const c of this.chunks) {
+      if (left <= 0) break;
+      kept.push(c.length <= left ? c : c.slice(0, left));
+      left -= c.length;
+    }
+    this.chunks = kept;
+    this.peaks.length = Math.min(this.peaks.length, bar);
+  }
 
   /** How much has been kept so far (pauses excluded). */
   get keptMs() { return (this.chunks.reduce((n, c) => n + c.length, 0) / this.ctx.sampleRate) * 1000; }
@@ -54,6 +106,7 @@ export class MicRecorder {
   /** Releases the microphone. */
   close() {
     if (this.closed) return;
+    this.stopPlaying();
     this.closed = true;
     this.keeping = false;
     this.stream.getTracks().forEach((t) => t.stop());

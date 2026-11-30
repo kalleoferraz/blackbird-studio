@@ -95,6 +95,9 @@ export function RecordCuePanel({ onClose, save, transcription }: {
   const [phase, setPhase] = useState<Phase>('opening');
   const [ms, setMs] = useState(0);
   const [message, setMessage] = useState('');
+  // While paused: the bar from which resuming records over the take, and whether it is being listened to from there.
+  const [mark, setMark] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
 
   // The microphone opens and records at once; it is released however the panel goes away.
   useEffect(() => {
@@ -122,11 +125,23 @@ export function RecordCuePanel({ onClose, save, transcription }: {
   const pauseResume = () => {
     const m = mic.current;
     if (!m) return;
-    if (phase === 'recording') { m.pause(); setMs(m.keptMs); setPhase('paused'); }
-    else { setMessage(''); m.resume(); setPhase('recording'); }
+    if (phase === 'recording') { m.pause(); setMs(m.keptMs); setPhase('paused'); return; }
+    setMessage('');
+    if (mark !== null) { m.cut(mark); setMs(m.keptMs); }
+    forget();
+    m.resume(); setPhase('recording');
+  };
+  const forget = () => { mic.current?.stopPlaying(); setPlaying(false); setMark(null); };
+  const pick = (bar: number | null) => { forget(); if (bar !== null) { mic.current?.seek(bar); setMark(bar); } };
+  // Listening goes on from where it was paused; once at the end, it starts at the mark again.
+  const listen = () => {
+    const m = mic.current;
+    if (!m || mark === null) return;
+    if (playing) { m.stopPlaying(); setPlaying(false); return; }
+    setPlaying(m.play(m.head < m.peaks.length ? m.head : mark, () => setPlaying(false)));
   };
   const finish = async () => {
-    setPhase('saving'); setMessage('');
+    setPhase('saving'); setMessage(''); forget();
     try {
       // Kept until the upload has worked, so a failed save can be tried again.
       take.current ??= await mic.current!.stop();
@@ -141,7 +156,7 @@ export function RecordCuePanel({ onClose, save, transcription }: {
   const active = phase === 'recording' || phase === 'paused';
   const saveable = active || (phase === 'unsaved' && !!take.current);
   const state = phase === 'opening' ? 'Waiting for the microphone…' : phase === 'recording' ? 'Recording' : phase === 'paused' ? 'Paused' : phase === 'saving' ? 'Saving…' : 'Not saved';
-  const toggle = phase === 'recording' ? 'Pause' : 'Resume';
+  const toggle = phase === 'recording' ? 'Pause' : mark === null ? 'Resume' : 'Record over from the mark';
   // The bar takes the player bar's place and size (measured again when the window changes). The backdrop keeps the script still.
   const [place, setPlace] = useState(playerPlace);
   useEffect(() => {
@@ -194,7 +209,8 @@ export function RecordCuePanel({ onClose, save, transcription }: {
                 <span className={'record-check' + (send ? ' on' : '')}><Icon>{send ? CHECK : null}</Icon></span>
               </div>
             </div>
-            <LiveWave peaks={() => mic.current?.peaks ?? []} height={36} />
+            <LiveWave peaks={() => mic.current?.peaks ?? []} height={36}
+              review={phase === 'paused' ? { mark, playing, head: () => mic.current?.head ?? 0, onPick: pick, onPlay: listen } : undefined} />
           </div>
           <div className="record-state" aria-live="polite">
             <span className={'record-dot' + (phase === 'recording' ? ' on' : '')} />{state}

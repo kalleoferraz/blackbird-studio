@@ -52,7 +52,7 @@ export function PathBar({ candidates, label }: { candidates: string[][]; label: 
     ro.observe(box.current);
     return () => ro.disconnect();
   }, []);
-  const nodes = (c: string[]) => c.map((n, i) => <span className={'lv' + (i === c.length - 1 ? ' last' : n === '…' ? ' omit' : '')} key={i}>{n}</span>);
+  const nodes = (c: string[]) => c.map((n, i) => <span className={'lv' + (i === c.length - 1 ? ' last' : n === '…' ? ' omit' : '')} key={i} data-up={c.length - 1 - i}>{n}</span>);
   return (
     <div className="nav-pos" ref={box} aria-label={label} title={label}>
       <div className="measure" aria-hidden="true">

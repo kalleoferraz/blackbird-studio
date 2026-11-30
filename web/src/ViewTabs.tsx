@@ -1,13 +1,13 @@
 import './tabs.css';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent } from 'react';
-import { Menu } from './ui.tsx';
+import { Menu, type MenuItem } from './ui.tsx';
 import { PathBar } from './NavBar.tsx';
 import { scriptPathCandidates, where } from './nav.ts';
 import { plainIndex } from './format.ts';
 import type { PlaybackStore } from './playback.ts';
 import { ColumnsIcon, PageIcon, QuillIcon } from './icons.tsx';
 import { canAddScript, canClose, canMove, cutsIn, fitTabs, groupsOf, MAX_GROUPS, onlyAction, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
-import type { DocGroup, Story } from './types.ts';
+import type { DocGroup, SegmentContent, Story } from './types.ts';
 
 /** No tab is narrower, in px (as in tabs.css). */
 const LEAST = 120;
@@ -18,7 +18,7 @@ const DRAG = 'application/x-view-tab';
  * The header of the centre: a tab for each open view, in one group or, while split, a group above each column; at the
  * end a button for another view of the script and one to split.
  */
-export function ViewTabs({ views, groups, style, visible, story, documents, dirty, storeOf, split, onMove, onPick, onClose, onAdd }: {
+export function ViewTabs({ views, groups, style, visible, story, segments, documents, dirty, storeOf, split, onMove, onPick, onSegment, onScene, onClose, onAdd }: {
   views: Views; story: Story; documents: DocGroup[]; dirty: ReadonlySet<string>; storeOf: (t: ScriptTab) => PlaybackStore;
   /** The groups as shown, and their columns. */
   groups: ViewTab[][]; style?: CSSProperties;
@@ -29,6 +29,10 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
   /** A tab dragged into a group, before another tab or to the end; absent where tabs stay put. */
   onMove?: (id: string, group: number, before: string | null) => void;
   onPick: (t: ViewTab) => void; onClose: (t: ViewTab) => void; onAdd: () => void;
+  /** The segments loaded, for their scenes. */
+  segments: Record<string, SegmentContent>;
+  /** A place chosen from a tab's path. */
+  onSegment: (t: ScriptTab, segmentId: string) => void; onScene: (t: ScriptTab, sceneId: string) => void;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const fit = useCallback(() => { bar.current?.querySelectorAll<HTMLElement>('.vt-list').forEach(fitList); }, []);
@@ -55,6 +59,33 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
   const addTitle = addable ? 'Another view of the script' : 'Two views of the script are open';
   const split_ = groups.length > 1;
   const endDrag = () => { dragged.current = null; setDrop(null); };
+  // A click on a name in the path of a view on screen drops down the list it is one of (chapters, the chapter's segments,
+  // the segment's scenes) to go to another: it opens over that name, in the tab's own type and row height.
+  const [list, setList] = useState<{ anchor: HTMLElement; place: { x: number; y: number }; row: number; tab: string; level: 'chapter' | 'segment' | 'scene' } | null>(null);
+  const closeList = useCallback(() => setList(null), []);
+  const openList = (t: ScriptTab, e: EventTarget) => {
+    const name = (e as Element).closest<HTMLElement>('.shown .lv');
+    if (!name) return false;
+    // Counted from the end of the path, which is the scene when there is one.
+    const up = Number(name.dataset.up) + (name.closest<HTMLElement>('.vt-path')?.dataset.scene ? 0 : 1);
+    const text = document.createRange();
+    text.selectNodeContents(name);
+    const tab = name.closest('.vt')!.getBoundingClientRect();
+    // 13 and 1: the list's border and padding, so its first row reads on the tab's line, from where the name does.
+    setList({ anchor: name, place: { x: text.getBoundingClientRect().left - 13, y: tab.top - 1 }, row: tab.height - 2, tab: t.id, level: up === 0 ? 'scene' : up === 1 ? 'segment' : 'chapter' });
+    return true;
+  };
+  const listItems = (): MenuItem[] => {
+    const t = scripts.find((x) => x.id === list?.tab);
+    const chapter = story.chapters.find((c) => c.segments.some((s) => s.id === t?.segmentId));
+    if (!list || !t || !chapter) return [];
+    // The current one is written as the end of the path is.
+    const item = (label: string, current: boolean, onClick: () => void, disabled?: boolean): MenuItem => ({ label, color: current ? 'var(--primary)' : undefined, onClick, disabled });
+    if (list.level === 'chapter') return story.chapters.map((c) => item(c.title.trim() ? `${plainIndex(c.index)}. ${c.title.trim()}` : `Ch.${plainIndex(c.index)}`,
+      c.id === chapter.id, () => onSegment(t, c.id === chapter.id ? t.segmentId! : c.segments[0]!.id), !c.segments.length));
+    if (list.level === 'segment') return chapter.segments.map((s) => item(s.title.trim() || `Seg.${s.position}`, s.id === t.segmentId, () => onSegment(t, s.id)));
+    return (segments[t.segmentId!]?.scenes ?? []).map((sc, i) => item(sc.label?.trim() || `Scene ${i + 1}`, i + 1 === (t.at?.scene ?? 1), () => onScene(t, sc.id)));
+  };
   // Where a tab held over a group would land: before the tab whose left half it is on, or after it, or at the end.
   const target = (e: DragEvent, group: number) => {
     const id = dragged.current;
@@ -108,7 +139,11 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
                   className={'vt' + (on ? ' on' : '') + (t.id === views.active ? ' focus' : '') + (t.id === yolk ? ' yolk' : '') + (drop?.before === t.id ? ' drop-before' : '')}
                   draggable={!!onMove} onDragStart={(e) => { dragged.current = t.id; e.dataTransfer.setData(DRAG, t.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={endDrag}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }} onAuxClick={(e) => { if (e.button === 1 && canClose(views, t)) onClose(t); }}>
-                  <button type="button" role="tab" aria-selected={on} className="vt-pick" onClick={() => onPick(t)}>
+                  <button type="button" role="tab" aria-selected={on} className="vt-pick" onClick={(e) => {
+                    if (on && t.kind === 'script' && openList(t, e.target)) { if (t.id !== views.active) onPick(t); return; }
+                    closeList();
+                    onPick(t);
+                  }}>
                     {t.kind === 'script' ? <><QuillIcon /><ScriptLabel tab={t} on={on} store={storeOf(t)} story={story} onPath={fit} /></>
                       : <span className="vt-doc" title={title}>
                         {dirty.has(t.docId) && <span className="vt-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes">●</span>}
@@ -128,6 +163,7 @@ export function ViewTabs({ views, groups, style, visible, story, documents, dirt
               }}><ColumnsIcon /></button>}
           </>}
         </div>))}
+      {list && <Menu anchor={list.anchor} place={list.place} style={{ '--row': `${list.row}px` } as CSSProperties} className="path-menu" items={listItems()} onClose={closeList} />}
       {split && menu && <Menu anchor={menu} items={[]} onClose={() => setMenu(null)}>{splitMenu()}</Menu>}
     </div>
   );
@@ -211,7 +247,7 @@ function ScriptLabel({ tab, on, store, story, onPath }: { tab: ScriptTab; on: bo
   // Without a scene the path ends at the segment.
   const candidates = at ? full : [full[0]!.slice(0, 2), ['…', full[0]![1]!], [full[0]![1]!]];
   return (
-    <span className="vt-path">
+    <span className="vt-path" data-scene={at ? 1 : undefined}>
       <PathBar candidates={candidates} label={candidates[0]!.join(' › ')} />
     </span>
   );

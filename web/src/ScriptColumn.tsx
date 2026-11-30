@@ -13,7 +13,7 @@ type WritingProps = ComponentProps<typeof Writing>;
  * One view of the script: a segment with its own scroll position and playhead. It stays in the page while the view is
  * open, shown or not, follows its playhead, and gives that playhead the segment it is in.
  */
-export function ScriptColumn({ tab, store, content: found, shown, style, follow, narrow, landscape, readOnly, scrolls, resume, showing, onShown, onFocus, onLoaded, onContent, onSegment, onAt, onScrolled,
+export function ScriptColumn({ tab, store, content: found, shown, style, follow, narrow, landscape, readOnly, scrolls, resume, showing, onShown, jumpScene, onJumped, onFocus, onLoaded, onContent, onSegment, onAt, onScrolled,
   onEditing, record, onRename, characters, onNewCharacter, onOpenCharacter, onError }: {
   tab: ScriptTab; store: PlaybackStore;
   /** The tab's segment, once loaded. */
@@ -25,6 +25,8 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
   resume: boolean;
   /** A cue to put the playhead on and scroll to. */
   showing: { segmentId: string; cueId: string } | null; onShown: () => void;
+  /** A scene to put the playhead on and bring to the top. */
+  jumpScene: string | null; onJumped: () => void;
   onFocus: () => void;
   onLoaded: (c: SegmentContent) => void; onContent: (c: SegmentContent) => void;
   /** The playhead moved into another segment, which the view is to show. */
@@ -139,6 +141,17 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
     store.seek({ segmentId: content.segment.id, scene: si, ms: q.startMs });
     setTimeout(() => (mainRef.current?.querySelector(`[data-cue-id="${showing.cueId}"]`) as HTMLElement | null)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
   }, [showing, content, store]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!jumpScene || !content || content.segment.id !== segmentId) return;
+    const si = content.scenes.findIndex((sc) => sc.id === jumpScene);
+    onJumped();
+    if (si < 0) return;
+    store.seek({ segmentId: content.segment.id, scene: si, ms: 0 });
+    // Follow would centre the cue instead.
+    scrolled.current = `${follow}|${store.currentCueId() || store.currentSceneId()}`; holdFollow.current = false;
+    mainRef.current?.querySelector(`.scene[data-scene-id="${jumpScene}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [jumpScene, content, segmentId, store]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The scene at the top of the view, named in the view's tab.
   const [topScene, setTopScene] = useState<string | null>(null);

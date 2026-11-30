@@ -242,6 +242,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     if (c.segmentId !== segmentId || docId) openSegment(c.segmentId);
   };
 
+  // A scene picked in a view's tab.
+  const [jumping, setJumping] = useState<{ tabId: string; sceneId: string } | null>(null);
+
   // A citation the open document is asked to show; n makes asking twice for the same one count.
   const [spot, setSpot] = useState<(DocSpot & { docId: string; n: number }) | null>(null);
   const openDocument = (id: string, at?: DocSpot) => {
@@ -557,7 +560,14 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             onChanged={() => { void loadProject(); void loadNotes(); window.dispatchEvent(new Event('library-changed')); }} onError={setError} />}
         </div>
         {/* Dragging needs the groups as they are: not while a narrow window shows them as one. */}
-        <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={story} documents={documents} dirty={dirtyDocs} storeOf={storeOf} onClose={closeView} onAdd={addView}
+        <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={story} segments={segments}
+          onSegment={(t, id) => {
+            if (storeOf(t).rec) { setError('Stop the recording first.'); return; }
+            if (t.segmentId !== id) openSegment(id);
+            else centreEl?.querySelector(`[data-view-id="${t.id}"]`)?.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onScene={(t, sceneId) => { if (storeOf(t).rec) setError('Stop the recording first.'); else setJumping({ tabId: t.id, sceneId }); }}
+          documents={documents} dirty={dirtyDocs} storeOf={storeOf} onClose={closeView} onAdd={addView}
           split={isMobile ? undefined : { room, onSplit: (id) => rearrange(splitAt(viewsRef.current, id)), onJoin: () => rearrange(joinGroups(viewsRef.current)) }}
           onMove={isMobile || (groups.length > 1 && !splitOn) ? undefined : (id, group, before) => {
             const next = moveTab(viewsRef.current, id, group, before);
@@ -571,6 +581,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <div className={'centre' + (splitOn ? ' split' : '')} ref={setCentreEl} style={columnsStyle}>
           {mounted.map((t) => t.kind === 'script' ? (
             <ScriptColumn key={t.id} tab={t} store={storeOf(t)} content={t.segmentId ? segments[t.segmentId] : undefined}
+              jumpScene={jumping?.tabId === t.id ? jumping.sceneId : null} onJumped={() => setJumping(null)}
               shown={visible.has(t.id)} style={columnStyle(t)}
               follow={follow} narrow={isMobile} landscape={landscape} readOnly={!!readOnly} scrolls={scrolls}
               resume={t.id === views.lastScript && !!resume.current && resume.current.segmentId === t.segmentId}
