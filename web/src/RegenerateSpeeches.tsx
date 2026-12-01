@@ -1,6 +1,6 @@
 // "Regenerate speeches with this voice" (Bible, decision log 2026-11-23): the character's speech cues, chosen with
 // checkboxes, are spoken again with the Voice card's current settings; each new take becomes the one its cue plays.
-// The browser runs it, a few cues at a time (ElevenLabs allows only so many requests at once per plan).
+// The browser runs it, one cue at a time.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api.ts';
 import { AudioIcon } from './Writing.tsx';
@@ -32,7 +32,6 @@ export function RegenerateDialog({ projectId, character, direction, settings, on
   const [onlyNew, setOnlyNew] = useState(false);
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [played, setPlayed] = useState('');
-  const [parallel, setParallel] = useLocalState('rs.regenParallel', 1);
   const playInBar = useContext(LibPlayContext);
   const [context] = useLocalState('rs.genContext', true);
   const [model, setModel] = useState('');
@@ -98,7 +97,7 @@ export function RegenerateDialog({ projectId, character, direction, settings, on
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(10, parallel)) }, worker));
+    await worker(); // one cue at a time
     // Cues never reached (stopped) go back to unmarked.
     setStates((old) => Object.fromEntries(Object.entries(old).filter(([, v]) => v.s !== 'queued')));
     setRunning(false);
@@ -175,8 +174,6 @@ export function RegenerateDialog({ projectId, character, direction, settings, on
       <Message text={error} onClose={() => { if (cues) setError(''); else onClose(); }} />
       <p className="muted small rg-sum">{chosen.length} cue{chosen.length === 1 ? '' : 's'} · {chars.toLocaleString()} characters · about {credits.toLocaleString()} credits</p>
       <div className="row rg-foot">
-        <label className="rg-par" title="How many cues are generated at the same time. ElevenLabs allows 2 on the free plan, 3 Starter, 5 Creator, 10 Pro (other than Flash and Turbo models).">At once
-          <select value={parallel} disabled={running} onChange={(e) => setParallel(Number(e.target.value))}>{[1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
         <span className="grow" />
         {running
           ? <button type="button" className="danger" onClick={() => { stop.current = true; }}>Stop</button>
