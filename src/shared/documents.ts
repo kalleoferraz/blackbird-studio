@@ -74,6 +74,15 @@ export function headingsOf(text: string): string[] {
   return [...out.values()];
 }
 
+export interface OutlineEntry { level: 1 | 2 | 3; text: string }
+/** A document's outline: every H1, H2 and H3 in the order of the text. */
+export function outlineOf(text: string): OutlineEntry[] {
+  return [...text.replace(FENCE, '').matchAll(HEADING_LINE)].flatMap((m) => {
+    const words = plainHeading(m[1]!);
+    return words ? [{ level: /#+/.exec(m[0])![0].length as 1 | 2 | 3, text: words }] : [];
+  });
+}
+
 const encodeHeading = (h: string) => encodeURIComponent(h).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 export const decodeHeading = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
 /** The target of a link to a document, or to one of its headings. */

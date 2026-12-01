@@ -5,7 +5,7 @@ import type { DocContent, DocSpot, DocGroup, NoteItem, Story } from './types.ts'
 import type { EditorHandle, Format } from './docEditorApi.ts';
 import { safeLink } from './docLinks.ts';
 import { CiteDialog, SourceSummary, citeStyle } from './Cite.tsx';
-import { CITATION, FONT_COLORS, HEADING_LINE, citedKeys, decodeHeading, documentLinksOf, documentTarget, foldKey, headingKey, headingsOf, plainHeading, type DocumentLink } from '../../src/shared/documents.ts';
+import { CITATION, FONT_COLORS, HEADING_LINE, citedKeys, decodeHeading, documentLinksOf, documentTarget, foldKey, headingKey, headingsOf, outlineOf, plainHeading, type DocumentLink, type OutlineEntry } from '../../src/shared/documents.ts';
 import { useNotes } from './notesContext.tsx';
 import { Dialog, Message, errorText, useLocalState } from './ui.tsx';
 import { plainIndex } from './format.ts';
@@ -17,17 +17,21 @@ const TOOLS: ([Format, string, string] | 'link' | 'file' | 'doc' | 'cite' | 'col
   ['bold', 'B', 'Bold'], ['italic', 'I', 'Italic'], ['strike', 'S', 'Strikethrough'], 'color', 'sep',
   ['text', '¶', 'Plain paragraph'], ['h1', 'H1', 'Heading 1'], ['h2', 'H2', 'Heading 2'], ['h3', 'H3', 'Heading 3'], 'sep',
   ['bullets', '•', 'Bulleted list'], ['numbers', '1.', 'Numbered list'], ['outdent', '⇤', 'Outdent list item'], ['indent', '⇥', 'Indent list item'],
-  ['quote', '❝', 'Quote'], ['table', '▦', 'Table'], 'sep',
+  ['quote', '❝', 'Quote'], ['table', '▦', 'Table'], ['divider', '―', 'Divider'], 'sep',
   'link', 'doc', 'file', 'cite', 'sep', ['undo', '↶', 'Undo'], ['redo', '↷', 'Redo'],
 ];
+
+const icon = (path: string) => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
+/** The two ways of writing: the text as it looks (a heading over lines), or its Markdown source. */
+const MODE_ICONS = { formatted: icon('M4 5h10M4 11h16M4 15h16M4 19h11'), markdown: icon('M8 7l-5 5 5 5M16 7l5 5-5 5') };
 
 /** A document open in the centre, in place of the script. Its text is saved when asked (Save, or Ctrl/Cmd+S). */
 /** What the text on screen cites, links to and has as headings. */
 export interface LiveText { docId: string; keys: string[]; headings: string[]; links: DocumentLink[] }
 
-export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus, groups, readOnly, notes, story, onClose, onGroups, onOpenDocument, spot, onSaved, onLive, onDirty }: {
+export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus, groups, readOnly, notes, story, onGroups, onOpenDocument, spot, onSaved, onLive, onDirty }: {
   projectId: string; docId: string; groups: DocGroup[]; readOnly: boolean; notes: NoteItem[]; story: Story;
-  onClose: () => void; onGroups: (g: DocGroup[]) => void; onOpenDocument: (id: string, at?: DocSpot) => void; onSaved: () => void;
+  onGroups: (g: DocGroup[]) => void; onOpenDocument: (id: string, at?: DocSpot) => void; onSaved: () => void;
   /** Told as the text changes; null when the document's view is closed. */
   onLive: (docId: string, t: LiveText | null) => void;
   /** Shown now; a view out of sight keeps its unsaved text. */
@@ -143,6 +147,22 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
     return () => clearTimeout(timer);
   }, [spot?.n, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const outline = doc ? outlineOf(draft) : [];
+  /** Brings a heading of the outline to the top of the text. A heading written twice is told apart by its place. */
+  const jump = (at: number) => {
+    const key = headingKey(outline[at]!.text), nth = outline.slice(0, at).filter((h) => headingKey(h.text) === key).length;
+    const el = area.current;
+    if (el) {
+      const found = [...el.value.matchAll(HEADING_LINE)].filter((m) => headingKey(plainHeading(m[1]!)) === key && !inFence(el.value, m.index!))[nth];
+      if (!found) return;
+      el.focus({ preventScroll: true }); el.setSelectionRange(found.index!, found.index! + found[0].length);
+      showLine(el, found.index!);
+      return;
+    }
+    const heading = body.current && headingsIn(body.current).filter((h) => headingKey(headingWords(h)) === key)[nth];
+    heading?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+
   const insertCitation = (key: string) => {
     if (mode === 'formatted') { editor.current?.cite(key); return; }
     const el = area.current, now = draftRef.current;
@@ -168,6 +188,16 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
     const next = now.slice(0, from) + markdown + now.slice(to);
     draftRef.current = next; setDraft(next);
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(from + markdown.length, from + markdown.length); });
+  };
+  /** A dividing line in the Markdown text: `---` with an empty line around it, so the line above does not become a heading. */
+  const insertRule = () => {
+    const el = area.current, now = draftRef.current;
+    const at = el?.selectionEnd ?? now.length;
+    el?.setSelectionRange(at, at);
+    const before = now.slice(0, at), after = now.slice(at);
+    const lead = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+    const tail = after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+    insert(`${lead}---${tail}`);
   };
   const label = (s: string) => s.replace(/([\\[\]])/g, '\\$1');
   const addLink = (href: string, text: string) => {
@@ -202,23 +232,22 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
     else window.open(href, '_blank', 'noopener');
   };
 
-  const back = <button className="linklike doc-back" onClick={onClose}>← Script</button>;
-  if (!doc) return <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>{back}<p className="muted">{error ? 'This document could not be loaded.' : 'Loading…'}</p><Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
+  if (!doc) return <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}><p className="muted">{error ? 'This document could not be loaded.' : 'Loading…'}</p><Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
 
   return (
     <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
-      <div className="doc">
-        <div className="doc-top">
-          {back}
-          <span className="muted small doc-group">{listed?.group.name}</span>
-          <span className="grow" />
+      <div className={'doc' + (outline.length ? ' has-outline' : '')}>
+        <div className="doc-grid">
+        <div className="doc-head">
+        {readOnly ? <h1 className="segment-title">{title}</h1> : <TitleField key={title} value={title} onSave={(v) => void rename(v)} />}
           <span className="muted small" role="status">{busy}</span>
           <div className="doc-mode" role="tablist">
-            {(['formatted', 'markdown'] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} onClick={() => { setPopup(null); setSource(null); setMode(m); }}>{m === 'formatted' ? 'Formatted' : 'Markdown'}</button>)}
+            {(['formatted', 'markdown'] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} aria-label={m === 'formatted' ? 'Formatted' : 'Markdown'} title={m === 'formatted' ? 'Formatted' : 'Markdown'} className={mode === m ? 'on' : ''} onClick={() => { setPopup(null); setSource(null); setMode(m); }}>{MODE_ICONS[m]}</button>)}
           </div>
           {!readOnly && <button className="primary" disabled={!dirty || !!busy} onClick={() => void save()} title="Save (Ctrl/Cmd+S)">{dirty ? 'Save' : 'Saved'}</button>}
         </div>
-        {readOnly ? <h1 className="segment-title">{title}</h1> : <TitleField key={title} value={title} onSave={(v) => void rename(v)} />}
+        {outline.length > 0 && <nav className="doc-outline" aria-label="Contents"><OutlineItems outline={outline} onPick={jump} /></nav>}
+        <div className="doc-bar">
         {conflict && <div className="doc-conflict">
           <span>This document was changed elsewhere since you opened it.</span>
           <button onClick={() => void fetchDoc()}>Load that version (discard mine)</button>
@@ -233,12 +262,15 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
             if (t === 'doc') return <button key={t} title="Link to a document" onClick={() => setDialog({ kind: 'doc', text: mode === 'formatted' ? editor.current?.selection().text ?? '' : draft.slice(area.current?.selectionStart ?? 0, area.current?.selectionEnd ?? 0) })}>📄</button>;
             if (t === 'cite') return <button key={t} className="t-cite" title="Cite a source" onMouseDown={(e) => e.preventDefault()} onClick={() => setCiting({})}>Cite</button>;
             if (t === 'file') return <button key={t} title="Attach a file (image, sound, …)" onClick={() => picker.current?.click()}>📎</button>;
-            if (mode === 'markdown') return null; // the other tools format the formatted view
-            return <button key={t[0]} className={'t-' + t[0]} title={t[2]} aria-label={t[2]} onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current?.run(t[0])}>{t[1]}</button>;
+            if (mode === 'markdown' && t[0] !== 'divider') return null; // the other tools format the formatted view
+            return <button key={t[0]} className={'t-' + t[0]} title={t[2]} aria-label={t[2]} onMouseDown={(e) => e.preventDefault()} onClick={() => (mode === 'markdown' ? insertRule() : editor.current?.run(t[0]))}>{t[1]}</button>;
           })}
           <input ref={picker} type="file" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; void addFiles(f); }} />
         </div>}
+        {outline.length > 0 && <FloatingOutline outline={outline} active={active} onPick={jump} />}
+        </div>
         <style>{citeStyle(references)}</style>
+        <div className="doc-scroll">
         <div className="doc-body" ref={body}
           onClickCapture={(e) => {
             const tag = (e.target as HTMLElement).closest<HTMLElement>('.doc-editor .cite');
@@ -261,6 +293,8 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
             : <textarea ref={area} className="doc-markdown" value={draft} readOnly={readOnly} spellCheck onChange={(e) => setDraft(e.target.value)} aria-label="Markdown" />}
         </div>
         <CitedBy docId={docId} notes={notes} story={story} onAddNote={() => ({ kind: 'document' as const, id: docId, label: `document “${title}”` })} />
+        </div>
+        </div>
       </div>
       {popup && <div className="doc-linkpop" style={{ left: Math.min(popup.x, window.innerWidth - 280), top: popup.y + 12 }}>
         <span className="muted small">{popup.href.startsWith('#') ? 'Document' + (popup.href.includes('?h=') ? ` § ${decodeHeading(popup.href.split('?h=')[1]!)}` : '') : popup.href.startsWith('/api/') ? 'Library file' : popup.href}</span>
@@ -318,14 +352,71 @@ function placeIn(text: string, spot: DocSpot): [number, number] | null {
 function elementIn(root: HTMLElement, spot: DocSpot): HTMLElement | null {
   if (spot.cite !== undefined) return root.querySelector<HTMLElement>(`.cite[data-cite="${CSS.escape(foldKey(spot.cite))}"]`);
   if (spot.heading !== undefined) {
-    return [...root.querySelectorAll<HTMLElement>('.doc-text :is(h1, h2, h3)')].find((h) => {
-      const words = h.cloneNode(true) as HTMLElement;
-      words.querySelectorAll('.cite').forEach((c) => c.remove());
-      return headingKey((words.textContent ?? '').replace(/\s+/g, ' ').trim()) === headingKey(spot.heading!);
-    }) ?? null;
+    return headingsIn(root).find((h) => headingKey(headingWords(h)) === headingKey(spot.heading!)) ?? null;
   }
   const end = spot.link?.replace(/^doc:/, '/d/');
   return (end && [...root.querySelectorAll<HTMLElement>('.doc-text a')].find((a) => a.getAttribute('href')?.endsWith(end))) || null;
+}
+
+const headingsIn = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.doc-text :is(h1, h2, h3)')];
+/** A drawn heading's words, without its citations. */
+function headingWords(h: HTMLElement): string {
+  const words = h.cloneNode(true) as HTMLElement;
+  words.querySelectorAll('.cite').forEach((c) => c.remove());
+  return (words.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Whether a place of the Markdown text is inside a code block: an odd number of fences stands before it. */
+const inFence = (text: string, at: number) => (text.slice(0, at).match(/^[ \t]*(```|~~~)/gm)?.length ?? 0) % 2 === 1;
+
+/** Scrolls so that the line starting at `index` of the Markdown field is at the top: a copy of the text above it gives its height. */
+function showLine(el: HTMLTextAreaElement, index: number) {
+  const style = getComputedStyle(el), copy = document.createElement('div');
+  for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingLeft', 'paddingRight', 'tabSize'] as const) copy.style[p] = style[p];
+  Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', boxSizing: 'border-box', width: `${el.clientWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
+  copy.textContent = el.value.slice(0, index);
+  const line = document.createElement('span'); line.textContent = '#';
+  copy.appendChild(line); document.body.appendChild(copy);
+  const top = line.offsetTop + parseFloat(style.paddingTop);
+  copy.remove();
+  // A field that grows with its text is moved by the view around it; one of a fixed height scrolls by itself.
+  if (el.scrollHeight > el.clientHeight + 1) { el.scrollTop = top; el.scrollIntoView({ block: 'nearest' }); return; }
+  for (let box = el.parentElement; box; box = box.parentElement) {
+    if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)) {
+      const bar = box.querySelector<HTMLElement>('.doc-bar'); // held at the top, it would cover the line
+      const covered = bar && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0;
+      box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top + top - covered - 8;
+      return;
+    }
+  }
+}
+
+function OutlineItems({ outline, onPick }: { outline: OutlineEntry[]; onPick: (at: number) => void }) {
+  return <>{outline.map((h, i) => <button type="button" key={i} className={'l' + h.level} title={h.text} onClick={() => onPick(i)}>{h.text}</button>)}</>;
+}
+
+/** Where the view has no room for the outline beside the text: a mark over the text's top right corner that opens it,
+    under the mouse or with a tap. Opened by a click or tap it stays until a heading is chosen or something else is pressed. */
+function FloatingOutline({ outline, active, onPick }: { outline: OutlineEntry[]; active: boolean; onPick: (at: number) => void }) {
+  const [open, setOpen] = useState<false | 'hover' | 'click'>(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!active) setOpen(false); }, [active]);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', down, true); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key); };
+  }, [open]);
+  return (
+    <div className="doc-index" ref={box} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setOpen((o) => o || 'hover'); }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') setOpen((o) => (o === 'hover' ? false : o)); }}>
+      <button type="button" className="doc-index-mark" title="Contents" aria-label="Contents" aria-expanded={!!open} onClick={() => setOpen((o) => (o === 'click' ? false : 'click'))}>
+        {icon('M3 6h14M7 12h14M11 18h10')}
+      </button>
+      {open && <nav className="doc-index-menu" aria-label="Contents"><OutlineItems outline={outline} onPick={(i) => { setOpen(false); onPick(i); }} /></nav>}
+    </div>
+  );
 }
 
 /** The font color button: opens the colors; one of them colors the selected text. */

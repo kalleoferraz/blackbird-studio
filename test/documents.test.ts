@@ -19,7 +19,7 @@ const { buildSnapshotFiles } = await import('../src/snapshot/build.js');
 const { reference, note } = await import('../src/db/schema.js');
 const { newUlid } = await import('../src/db/ids.js');
 const { eq } = await import('drizzle-orm');
-const { documentLinksOf, documentTarget, headingsOf } = await import('../src/shared/documents.js');
+const { documentLinksOf, documentTarget, headingsOf, outlineOf } = await import('../src/shared/documents.js');
 const { audioJobsIdle, stopAudioJobs } = await import('../src/audio/jobs.js');
 const { closeResizePool } = await import('../src/library/pool.js');
 
@@ -226,6 +226,11 @@ describe('documents', () => {
     assert.deepEqual(headingsOf('# One\n## *Two* ##\n#### four\n```\n# code\n```\n### <span style="color:red">Red</span> [site](https://x.y)\n# one'), ['One', 'Two', 'Red site']);
     const target = documentTarget(ids.a!, 'Song (a) & call');
     assert.deepEqual(documentLinksOf(`[x](${target}) \`[y](doc:${ids.b})\``), [{ documentId: ids.a, heading: 'Song (a) & call' }]);
+  });
+
+  it('outlines a document: every H1 to H3 in order, repeated ones too, none from code', () => {
+    const text = ['# Birds', 'text', '## **Songs** [@Smith20]', '```', '# not a heading', '```', '### Night', '#### too deep', '## Songs', '#'].join('\n');
+    assert.deepEqual(outlineOf(text), [{ level: 1, text: 'Birds' }, { level: 2, text: 'Songs' }, { level: 3, text: 'Night' }, { level: 2, text: 'Songs' }]);
   });
 
   it('does not bring removed default groups back', async () => {

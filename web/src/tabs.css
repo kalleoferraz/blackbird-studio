@@ -54,6 +54,9 @@
 .centre > .script-col.away { visibility: hidden; }
 .centre.split > .center-col { grid-row: 1; padding-left: 16px; padding-right: 16px; }
 .centre.split > .script-col[data-faces] { padding-left: 16px; }
+/* The divider of two columns lies on the line between them, to the right of the left one's scrollbar. */
+.col-split { grid-row: 1; justify-self: start; width: 7px; margin-left: -1px; z-index: 6; cursor: col-resize; touch-action: none; }
+.col-split:hover, body.resizing .col-split:active { background: color-mix(in srgb, var(--primary) 45%, transparent); }
 .vt-split { flex: none; display: grid; place-items: center; width: 38px; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); }
 .vt-split .flat-icon { width: 16px; height: 16px; fill: currentColor; }
 .vt-split.on { color: var(--primary); }

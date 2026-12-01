@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activate, addScript, applyAddress, canAddScript, canMove, cutsIn, closeTabs, fitTabs, groupsOf, joinGroups, moveTab, neighbourId, onlyAction, readViews, scriptTab, shownIn, splitAt, switchStep, type Views } from '../web/src/tabs.ts';
+import { activate, addScript, applyAddress, canAddScript, canMove, cutsIn, closeTabs, fitTabs, groupsOf, joinGroups, moveDivider, moveTab, neighbourId, onlyAction, readViews, scriptTab, shownIn, splitAt, switchStep, type Views } from '../web/src/tabs.ts';
 
 const one: Views = { tabs: [{ id: 'a', kind: 'script', segmentId: 's1' }], active: 'a', lastScript: 'a' };
 
@@ -162,4 +162,12 @@ test('tabs take no more than they show, and script views leave room to documents
   assert.deepEqual(fitTabs([[40], [300], [300]], 200, 80), [80, 80, 80]);
   // Two script views grow in turn.
   assert.deepEqual(fitTabs([script, script], 450, 80), [200, 200]);
+});
+
+test('a divider moves width between the two columns beside it, down to the least width', () => {
+  assert.deepEqual(moveDivider([500, 500], 1, 100, 320), [600, 400]);
+  assert.deepEqual(moveDivider([500, 500], 1, -400, 320), [320, 680]);
+  assert.deepEqual(moveDivider([400, 400, 400], 2, 300, 320), [400, 480, 320]);
+  assert.deepEqual(moveDivider([300, 500], 1, -50, 320), [300, 500]);
+  assert.deepEqual(moveDivider([300, 500], 1, 50, 320), [350, 450]);
 });

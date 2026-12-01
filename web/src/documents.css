@@ -1,20 +1,79 @@
 /* Documents: the list in the left panel and the document open in the centre (Bible, decision log 2026-11-29). */
 .documents-index .segment-row { padding-left: 28px; }
+/* The mark before each document: yellow while its text is unsaved */
+.doc-bullet { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.doc-bullet.unsaved { background: var(--primary); }
 .add-document { display: block; border: 0; background: none; padding: 3px 8px 6px 28px; color: var(--faint); font-size: .8rem; }
 .add-document:hover { color: var(--text); }
-.doc-view .doc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.doc-view .segment-title { width: 100%; }
-.doc-mode { display: flex; } .doc-mode button { border-radius: 0; font-size: .78rem; padding: 3px 10px; color: var(--muted); background: none; }
+/* Only the text scrolls: the title and the tools stay. The outline stands at the left of the text where the view is
+   wide enough. */
+.center-col.doc-view:not(.off) { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.doc-view .doc { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; container-type: inline-size; }
+.doc-view .doc.has-outline { max-width: 960px; }
+.doc-grid { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.doc-head, .doc-bar { flex: none; }
+.doc-bar { position: relative; z-index: 3; }
+.doc-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 80px; }
+.doc-outline { display: none; flex-direction: column; align-items: stretch; overflow-y: auto; border-left: 2px solid var(--line); }
+.doc-outline button, .doc-index-menu button { flex: none; display: block; border: 0; border-radius: 0 6px 6px 0; background: none; padding: 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: .8rem; color: var(--muted); }
+.doc-outline button:hover, .doc-index-menu button:hover { color: var(--text); background: var(--panel2); }
+.doc-view :is(.doc-outline, .doc-index-menu) .l1 { color: var(--text); font-weight: 600; }
+.doc-view :is(.doc-outline, .doc-index-menu) .l2 { padding-left: 20px; } .doc-view :is(.doc-outline, .doc-index-menu) .l3 { padding-left: 32px; }
+/* Without room beside the text, the outline opens from a mark floating over the text's top right corner */
+/* --edge is the view's padding at the right: the text's scrollbar goes out to the view's edge, clear of the mark */
+.doc-view { --edge: 32px; }
+.centre.split > .doc-view { --edge: 16px; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .script .centre > .doc-view { --edge: 12px; } }
+.doc-scroll { margin-right: calc(-1 * var(--edge)); padding-right: var(--edge); }
+.doc-index { position: absolute; top: 100%; right: min(0px, 18px - var(--edge)); display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
+.doc-index-mark { display: flex; padding: 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); opacity: .9; }
+.doc-index-mark:hover, .doc-index-mark[aria-expanded="true"] { color: var(--text); opacity: 1; }
+.doc-index-menu { display: flex; flex-direction: column; align-items: stretch; width: max-content; min-width: 180px; max-width: min(320px, 100%); max-height: min(50vh, 360px); overflow-y: auto; overscroll-behavior: contain; padding: 6px 6px 6px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.doc-index-menu button { min-height: 30px; }
+@container (min-width: 700px) {
+  .doc-grid { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .doc.has-outline .doc-grid { grid-template-columns: 190px minmax(0, 1fr); column-gap: 20px; }
+  .doc.has-outline .doc-head { grid-area: 1 / 2; }
+  .doc-index { display: none; }
+  .doc-scroll { margin-right: 0; padding-right: 0; }
+  .doc.has-outline .doc-outline { display: flex; grid-area: 2 / 1 / 4 / 2; align-self: start; max-height: calc(100% - 22px); margin: 6px 0 0; }
+  .doc.has-outline .doc-bar { grid-area: 2 / 2; }
+  .doc.has-outline .doc-scroll { grid-area: 3 / 2; }
+}
+/* Too little height to hold the tools in place (a phone held sideways): the view scrolls as a whole. */
+@media (max-height: 500px) {
+  .script .center-col.doc-view:not(.off) { display: block; overflow-y: auto; padding-top: 0; padding-bottom: 40px; }
+  .doc-view .doc { display: block; width: auto; padding-top: 10px; }
+  .doc-text :is(h1, h2, h3) { scroll-margin-top: 84px; }
+  .doc-scroll { overflow: visible; padding-bottom: 0; }
+  .doc-bar { position: sticky; top: 0; background: var(--bg); }
+}
+@media (max-height: 500px) {
+  @container (min-width: 700px) { .doc.has-outline .doc-outline { position: sticky; top: 8px; max-height: calc(100dvh - 140px); } }
+}
+.script.m-land .doc-view .doc { width: auto; margin-right: 0; }
+/* Where the field cannot grow with its text, it fills the room for the text and scrolls by itself. */
+@supports not (field-sizing: content) {
+  .doc-body:has(> .doc-markdown), .doc-markdown { height: 100%; }
+  .doc-scroll { padding-bottom: 14px; margin-right: 0; padding-right: 0; }
+  .doc-index { right: 18px; }
+}
+/* The title, and at its right the two views and Save */
+.doc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.doc-view .doc-head > .segment-title { flex: 1; width: auto; min-width: 0; margin-bottom: 0; overflow-wrap: anywhere; }
+.doc-view .doc-head > input.segment-title { margin-left: -5px; } /* its words start where the text does */
+.doc-head > button, .doc-mode { flex: none; }
+.doc-mode { display: flex; } .doc-mode button { display: flex; align-items: center; border-radius: 0; padding: 6px 8px; color: var(--muted); background: none; }
 .doc-mode button:first-child { border-radius: 6px 0 0 6px; } .doc-mode button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
 .doc-mode button.on { background: var(--panel2); color: var(--text); }
-.doc-tools { position: sticky; top: -22px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 0; margin-bottom: 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.doc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 0; margin-bottom: 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .doc-tools button { min-width: 30px; padding: 3px 7px; border-color: transparent; background: none; color: var(--muted); }
 .doc-tools button:hover { color: var(--text); background: var(--panel2); }
 .doc-tools .t-bold { font-weight: 700; } .doc-tools .t-italic { font-style: italic; } .doc-tools .t-strike { text-decoration: line-through; }
 .doc-tools .sep { width: 1px; height: 18px; background: var(--line); margin: 0 5px; }
 .doc-conflict { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--alert); border-radius: 6px; }
-.doc-markdown { display: block; min-height: 55vh; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.6; field-sizing: content; }
-.doc-text { min-height: 55vh; outline: 0; line-height: 1.65; overflow-wrap: anywhere; }
+.doc-markdown { display: block; min-height: 40vh; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.6; field-sizing: content; }
+.doc-text { min-height: 40vh; outline: 0; line-height: 1.65; overflow-wrap: anywhere; }
 .doc-text > :first-child { margin-top: 0; }
 .doc-text h1 { font-size: 1.45rem; } .doc-text h2 { font-size: 1.22rem; } .doc-text h3 { font-size: 1.06rem; } .doc-text h1, .doc-text h2, .doc-text h3 { margin: 1.2em 0 .5em; }
 .doc-text p { margin: .6em 0; } .doc-text li > p { margin: .15em 0; } .doc-text ul, .doc-text ol { padding-left: 1.5em; }

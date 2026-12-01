@@ -222,6 +222,14 @@ export function switchStep(e: { code: string; altKey: boolean; ctrlKey: boolean;
   return e.shiftKey ? -1 : 1;
 }
 
+/** The widths of side by side columns after the divider before column `at` is moved by `dx`: none gets under `least`. */
+export function moveDivider(widths: readonly number[], at: number, dx: number, least: number): number[] {
+  const left = widths[at - 1]!, right = widths[at]!;
+  // A column that is already narrower can only grow.
+  const by = Math.max(Math.min(0, least - left), Math.min(dx, Math.max(0, right - least)));
+  return widths.map((w, i) => (i === at - 1 ? w + by : i === at ? w - by : w));
+}
+
 // ---- the width of the tabs ------------------------------------------------------
 
 /** What a tab would take to show its content: a script view has several paths, from the shortest to the fullest. */

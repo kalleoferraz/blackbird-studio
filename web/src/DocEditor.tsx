@@ -4,13 +4,14 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import {
-  commonmark, imageSchema, liftListItemCommand, linkSchema, remarkPreserveEmptyLinePlugin, sinkListItemCommand, toggleEmphasisCommand,
+  commonmark, headingSchema, hrSchema, imageSchema, liftListItemCommand, linkSchema, paragraphSchema, remarkPreserveEmptyLinePlugin, sinkListItemCommand, toggleEmphasisCommand,
   toggleStrongCommand, turnIntoTextCommand, wrapInBlockquoteCommand, wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark';
 import { gfm, insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
 import { history, redoCommand, undoCommand } from '@milkdown/kit/plugin/history';
 import { clipboard } from '@milkdown/kit/plugin/clipboard';
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state';
+import type { EditorView } from '@milkdown/kit/prose/view';
 import { $prose, callCommand } from '@milkdown/kit/utils';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
 import '@milkdown/kit/prose/tables/style/tables.css';
@@ -24,6 +25,34 @@ const COMMANDS = {
   bullets: wrapInBulletListCommand, numbers: wrapInOrderedListCommand, quote: wrapInBlockquoteCommand,
   indent: sinkListItemCommand, outdent: liftListItemCommand, table: insertTableCommand, undo: undoCommand, redo: redoCommand,
 };
+
+/** Puts a dividing line after the block the cursor is in (before it, when that is an empty paragraph); writing goes on below the line. */
+function insertDivider(ctx: Ctx) {
+  const view = ctx.get(editorViewCtx);
+  const { state } = view;
+  const { $to } = state.selection;
+  const empty = $to.depth === 1 && $to.parent.type === paragraphSchema.type(ctx) && !$to.parent.content.size;
+  const at = !$to.depth ? $to.pos : empty ? $to.before(1) : $to.after(1);
+  const line = hrSchema.type(ctx).create();
+  let tr = state.tr.insert(at, line);
+  const below = at + line.nodeSize;
+  if (tr.doc.nodeAt(below)?.type !== paragraphSchema.type(ctx)) tr = tr.insert(below, paragraphSchema.type(ctx).create());
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, below + 1)).scrollIntoView());
+}
+
+/** A new line out of a heading is normal text, wherever in the heading it is broken (Enter or Shift+Enter). */
+function breakHeading(ctx: Ctx, view: EditorView, e: KeyboardEvent): boolean {
+  if (e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !view.editable) return false;
+  if (view.state.selection.$from.parent.type !== headingSchema.type(ctx)) return false;
+  const tr = view.state.tr.deleteSelection();
+  const { $from } = tr.selection;
+  const paragraph = paragraphSchema.type(ctx);
+  // At the start of its words the heading moves down and the empty line comes above it.
+  if (!$from.parentOffset && $from.parent.content.size) tr.insert($from.before(), paragraph.create());
+  else tr.split($from.pos, 1, [{ type: paragraph }]);
+  view.dispatch(tr.scrollIntoView());
+  return true;
+}
 
 export default function DocEditor({ projectId, initial, readOnly, onChange, handle }: {
   projectId: string; initial: string; readOnly: boolean; onChange: (textMd: string) => void; handle: Ref<EditorHandle>;
@@ -55,7 +84,7 @@ export default function DocEditor({ projectId, initial, readOnly, onChange, hand
         context = ctx;
         ctx.set(rootCtx, host);
         ctx.set(defaultValueCtx, toEditor(projectId, initial));
-        ctx.update(editorViewOptionsCtx, (o) => ({ ...o, editable: () => !locked.current, attributes: { class: 'doc-text', spellcheck: 'true' } }));
+        ctx.update(editorViewOptionsCtx, (o) => ({ ...o, editable: () => !locked.current, attributes: { class: 'doc-text', spellcheck: 'true' }, handleKeyDown: (view, e) => breakHeading(ctx, view, e) }));
         ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: '-' as const, rule: '-' as const, emphasis: '_' as const, listItemIndent: 'one' as const, handlers: { ...o.handlers, fontColor: colorHandler } as typeof o.handlers }));
       })
       // Without the plugin that writes empty lines as `<br />` into the Markdown.
@@ -75,7 +104,8 @@ export default function DocEditor({ projectId, initial, readOnly, onChange, hand
     const focus = () => act((ctx) => ctx.get(editorViewCtx).focus());
     return {
       run: (format: Format) => {
-        if (format === 'h1' || format === 'h2' || format === 'h3') editor.current?.action(callCommand(wrapInHeadingCommand.key, Number(format[1])));
+        if (format === 'divider') act(insertDivider);
+        else if (format === 'h1' || format === 'h2' || format === 'h3') editor.current?.action(callCommand(wrapInHeadingCommand.key, Number(format[1])));
         else editor.current?.action(callCommand(COMMANDS[format].key));
         focus();
       },

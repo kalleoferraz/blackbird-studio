@@ -28,7 +28,7 @@ import { Timeline } from './Timeline.tsx';
 import { MobileLanesPanel } from './MobileLanes.tsx';
 import { Playbacks } from './playbacks.ts';
 import { ViewTabs } from './ViewTabs.tsx';
-import { activate, activeTab, addScript, applyAddress, canAddScript, closeTabs, groupOf, groupsOf, hashOf, joinGroups, MIN_COLUMN, moveTab, neighbourId, newTabId, patchScript, readViews, scriptTab, shownIn, splitAt, switchStep, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
+import { activate, activeTab, addScript, applyAddress, canAddScript, closeTabs, groupOf, groupsOf, hashOf, joinGroups, MIN_COLUMN, moveDivider, moveTab, neighbourId, newTabId, patchScript, readViews, scriptTab, shownIn, splitAt, switchStep, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
 import { LibPlayContext, LibraryPlayer, type LibTrack } from './libplayer.ts';
 import { FileInfoPanel } from './Library.tsx';
 import { IntegrationsDialog } from './Integrations.tsx';
@@ -276,6 +276,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   for (const t of views.tabs) if (t.kind === 'doc' && visible.has(t.id)) visitedDocs.current.add(t.docId);
   // With no script on screen the script stops; beside a document, it goes on.
   const covered = !views.tabs.some((t) => t.kind === 'script' && visible.has(t.id));
+  // The columns' shares of the width, once a divider was moved; not saved, and another number of groups starts even.
+  const [shares, setShares] = useState<number[] | null>(null);
+  if (shares && shares.length !== groups.length) setShares(null);
 
   // ---- playheads: one for each script view; the navigation bar shows that of the view shown ----
   const [playbacks] = useState(() => new Playbacks());
@@ -477,7 +480,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   // In a stable order, so that moving a tab does not move its view in the page (it would lose its scroll position).
   const mounted = [...views.tabs].sort((a, b) => a.id.localeCompare(b.id));
   const columnStyle = (t: ViewTab) => (splitOn ? { gridColumn: groupOf(t) + 1, borderLeft: groupOf(t) ? '1px solid var(--line)' : undefined } : undefined);
-  const columnsStyle = splitOn ? { gridTemplateColumns: `repeat(${groups.length}, minmax(0, 1fr))` } : undefined;
+  const columnsStyle = splitOn ? { gridTemplateColumns: shares?.length === groups.length ? sharedColumns(shares) : `repeat(${groups.length}, minmax(0, 1fr))` } : undefined;
   // A changed arrangement is used like a switch of views, unless nothing is to be shown anew.
   const rearrange = (next: Views) => { if (next.active === viewsRef.current.active) setViews(next); else switchTo(next.active, next); };
 
@@ -547,7 +550,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} readOnly={!!readOnly}
             onPick={() => showView('script')}
             onStory={setStory} onOpenSegment={openSegment} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); reloadSegments(); }} />
-          : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} readOnly={!!readOnly} onGroups={setDocuments} onOpen={openDocument}
+          : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} dirty={dirtyDocs} readOnly={!!readOnly} onGroups={setDocuments} onOpen={openDocument}
             onDeleted={(ids) => {
               const gone = views.tabs.filter((t) => t.kind === 'doc' && ids.includes(t.docId)).map((t) => t.id);
               for (const id of ids) { visitedDocs.current.delete(id); unsaved.docs.delete(id); }
@@ -599,9 +602,10 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             <DocumentView key={t.id} projectId={projectId} docId={t.docId} active={visible.has(t.id)}
               hotkeys={visible.has(t.id) && (t.id === views.active || shownTab.kind !== 'doc')}
               style={columnStyle(t)} onFocus={() => focusView(t.id)}
-              groups={documents} readOnly={!!readOnly} notes={notes} story={story} onClose={closeDocument} onGroups={setDocuments} onOpenDocument={openDocument}
+              groups={documents} readOnly={!!readOnly} notes={notes} story={story} onGroups={setDocuments} onOpenDocument={openDocument}
               spot={spot?.docId === t.docId ? spot : null} onLive={onLive} onDirty={markDirty} onSaved={() => { void loadProject(); void loadNotes(); void loadDocuments(); }} />
           ))}
+          {splitOn && groups.slice(1).map((_, i) => <ColumnDivider key={i} at={i + 1} onChange={setShares} />)}
         </div>
         <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} readOnly={!!readOnly}
           onCharacters={() => { void loadCharacters(); void loadNotes(); void loadProject(); }} onError={setError} openDialog={openEditor}
@@ -654,6 +658,37 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
     'sep',
     ...accountItems(o.onAccount, o.onLogout),
   ];
+}
+
+const sharedColumns = (shares: number[]) => shares.map((s) => `minmax(${MIN_COLUMN}px, ${s}fr)`).join(' ');
+
+/** The divider before a column of a split view: dragged, it shares the width anew between the two columns beside it. */
+function ColumnDivider({ at, onChange }: { at: number; onChange: (shares: number[] | null) => void }) {
+  const start = (e: RPointerEvent<HTMLDivElement>) => {
+    if (e.button) return;
+    e.preventDefault();
+    const handle = e.currentTarget, centre = handle.parentElement!;
+    // The header over the columns moves with them.
+    const rows = [centre, centre.parentElement!.querySelector<HTMLElement>(':scope > .viewtabs')];
+    const x0 = e.clientX, widths = getComputedStyle(centre).gridTemplateColumns.split(' ').map(parseFloat);
+    let latest: number[] | null = null;
+    const move = (m: PointerEvent) => {
+      if (m.clientX === x0 && !latest) return;
+      latest = moveDivider(widths, at, m.clientX - x0, MIN_COLUMN);
+      for (const row of rows) if (row) row.style.gridTemplateColumns = sharedColumns(latest);
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move); handle.removeEventListener('lostpointercapture', up);
+      document.body.classList.remove('resizing');
+      if (latest) onChange(latest);
+    };
+    handle.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing');
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('lostpointercapture', up);
+  };
+  return <div className="col-split" role="separator" aria-orientation="vertical" style={{ gridColumn: at + 1 }}
+    onPointerDown={start} onDoubleClick={() => onChange(null)} title="Drag to resize (double-click to even out)" />;
 }
 
 /** A draggable divider between a side panel and the writing panel; the width is remembered in the browser. */

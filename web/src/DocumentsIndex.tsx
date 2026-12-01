@@ -9,8 +9,8 @@ type Doc = DocGroup['documents'][number];
 interface Removal { title: string; message: string; url: string; ids: string[]; offerFiles: boolean }
 
 /** The left panel's Documents tab: groups of documents, arranged like the script's index. */
-export function DocumentsIndex({ projectId, groups, currentId, readOnly, onGroups, onOpen, onDeleted, onChanged, onError }: {
-  projectId: string; groups: DocGroup[]; currentId?: string; readOnly: boolean; onGroups: (g: DocGroup[]) => void;
+export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, onGroups, onOpen, onDeleted, onChanged, onError }: {
+  projectId: string; groups: DocGroup[]; currentId?: string; /** Documents with unsaved text. */ dirty: ReadonlySet<string>; readOnly: boolean; onGroups: (g: DocGroup[]) => void;
   onOpen: (id: string) => void; onDeleted: (documentIds: string[]) => void; onChanged: () => void; onError: (m: string) => void;
 }) {
   const [collapsed, setCollapsed] = useLocalState<string[]>(`docs-collapsed-${projectId}`, []);
@@ -95,6 +95,8 @@ export function DocumentsIndex({ projectId, groups, currentId, readOnly, onGroup
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => { e.stopPropagation(); if (drag.current?.id !== d.id) drop(g, i + 1); }}
                 onClick={() => { if (editing !== d.id) onOpen(d.id); }}>
+                <span className={'doc-bullet' + (dirty.has(d.id) ? ' unsaved' : '')}
+                  {...(dirty.has(d.id) ? { role: 'img', 'aria-label': 'Unsaved changes', title: 'Unsaved changes' } : { 'aria-hidden': true })} />
                 {editing === d.id ? <NameInput value={d.title} max={200} onDone={(v) => { setEditing(null); if (v && v !== d.title) patchDoc(d.id, { title: v }); }} />
                   : <span className="title" title={d.title} onDoubleClick={() => !readOnly && setEditing(d.id)}>{d.title}</span>}
                 {!readOnly && <MenuButton className="more" items={docMenu(g, d, i)} title="Document options">⋯</MenuButton>}

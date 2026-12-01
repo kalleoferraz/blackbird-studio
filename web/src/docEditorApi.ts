@@ -1,4 +1,4 @@
-export type Format = 'bold' | 'italic' | 'strike' | 'text' | 'h1' | 'h2' | 'h3' | 'bullets' | 'numbers' | 'quote' | 'indent' | 'outdent' | 'table' | 'undo' | 'redo';
+export type Format = 'bold' | 'italic' | 'strike' | 'text' | 'h1' | 'h2' | 'h3' | 'bullets' | 'numbers' | 'quote' | 'indent' | 'outdent' | 'table' | 'divider' | 'undo' | 'redo';
 
 /** What the document view asks of the formatted editor. Links are given in stored form (`file:<id>`, `doc:<id>`, web addresses). */
 export interface EditorHandle {
