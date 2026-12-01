@@ -15,7 +15,7 @@ import { MAX_UPLOAD, removeFiles, storeFile, type AssetRow } from '../library/fi
 import { usageOf } from './library.js';
 import { chapterIndexLabel } from '../library/managed.js';
 import { storylineName, takeKind } from '../library/storyline.js';
-import { renameStorylineFolders, storylineState } from '../library/storyline-sync.js';
+import { placeStorylineTakes, renameStorylineFolders, storylineState } from '../library/storyline-sync.js';
 import { accessTo, accessToEntity, checkId } from './access.js';
 import { assetLoudness, autoLevel, measureBytes, saveLoudness } from './levels.js';
 import { authenticate } from './auth-routes.js';
@@ -195,7 +195,10 @@ export function registerStoryRoutes(app: FastifyInstance): void {
         const storyline = await storylineState(tx, projectId);
         const extra = (await fn(tx, projectId)) ?? {};
         // A new title or order renames the Storyline folders with it.
-        putBack = await renameStorylineFolders(tx, projectId, storyline);
+        const folders = await renameStorylineFolders(tx, projectId, storyline);
+        putBack = folders;
+        const takes = await placeStorylineTakes(tx, projectId);
+        putBack = async () => { await takes.undo(); await folders(); };
         await touchProject(tx, projectId, userId(request));
         return { ...(await storyOf(tx, projectId)), ...extra };
       });
@@ -350,8 +353,11 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     kind: 'segment' | 'scene' | 'cue',
     id: string,
     fn: (tx: Tx, segmentId: string) => Promise<Record<string, unknown> | void>,
+    /** The change can alter scene folders (a scene added, split, joined, removed or renamed, a cue moved to another scene). */
+    placeTakes = false,
   ) {
-    return inTransaction(async (tx) => {
+    let putBack: (() => Promise<void>) | undefined;
+    try { return await inTransaction(async (tx) => {
       const access = await accessToEntity(tx, userId(request), kind, id, { edit: true });
       let segmentId = id;
       if (kind === 'scene') segmentId = (await tx.select({ s: scene.segmentId }).from(scene).where(eq(scene.id, id)).limit(1))[0]!.s;
@@ -364,22 +370,27 @@ export function registerStoryRoutes(app: FastifyInstance): void {
           .limit(1))[0]!.s;
       }
       const extra = (await fn(tx, segmentId)) ?? {};
+      // The takes follow their scenes' folders.
+      if (placeTakes) putBack = (await placeStorylineTakes(tx, access.projectId, segmentId)).undo;
       await touchProject(tx, access.projectId, userId(request));
       return { ...(await segmentContent(tx, segmentId)), ...extra };
-    });
+    }); } catch (e) {
+      await putBack?.();
+      throw e;
+    }
   }
 
   app.post('/api/segments/:id/scenes', small, async (request, reply) => {
     const id = checkId((request.params as { id: string }).id);
     const label = optString(asBody(request.body), 'label', 100, { allowNull: true });
-    const result = await segmentWrite(request, 'segment', id, async (tx) => ({ created: await newScene(tx, id, undefined, label || null) }));
+    const result = await segmentWrite(request, 'segment', id, async (tx) => ({ created: await newScene(tx, id, undefined, label || null) }), true);
     return reply.code(201).send(result);
   });
 
   app.post('/api/scenes/:id/split', small, async (request, reply) => {
     const id = checkId((request.params as { id: string }).id);
     const beforeCueId = checkId(asBody(request.body).beforeCueId);
-    const result = await segmentWrite(request, 'scene', id, async (tx) => ({ created: await splitScene(tx, id, beforeCueId) }));
+    const result = await segmentWrite(request, 'scene', id, async (tx) => ({ created: await splitScene(tx, id, beforeCueId) }), true);
     return reply.code(201).send(result);
   });
 
@@ -389,17 +400,17 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (label === undefined) throw badRequest('invalid_label');
     return segmentWrite(request, 'scene', id, async (tx) => {
       await tx.update(scene).set({ label: label || null, updatedAt: new Date() }).where(eq(scene.id, id));
-    });
+    }, true);
   });
 
   app.post('/api/scenes/:id/merge-previous', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    return segmentWrite(request, 'scene', id, (tx) => mergeWithPrevious(tx, id));
+    return segmentWrite(request, 'scene', id, (tx) => mergeWithPrevious(tx, id), true);
   });
 
   app.delete('/api/scenes/:id', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    return segmentWrite(request, 'scene', id, (tx) => deleteScene(tx, id));
+    return segmentWrite(request, 'scene', id, (tx) => deleteScene(tx, id), true);
   });
 
   // ---- cues -------------------------------------------------------------------------
@@ -464,7 +475,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const afterCueId = body.afterCueId === undefined || body.afterCueId === null ? null : checkId(body.afterCueId);
     return segmentWrite(request, 'cue', id, async (tx) => {
       await moveCue(tx, id, sceneId, afterCueId);
-    });
+    }, true);
   });
 
   // ---- clips ------------------------------------------------------------------------

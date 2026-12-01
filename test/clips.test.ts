@@ -164,13 +164,13 @@ describe('clips', () => {
     const rec = (data: Buffer) => call('ann', 'POST', `/api/cues/${cueId}/recording`, data, { 'content-type': 'application/octet-stream' });
     const r = await rec(mp3);
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.match(r.body.path, /^Storyline\/01 - [^/]+\/01 - [^/]+\/01\.\d{4} - [^/]+ - Splash \(R1\)\.mp3$/);
+    assert.match(r.body.path, /^Storyline\/01 - [^/]+\/01 - [^/]+\/S1(?: - [^/]+)?\/\d{4}\.R1 - [^/]+ - Splash\.mp3$/);
     const cue = cueOf(r.body, cueId);
     assert.equal(cue.clipId, r.body.created);
     assert.equal(cue.clips[0].origin, 'human-recorded');
     assert.ok(Math.abs(cue.lengthMs - 2000) < 100, String(cue.lengthMs));
     const again = await rec(Buffer.from(await encodeWavToMp3(wavFile({ seconds: 1, seed: 22, sampleRate: 44100, channels: 1 }))));
-    assert.match(again.body.path, / \(R2\)\.mp3$/);
+    assert.match(again.body.path, /\/\d{4}\.R2 - [^/]+ - Splash\.mp3$/);
     assert.equal(cueOf(again.body, cueId).clips.length, 2);
     assert.equal((await call('cy', 'POST', `/api/cues/${cueId}/recording`, mp3, { 'content-type': 'application/octet-stream' })).status, 404);
     assert.equal((await rec(Buffer.from('not audio at all'))).status >= 400, true);
@@ -268,6 +268,14 @@ describe('clips', () => {
     await call('ann', 'PATCH', `/api/segments/${sg.id}`, { title: sg.title });
     await call('ann', 'PATCH', `/api/chapters/${ch.id}`, { title: ch.title });
     assert.equal(await where(), first);
+    // The scene's folder follows its label (2026-12-01).
+    const sceneId = (await call('ann', 'GET', `/api/segments/${sg.id}`)).body.scenes.find((s: any) => s.cues.some((c: any) => c.id === cueId)).id;
+    const label = (await call('ann', 'GET', `/api/segments/${sg.id}`)).body.scenes.find((s: any) => s.id === sceneId).label;
+    assert.equal((await call('ann', 'PATCH', `/api/scenes/${sceneId}`, { label: 'Night by the river' })).status, 200);
+    assert.match(await where(), /\/S\d+ - Night by the river\/[^/]+$/);
+    assert.equal(name(await where()), name(first));
+    await call('ann', 'PATCH', `/api/scenes/${sceneId}`, { label });
+    assert.equal(await where(), first);
   });
 
   it('says where a take came from', async () => {
@@ -290,12 +298,12 @@ describe('clips', () => {
     const wav = wavFile({ seconds: 2, seed: 51, sampleRate: 48000, channels: 1, bits: 24 });
     const r = await call('ann', 'POST', `/api/cues/${cueId}/recording`, wav, { 'content-type': 'application/octet-stream' });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.match(r.body.path, /Wav take \(R1\)\.wav$/);
+    assert.match(r.body.path, /\/\d{4}\.R1 - [^/]+ - Wav take\.wav$/);
     assert.ok(Math.abs(cueOf(r.body, cueId).lengthMs - 2000) < 100);
     await audioJobsIdle();
     const row = (await withDb((db) => db.execute(sql`SELECT status, lightweight_path AS lw FROM asset WHERE project_id = ${ids.p} AND path = ${r.body.path}`)) as any)[0][0];
     assert.equal(row.status, 'ready');
-    assert.match(row.lw, /Wav take \(R1\)\.mp3$/);
+    assert.match(row.lw, /\/\d{4}\.R1 - [^/]+ - Wav take\.mp3$/);
   });
 
   it('lets an unplayed take be deleted from the library, but not the one a cue plays', async () => {

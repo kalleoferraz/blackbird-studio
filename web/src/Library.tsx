@@ -11,6 +11,13 @@ import { LibPlayContext } from './libplayer.ts';
 export const LIBRARY_CHANGED = 'library-changed';
 
 const KIND_ICON: Record<string, string> = { image: '🖼', audio: '♪', video: '▶', document: '📄', other: '▫' };
+/** The icon of a file: by kind, with MIDI files (stored as "other") shown as a keyboard. */
+const MIDI_ICON = (
+  <svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="1.3" aria-label="MIDI" style={{ verticalAlign: '-0.125em' }}>
+    <rect x="1.5" y="2.5" width="13" height="11" rx="1" /><path d="M5.8 13.5V8.5M10.2 13.5V8.5" />
+    <path d="M4.6 2.5h2.4v6H4.6zM9 2.5h2.4v6H9z" fill="currentColor" stroke="none" />
+  </svg>);
+const fileIcon = (f: { kind: string; name: string }) => (/\.midi?$/i.test(f.name) ? MIDI_ICON : KIND_ICON[f.kind]);
 const ROOT: LibFolder = { name: '/', path: '', managed: true, writable: true };
 const MOVE_TYPE = 'application/x-blackbird-asset';
 
@@ -260,7 +267,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
                 {file.fileState === 'missing' && <span className="lib-missing" role="img" aria-label="File missing" title="The file is missing: it is listed in the project but its bytes are not here. Re-upload it from the menu.">!</span>}
                 <span className="note-icons"><AssetNoteIcons assetId={file.id} /></span>
                 <button className="tree-main" onClick={() => (file.kind === 'audio' ? playFile(file) : setPreview(file))} title={file.usage?.length ? `Used by ${file.usage.join(', ')}` : file.name}>
-                  <span className="tree-icon">{file.kind === 'image' ? <img src={assetUrl(file.id, file.hasLightweight)} alt="" loading="lazy" /> : KIND_ICON[file.kind]}</span>
+                  <span className="tree-icon">{file.kind === 'image' ? <img src={assetUrl(file.id, file.hasLightweight)} alt="" loading="lazy" /> : fileIcon(file)}</span>
                   <span className="grow"><span className="lib-name">{file.name}</span>
                     <span className="muted small lib-meta">{formatBytes(file.size)}{file.width ? ` · ${file.width}×${file.height}` : ''}{file.durationMs ? ` · ${formatDuration(file.durationMs)}` : ''}{file.usage?.length ? ` · ${file.usage.join(', ')}` : ''}
                     {(file.status === 'pending' || file.status === 'processing') && <span className="lib-status working"> · <span className="spinner" aria-hidden /> {file.format === 'wav' ? 'making the MP3…' : 'preparing…'}</span>}

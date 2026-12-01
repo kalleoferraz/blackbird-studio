@@ -1,19 +1,21 @@
 /**
- * Keeps the Storyline folders named after their chapter and segment when a title or the order changes
+ * Keeps the Storyline folders named after their chapter, segment and scene when a title or the order changes
  * (Bible, section 6, Storyline naming).
  *
- * A folder belongs to the segment whose takes use its files. Folders made earlier may carry older names, so the
- * name alone decides only where it agrees with those takes, or where no take uses the files any more.
- * Files keep their names; only the folders they are in change.
+ * Every file a take uses lives in its scene's folder (2026-12-01): placeStorylineTakes moves it there when the
+ * scene's folder name changes or its cue moves to another scene, and gives a name of an earlier rule the current
+ * one. Files no take uses stay where they are, except in a segment folder whose name changes (renameStorylineFolders:
+ * a folder belongs to the segment whose takes use its files, or, when none do, the one its name agrees with).
  */
 import { and, eq, like } from 'drizzle-orm';
+import { inTransaction, withDb } from '../db/client.js';
 import type { Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { asset, chapter, clip, cue, scene, segment } from '../db/schema.js';
+import { asset, chapter, clip, cue, project, scene, segment } from '../db/schema.js';
 import { blobStore, PATH_MAX } from '../storage/blob-store.js';
 import { dirOf, join, renameDerived, splitName, type AssetRow } from './files.js';
 import { STORYLINE, chapterIndexLabel } from './managed.js';
-import { sanitizePart, storylineFolder } from './storyline.js';
+import { migratedTakeName, sanitizePart, sceneFolder, storylineFolder } from './storyline.js';
 
 const lower = (s: string) => s.toLowerCase();
 
@@ -72,41 +74,28 @@ export async function storylineState(q: Q, projectId: string): Promise<Storyline
   return { names, owners };
 }
 
+interface Wanted { a: AssetRow; folder: string; base: string }
 interface Move { a: AssetRow; to: string; toLight: string | null }
 
 /**
- * Moves the files of every segment whose folder name the change altered. Runs inside the change's transaction;
- * returns how to put the disk back should the transaction fail.
+ * Moves (and renames) files of the Storyline. Runs inside the change's transaction; returns how to put the disk back
+ * should the transaction fail. `all` is every file of the Storyline (for the names in use).
  */
-export async function renameStorylineFolders(q: Q, projectId: string, before: StorylineState): Promise<() => Promise<void>> {
+async function relocate(q: Q, projectId: string, all: AssetRow[], wanted: Wanted[]): Promise<() => Promise<void>> {
   const undone: (() => Promise<void>)[] = [];
   const undo = async () => { for (const step of undone.splice(0).reverse()) await step().catch(() => undefined); };
-  if (before.owners.size === 0) return undo;
-  const after = await folderNames(q, projectId);
-  const files = await filesInStoryline(q, projectId);
-  const target = (a: AssetRow): string | null => {
-    const owner = before.owners.get(lower(dirOf(a.path)));
-    if (!owner) return null;
-    const was = before.names.get(owner)?.folder;
-    const is = after.get(owner)?.folder;
-    // A removed segment's files stay where they are, and so do folders whose name this change did not alter.
-    return is && is !== was && is !== dirOf(a.path) ? is : null;
-  };
-  const moving = files.filter((a) => target(a) !== null);
-  if (moving.length === 0) return undo;
+  if (wanted.length === 0) return undo;
 
   // Names in use by the files that stay; a moved file that would clash gets " (2)", " (3)", ...
-  const ids = new Set(moving.map((a) => a.id));
-  const used = new Set(files.filter((a) => !ids.has(a.id)).flatMap((a) => [a.path, a.lightweightPath]).filter((p): p is string => !!p).map(lower));
-  const moves: Move[] = moving.map((a) => {
-    const folder = target(a)!;
-    const { base, ext } = splitName(a.path.slice(a.path.lastIndexOf('/') + 1));
+  const ids = new Set(wanted.map((w) => w.a.id));
+  const used = new Set(all.filter((a) => !ids.has(a.id)).flatMap((a) => [a.path, a.lightweightPath]).filter((p): p is string => !!p).map(lower));
+  const moves: Move[] = wanted.map(({ a, folder, base }) => {
+    const { base: was, ext } = splitName(a.path.slice(a.path.lastIndexOf('/') + 1));
     for (let n = 1; ; n++) {
       const name = n === 1 ? base + ext : `${base} (${n})${ext}`;
       const to = join(folder, name);
-      const light = a.lightweightPath
-        ? n === 1 ? a.lightweightPath.slice(a.lightweightPath.lastIndexOf('/') + 1) : renameDerived(a.lightweightPath.slice(a.lightweightPath.lastIndexOf('/') + 1), to, a.mediaKind)
-        : null;
+      const lightName = a.lightweightPath ? a.lightweightPath.slice(a.lightweightPath.lastIndexOf('/') + 1) : null;
+      const light = lightName ? (n === 1 && base === was ? lightName : renameDerived(lightName, to, a.mediaKind)) : null;
       const toLight = light ? join(folder, light) : null;
       if (used.has(lower(to)) || (toLight && used.has(lower(toLight)))) continue;
       if (to.length > PATH_MAX || (toLight && toLight.length > PATH_MAX)) throw new Error(`The path is too long: ${to}`);
@@ -127,9 +116,11 @@ export async function renameStorylineFolders(q: Q, projectId: string, before: St
     if (from.light && to.light) await moveBytes(from.light, to.light);
     await q.update(asset).set({ path: to.path, lightweightPath: to.light, updatedAt: new Date() }).where(eq(asset.id, m.a.id));
   };
-  /** Removes the folders left empty, segment folders first. */
+  /** Removes the folders left empty, deepest first, up to (not including) the Storyline folder. */
   const sweep = async (dirs: string[]) => {
-    for (const d of [...new Set([...dirs, ...dirs.map(dirOf)])].sort((x, y) => y.length - x.length)) {
+    const all = new Set<string>();
+    for (let d of dirs) while (d.startsWith(STORYLINE + '/')) { all.add(d); d = dirOf(d); }
+    for (const d of [...all].sort((x, y) => y.length - x.length)) {
       if (await blobs.removeEmptyDir(projectId, d)) undone.push(() => blobs.mkdir(projectId, d));
     }
   };
@@ -152,4 +143,82 @@ export async function renameStorylineFolders(q: Q, projectId: string, before: St
     throw e;
   }
   return undo;
+}
+
+/**
+ * Moves the files of every segment folder whose name the change altered (files directly in it: older takes and
+ * files no take uses). Runs inside the change's transaction; returns how to put the disk back.
+ */
+export async function renameStorylineFolders(q: Q, projectId: string, before: StorylineState): Promise<() => Promise<void>> {
+  if (before.owners.size === 0) return async () => undefined;
+  const after = await folderNames(q, projectId);
+  const files = await filesInStoryline(q, projectId);
+  const target = (a: AssetRow): string | null => {
+    const owner = before.owners.get(lower(dirOf(a.path)));
+    if (!owner) return null;
+    const was = before.names.get(owner)?.folder;
+    const is = after.get(owner)?.folder;
+    // A removed segment's files stay where they are, and so do folders whose name this change did not alter.
+    return is && is !== was && is !== dirOf(a.path) ? is : null;
+  };
+  const wanted = files.flatMap((a) => {
+    const folder = target(a);
+    return folder ? [{ a, folder, base: splitName(a.path.slice(a.path.lastIndexOf('/') + 1)).base }] : [];
+  });
+  return relocate(q, projectId, files, wanted);
+}
+
+/**
+ * Puts every file a take uses in its scene's folder, under the current naming rule (the scene folders, 2026-12-01).
+ * With `segmentId`, only the takes of that segment. Safe to repeat; runs inside the change's transaction and returns
+ * how to put the disk back. A file used by takes in several scenes stays in any of their folders it is already in.
+ */
+export async function placeStorylineTakes(q: Q, projectId: string, segmentId?: string): Promise<{ undo: () => Promise<void>; moved: number }> {
+  const files = await filesInStoryline(q, projectId);
+  if (files.length === 0) return { undo: async () => undefined, moved: 0 };
+  const uses = await q
+    .select({ assetId: clip.assetId, origin: clip.origin, scenePos: scene.position, sceneLabel: scene.label,
+      segPos: segment.position, segTitle: segment.title, chapterPos: chapter.position, chapterTitle: chapter.title, intro: chapter.introductory })
+    .from(clip)
+    .innerJoin(asset, eq(asset.id, clip.assetId))
+    .innerJoin(cue, eq(cue.id, clip.cueId))
+    .innerJoin(scene, eq(scene.id, cue.sceneId))
+    .innerJoin(segment, eq(segment.id, scene.segmentId))
+    .innerJoin(chapter, eq(chapter.id, segment.chapterId))
+    .where(and(eq(asset.projectId, projectId), like(asset.path, `${STORYLINE}/%`), segmentId ? eq(segment.id, segmentId) : undefined));
+  if (uses.length === 0) return { undo: async () => undefined, moved: 0 };
+  const introCount = (await q.select({ id: chapter.id }).from(chapter).where(and(eq(chapter.projectId, projectId), eq(chapter.introductory, true)))).length;
+  const byAsset = new Map<string, { folders: string[]; origin: string }>();
+  for (const u of uses) {
+    const folder = `${storylineFolder(chapterIndexLabel(u.chapterPos, u.intro, introCount), u.chapterTitle, u.segPos, u.segTitle)}/${sceneFolder(u.scenePos, u.sceneLabel)}`;
+    const e = byAsset.get(u.assetId) ?? { folders: [], origin: u.origin };
+    e.folders.push(folder);
+    byAsset.set(u.assetId, e);
+  }
+  const wanted: Wanted[] = [];
+  for (const a of files) {
+    const e = byAsset.get(a.id);
+    if (!e) continue;
+    const dir = dirOf(a.path);
+    const folder = e.folders.find((f) => lower(f) === lower(dir)) ?? e.folders[0]!;
+    const { base } = splitName(a.path.slice(a.path.lastIndexOf('/') + 1));
+    const next = migratedTakeName(base, e.origin) ?? base;
+    if (folder !== dir || next !== base) wanted.push({ a, folder, base: next });
+  }
+  return { undo: await relocate(q, projectId, files, wanted), moved: wanted.length };
+}
+
+/** Startup task: every project's takes into their scene folders, under the current names (2026-12-01). */
+export async function placeAllStorylineTakes(log?: { info(o: unknown, m?: string): void; error(o: unknown, m?: string): void }): Promise<void> {
+  const ids = await withDb((db) => db.select({ id: project.id }).from(project));
+  for (const { id } of ids) {
+    let undo: (() => Promise<void>) | undefined;
+    try {
+      const moved = await inTransaction(async (tx) => { const r = await placeStorylineTakes(tx, id); undo = r.undo; return r.moved; });
+      if (moved) log?.info({ project: id, moved }, 'Storyline takes moved into their scene folders');
+    } catch (e) {
+      await undo?.();
+      log?.error({ project: id, err: e }, 'Could not move the Storyline takes into their scene folders');
+    }
+  }
 }

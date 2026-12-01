@@ -1,9 +1,10 @@
 /**
  * Where a take made in a cue goes (Bible, section 6, Storyline naming):
- *   Storyline/{chapter index} - {chapter}/{segment no.} - {segment}/{scene no.}.{MMSS} - {lane} - {text} ({R|G}{n}).ext
+ *   Storyline/{chapter index} - {chapter}/{segment no.} - {segment}/S{scene no.}[ - {scene label}]/{MMSS}.{R|G}{n} - {lane} - {text}.ext
  * Title parts are plain ASCII: the chapter and segment at most 80 characters, the lane at most 10, the cue's text at most 30.
  * R marks a recorded take, G a generated one (text to speech, sound effect, music or voice changer); n counts the
- * cue's takes of that kind (2026-11-20).
+ * cue's takes of that kind (2026-11-20). Each scene has its own folder, and the kind and number follow the time,
+ * before the lane (2026-12-01).
  */
 import { and, count, eq, inArray, like } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
@@ -16,6 +17,8 @@ const PART_MAX = 10;
 export const TEXT_PART_MAX = 30;
 /** Chapter and segment titles are kept whole up to here, which leaves the path within its 255 characters (2026-11-28). */
 export const TITLE_PART_MAX = 80;
+/** A scene's label in its folder name. */
+export const SCENE_LABEL_MAX = 40;
 
 /** Plain ASCII, no unsafe characters, at most `max` characters (10 by default); empty becomes "untitled". */
 export function sanitizePart(input: string, max = PART_MAX): string {
@@ -39,6 +42,27 @@ export const storylineFolder = (chapterIndex: string, chapterTitle: string, segm
   `${two(segmentNo)} - ${sanitizePart(segmentTitle, TITLE_PART_MAX)}`,
 ].join('/');
 
+/** A scene's folder inside its segment's: `S1`, or `S1 - {label}` when the scene has a label. */
+export const sceneFolder = (position: number, label: string | null): string => {
+  const l = label ? sanitizePart(label, SCENE_LABEL_MAX) : '';
+  return l && l !== 'untitled' ? `S${position} - ${l}` : `S${position}`;
+};
+
+/**
+ * A take's file name (without extension) under the current rule, from the earlier ones: `01.0210 - Lane - Text (G2)`
+ * (2026-11-20), `01.0210 - Lane - Text (2)` (before; the kind comes from the take's origin) and `S1.0210.G2 - Lane - Text`
+ * (2026-12-01, before the scene folders). Null when the name follows none of them (the current rule included).
+ */
+export function migratedTakeName(base: string, origin: string): string | null {
+  let m = /^S\d+\.(\d{4})\.([RG]\d+) - (.+)$/.exec(base);
+  if (m) return `${m[1]}.${m[2]} - ${m[3]}`;
+  m = /^\d{2}\.(\d{4}) - (.+) \(([RG])(\d+)\)( \(\d+\))?$/.exec(base);
+  if (m) return `${m[1]}.${m[3]}${m[4]} - ${m[2]}${m[5] ?? ''}`;
+  m = /^\d{2}\.(\d{4}) - (.+) \((\d+)\)$/.exec(base);
+  if (m) return `${m[1]}.${takeKind(origin)}${m[3]} - ${m[2]}`;
+  return null;
+}
+
 export type TakeKind = 'R' | 'G';
 /** R for a recorded take, G for every other origin (generated, voice-converted). */
 export const takeKind = (origin: string): TakeKind => (origin === 'human-recorded' ? 'R' : 'G');
@@ -56,6 +80,7 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
         text: cue.textMd,
         lane: lane.title,
         scenePos: scene.position,
+        sceneLabel: scene.label,
         segPos: segment.position,
         segTitle: segment.title,
         chapterId: chapter.id,
@@ -78,14 +103,15 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
   );
   const sec = Math.floor(row.startMs / 1000);
   const mmss = two(Math.floor(sec / 60)) + two(sec % 60);
-  const folder = storylineFolder(chapterIndexLabel(row.chapterPos, row.intro, introCount), row.chapterTitle, row.segPos, row.segTitle);
-  const stem = `${two(row.scenePos)}.${mmss} - ${sanitizePart(row.lane)} - ${sanitizePart(row.text, TEXT_PART_MAX)}`;
+  const folder = `${storylineFolder(chapterIndexLabel(row.chapterPos, row.intro, introCount), row.chapterTitle, row.segPos, row.segTitle)}/${sceneFolder(row.scenePos, row.sceneLabel)}`;
+  const head = `${mmss}.${kind}`;
+  const tail = ` - ${sanitizePart(row.lane)} - ${sanitizePart(row.text, TEXT_PART_MAX)}`;
   const origins = kind === 'R' ? ['human-recorded'] as const : ['generated', 'voice-converted'] as const;
   const have = Number((await q.select({ n: count() }).from(clip).where(and(eq(clip.cueId, cueId), inArray(clip.origin, [...origins]))))[0]?.n ?? 0);
   // Names already used in the folder (any extension, any letter case: paths compare case-insensitively).
   const taken = new Set((await q.select({ p: asset.path }).from(asset)
-    .where(and(eq(asset.projectId, row.projectId), like(asset.path, `${folder}/${stem} (${kind}%`)))).map((r) => r.p.toLowerCase().replace(/\.[^./]+$/, '')));
+    .where(and(eq(asset.projectId, row.projectId), like(asset.path, `${folder}/${head}%`)))).map((r) => r.p.toLowerCase().replace(/\.[^./]+$/, '')));
   let n = have + 1 + ahead;
-  while (taken.has(`${folder}/${stem} (${kind}${n})`.toLowerCase())) n++;
-  return { folder, base: `${stem} (${kind}${n})` };
+  while (taken.has(`${folder}/${head}${n}${tail}`.toLowerCase())) n++;
+  return { folder, base: `${head}${n}${tail}` };
 }

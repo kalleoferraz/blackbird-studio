@@ -5,6 +5,7 @@ import { runMigrations } from '../db/migrate.js';
 import { resetIfRequested } from '../db/reset.js';
 import { startAudioJobs } from '../audio/jobs.js';
 import { normalizeAllManagedFolders } from '../library/managed.js';
+import { placeAllStorylineTakes } from '../library/storyline-sync.js';
 
 const app = buildApp();
 
@@ -20,6 +21,8 @@ try {
     await bootstrapAccounts(app.log);
     // Libraries made before the managed folders were spelled Characters and Storyline are renamed here.
     await normalizeAllManagedFolders(app.log);
+    // Takes into their scene folders and under the current names (2026-12-01); later changes keep them there.
+    await placeAllStorylineTakes(app.log);
     // MP3 playback copies: put back what a restart interrupted and run the queue.
     await startAudioJobs(app.log);
   } else {

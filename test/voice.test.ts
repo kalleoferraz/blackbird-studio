@@ -201,6 +201,19 @@ describe('take file names', () => {
     assert.equal(sanitizePart('Marta Albuquerque'), 'Marta Albu');
     assert.deepEqual(['human-recorded', 'generated', 'voice-converted'].map(takeKind), ['R', 'G', 'G']);
   });
+
+  it('names scene folders and brings earlier take names to the current rule', async () => {
+    const { sceneFolder, migratedTakeName } = await import('../src/library/storyline.js');
+    assert.equal(sceneFolder(1, null), 'S1');
+    assert.equal(sceneFolder(12, 'Um conto de cantos!'), 'S12 - Um conto de cantos');
+    assert.equal(migratedTakeName('01.0210 - Narrator - Era uma vez (G2)', 'generated'), '0210.G2 - Narrator - Era uma vez');
+    assert.equal(migratedTakeName('01.0210 - Narrator - Era uma vez (G2) (2)', 'generated'), '0210.G2 - Narrator - Era uma vez (2)');
+    assert.equal(migratedTakeName('03.0005 - Melro - Oi (3)', 'human-recorded'), '0005.R3 - Melro - Oi');
+    assert.equal(migratedTakeName('S1.0210.G2 - Narrator - Era uma vez', 'generated'), '0210.G2 - Narrator - Era uma vez');
+    assert.equal(migratedTakeName('0210.G2 - Narrator - Era uma vez', 'generated'), null);
+    assert.equal(migratedTakeName('0210.G2 - Narrator - Era uma vez (2)', 'generated'), null);
+    assert.equal(migratedTakeName('my own file', 'uploaded'), null);
+  });
 });
 
 describe('voice list filters', () => {
