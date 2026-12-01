@@ -4,7 +4,7 @@
 // sound effects and music never ripple: they only stop where the next cue of their lane begins.
 import { createPortal } from 'react-dom';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, useContext } from 'react';
-import { api } from './api.ts';
+import { api, uploadFile } from './api.ts';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
 import type { Character, Clip, Cue, Lane, SegmentContent } from './types.ts';
@@ -260,7 +260,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const [generating, setGenerating] = useState<null | { cue: Cue; preset: GeneratePreset }>(null);
   const voice = useVoiceStatus();
   const runOnCue = async (method: string, url: string, body?: unknown) => {
-    try { onContent(await api<SegmentContent>(method, url, body)); } catch (e) { onError(errorText(e)); }
+    try { onContent(body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body)); } catch (e) { onError(errorText(e)); }
   };
   const answer = async (mode: 'ripple' | 'trim' | null) => {
     const a = ask; setAsk(null);

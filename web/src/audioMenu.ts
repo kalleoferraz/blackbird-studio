@@ -12,7 +12,7 @@ import type { VoiceStatus } from './voiceStatus.ts';
 
 export function audioMenuItems(cue: Cue, o: {
   nav: NavCtx | null;
-  /** Runs a change on the cue's content (POST choose-clip, DELETE clip). */
+  /** Runs a change on the cue's content (POST choose-clip, DELETE clip); a File body is sent as the request's bytes. */
   run: (method: 'POST' | 'DELETE' | 'PATCH', url: string, body?: unknown) => void;
   chooseAudio: () => void;
   /** Opens "Generate audio" with a preset; absent where it is not offered. */
@@ -34,16 +34,26 @@ export function audioMenuItems(cue: Cue, o: {
       onClick: () => { if (k.id !== cue.clipId) o.run('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: k.id }); } })),
     ...(cue.clips.length ? ['sep' as const] : []),
     { label: 'Record a take…', disabled: cue.type !== 'speech', onClick: () => o.nav?.record(cue.id) },
-    { label: 'Choose audio…', onClick: o.chooseAudio },
+    { label: 'Upload file…', onClick: () => pickAudioFile((f) => o.run('POST', `/api/cues/${cue.id}/upload?name=${encodeURIComponent(f.name)}`, f)) },
+    { label: 'Choose in Library…', onClick: o.chooseAudio },
     ...(o.transcribe && chosen && cue.type === 'speech' && !cue.text.trim()
       ? [{ label: 'Transcribe audio', disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : 'off', onClick: o.transcribe } as MenuItem] : []),
     // A sound effect opens its own dialog (prompt and settings, variations); speech and music have the Default / Custom / take submenu.
     ...(o.generate ? [cue.type === 'sfx'
       ? { label: 'Generate audio…', disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : 'off', onClick: () => o.generate!('sfx') } as MenuItem
-      : { label: 'Generate audio…', sub: (close: () => void) => createElement(GenerateSub, { cue, enabled: !!o.voice?.enabled, reason: o.voice?.reason, onPick: o.generate!, close }) } as MenuItem] : []),
+      : { label: cue.type === 'speech' ? 'Generate speech…' : 'Generate audio…', sub: (close: () => void) => createElement(GenerateSub, { cue, enabled: !!o.voice?.enabled, reason: o.voice?.reason, onPick: o.generate!, close }) } as MenuItem] : []),
     'sep',
     { label: 'Audio settings', disabled: !chosen, ...(o.panel ? { onClick: () => o.panel?.() } : { sub: (close) => chosen ? createElement(AudioSliders, { clip: chosen, run: o.run, onEnv: o.edit ? (k) => { close(); o.edit?.(k); } : undefined }) : null }) },
     { label: cue.muted ? 'Unmute audio' : 'Mute audio', disabled: !chosen, onClick: () => o.run('PATCH', `/api/cues/${cue.id}`, { muted: !cue.muted }) },
     { label: 'Remove audio', danger: true, disabled: !chosen, onClick: () => { if (chosen) o.removeAudio(); } },
   ];
+}
+
+/** Opens the file chooser for one audio file. */
+function pickAudioFile(onFile: (f: File) => void) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac,.aif,.aiff,.opus,.wma';
+  input.onchange = () => { const f = input.files?.[0]; if (f) onFile(f); };
+  input.click();
 }

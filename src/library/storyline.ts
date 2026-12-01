@@ -2,7 +2,8 @@
  * Where a take made in a cue goes (Bible, section 6, Storyline naming):
  *   Storyline/{chapter index} - {chapter}/{segment no.} - {segment}/S{scene no.}[ - {scene label}]/{MMSS}.{R|G}{n} - {lane} - {text}.ext
  * Title parts are plain ASCII: the chapter and segment at most 80 characters, the lane at most 10, the cue's text at most 30.
- * R marks a recorded take, G a generated one (text to speech, sound effect, music or voice changer); n counts the
+ * R marks a recorded take, G a generated one (text to speech, sound effect, music or voice changer), U an uploaded
+ * one (2026-12-01); n counts the
  * cue's takes of that kind (2026-11-20). Each scene has its own folder, and the kind and number follow the time,
  * before the lane (2026-12-01).
  */
@@ -63,9 +64,9 @@ export function migratedTakeName(base: string, origin: string): string | null {
   return null;
 }
 
-export type TakeKind = 'R' | 'G';
-/** R for a recorded take, G for every other origin (generated, voice-converted). */
-export const takeKind = (origin: string): TakeKind => (origin === 'human-recorded' ? 'R' : 'G');
+export type TakeKind = 'R' | 'G' | 'U';
+/** R for a recorded take, U for an uploaded one, G for the others (generated, voice-converted). */
+export const takeKind = (origin: string): TakeKind => (origin === 'human-recorded' ? 'R' : origin === 'uploaded' ? 'U' : 'G');
 
 /**
  * The folder and file name (without extension) for the next take of a kind in a cue. `ahead` counts takes of that
@@ -106,7 +107,7 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
   const folder = `${storylineFolder(chapterIndexLabel(row.chapterPos, row.intro, introCount), row.chapterTitle, row.segPos, row.segTitle)}/${sceneFolder(row.scenePos, row.sceneLabel)}`;
   const head = `${mmss}.${kind}`;
   const tail = ` - ${sanitizePart(row.lane)} - ${sanitizePart(row.text, TEXT_PART_MAX)}`;
-  const origins = kind === 'R' ? ['human-recorded'] as const : ['generated', 'voice-converted'] as const;
+  const origins = kind === 'R' ? ['human-recorded'] as const : kind === 'U' ? ['uploaded'] as const : ['generated', 'voice-converted'] as const;
   const have = Number((await q.select({ n: count() }).from(clip).where(and(eq(clip.cueId, cueId), inArray(clip.origin, [...origins]))))[0]?.n ?? 0);
   // Names already used in the folder (any extension, any letter case: paths compare case-insensitively).
   const taken = new Set((await q.select({ p: asset.path }).from(asset)

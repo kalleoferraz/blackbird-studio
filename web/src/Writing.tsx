@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
-import { api } from './api.ts';
+import { api, uploadFile } from './api.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
 import { formatClock, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
 import { CHARACTER_DRAG, Confirm, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
@@ -66,7 +66,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
 
   const call = async (method: string, url: string, body?: unknown) => {
     try {
-      const next = await api<SegmentContent>(method, url, body);
+      const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body);
       onContent(next);
       return next;
     } catch (e) { onError(errorText(e)); return null; }

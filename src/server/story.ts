@@ -550,13 +550,13 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     return body;
   };
 
-  /** Stores a recording under Storyline, attaches it to the cue as its next take and chooses it. */
-  async function storeRecording(request: { account?: { id: string }; query: unknown; log: { error(o: unknown): void } }, id: string, data: Buffer) {
-    const capture = captureOf(request.query as Record<string, unknown>);
+  /** Stores a recording (or, with `upload`, an uploaded file) under Storyline, attaches it to the cue as its next take and chooses it. */
+  async function storeRecording(request: { account?: { id: string }; query: unknown; log: { error(o: unknown): void } }, id: string, data: Buffer, upload?: { ext: string }) {
+    const capture = upload ? null : captureOf(request.query as Record<string, unknown>);
     const { projectId, folder, name } = await withDb(async (db) => {
       const access = await accessToEntity(db, userId(request), 'cue', id, { edit: true });
-      const where = await storylineName(db, id, 'R');
-      return { projectId: access.projectId, folder: where.folder, name: where.base + (isWav(data) ? '.wav' : '.mp3') };
+      const where = await storylineName(db, id, upload ? 'U' : 'R');
+      return { projectId: access.projectId, folder: where.folder, name: where.base + (upload ? upload.ext : isWav(data) ? '.wav' : '.mp3') };
     });
     const loudness = await measureBytes(data); // before the file joins the encoding queue
     const stored = await withDb((db) => storeFile(db, { projectId, folder, name, data, only: ['audio'], maxBytes: MAX_UPLOAD }));
@@ -566,7 +566,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (stored.asset.status === 'pending') kickAudioJobs(request.log as Parameters<typeof kickAudioJobs>[0]);
     const level = await autoLevel(projectId, id, loudness);
     return segmentWrite(request, 'cue', id, async (tx) => {
-      const created = await addClip(tx, id, { assetId: stored.asset.id, keepCueLength: false, choose: true, origin: 'human-recorded', level });
+      const created = await addClip(tx, id, { assetId: stored.asset.id, keepCueLength: false, choose: true, origin: upload ? 'uploaded' : 'human-recorded', level });
       await learnSpeechRate(tx, id, created); // a speech take teaches the project how fast it is spoken
       return { created, path: stored.asset.path };
     });
@@ -579,6 +579,18 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   app.post('/api/cues/:id/recording', { onRequest: authenticate(), bodyLimit: MAX_UPLOAD + 4096 }, async (request, reply) => {
     const id = checkId((request.params as { id: string }).id);
     return reply.code(201).send(await storeRecording(request, id, recordingOf(request.body)));
+  });
+
+  /**
+   * "Upload file…" in a cue's audio menu (2026-12-01): an audio file from the author's computer, stored under Storyline
+   * like a recording (kind U) and chosen. `name` is the file's own name, for its extension.
+   */
+  app.post('/api/cues/:id/upload', { onRequest: authenticate(), bodyLimit: MAX_UPLOAD + 4096 }, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    const name = String((request.query as Record<string, unknown>).name ?? '');
+    const ext = /\.[A-Za-z0-9]{1,5}$/.exec(name)?.[0]?.toLowerCase();
+    if (!ext) throw badRequest('invalid_name', 'The file name needs an extension, such as .wav or .mp3.');
+    return reply.code(201).send(await storeRecording(request, id, recordingOf(request.body), { ext }));
   });
 
   /**
