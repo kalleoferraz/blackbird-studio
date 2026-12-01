@@ -37,7 +37,7 @@ function TypeIcon({ type }: { type: CueType }) {
   );
 }
 /** A speaker with sound waves: the cue has audio; with a cross instead of the waves, the audio is muted. */
-function AudioIcon({ muted }: { muted?: boolean }) {
+export function AudioIcon({ muted }: { muted?: boolean }) {
   return (
     <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M2 6v4h2.5L8 13V3L4.500 6H2Z" fill="currentColor" />{muted ? <path d="M10.500 5.500l4 5M14.500 5.500l-4 5" /> : <path d="M10.500 5.500a3.500 3.500 0 0 1 0 5M12.500 3.500a6 6 0 0 1 0 9" />}

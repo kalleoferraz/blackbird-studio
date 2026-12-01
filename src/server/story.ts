@@ -702,7 +702,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
         .where(and(eq(chapter.projectId, access.projectId), eq(cue.characterId, id), eq(cue.type, 'speech')))
         .orderBy(asc(chapter.position), asc(segment.position), asc(scene.position), asc(cue.startMs), asc(lane.position));
       const ids = rows.map((r) => r.cueId);
-      const clips = ids.length ? await db.select({ cueId: clip.cueId, id: clip.id, origin: clip.origin }).from(clip).where(inArray(clip.cueId, ids)) : [];
+      const clips = ids.length ? await db.select({ cueId: clip.cueId, id: clip.id, origin: clip.origin, assetId: clip.assetId, createdAt: clip.createdAt }).from(clip).where(inArray(clip.cueId, ids)).orderBy(asc(clip.number)) : [];
       const introCount = (await db.select({ n: count() }).from(chapter).where(and(eq(chapter.projectId, access.projectId), eq(chapter.introductory, true))))[0]?.n ?? 0;
       return {
         cues: rows.map((r) => {
@@ -711,9 +711,10 @@ export function registerStoryRoutes(app: FastifyInstance): void {
           return {
             cueId: r.cueId, chapter: { index: chapterIndexLabel(r.chapterPos, r.intro, Number(introCount)), title: r.chapterTitle },
             segment: { position: r.segmentPos, title: r.segmentTitle }, scene: { position: r.scenePos, label: r.sceneLabel },
-            text: spoken.slice(0, 140), chars: spoken.length, takes: mine.length,
+            text: spoken, chars: spoken.length, takes: mine.length,
             generatedTakes: mine.filter((k) => k.origin === 'generated' || k.origin === 'voice-converted').length,
             chosenOrigin: mine.find((k) => k.id === r.clipId)?.origin ?? null,
+            clipId: r.clipId, clips: mine.map((k) => ({ id: k.id, origin: k.origin, assetId: k.assetId, createdAt: k.createdAt })),
           };
         }),
       };

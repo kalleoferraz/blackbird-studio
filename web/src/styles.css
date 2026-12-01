@@ -948,6 +948,15 @@ label.vs-check { display: flex; gap: 8px; align-items: center; margin: .5em 0; }
 /* Regenerate speeches dialog */
 .rg-tools { flex-wrap: wrap; gap: 6px; margin: 4px 0; } .rg-tools button { padding: 3px 10px; }
 .rg-list li.rg-chapter { background: var(--panel2); position: sticky; top: 0; z-index: 1; } .rg-list li input[type=checkbox] { width: auto; flex: none; }
-.rg-list li.rg-cue { padding-left: 18px; } .rg-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-list li.rg-cue { padding-left: 18px; } .rg-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .rg-text.full { white-space: normal; overflow: visible; }
+.rg-fold { border: 0; background: none; padding: 0 2px; min-height: 0; width: 18px; flex: none; color: var(--muted); line-height: 1; }
+.rg-list li.rg-seg, .rg-list li.rg-scene { padding-top: 2px; padding-bottom: 2px; min-height: 0; font-size: 0.8em; color: var(--muted); border-bottom: 0; }
+.rg-list li.rg-seg { padding-left: 18px; font-weight: 600; background: color-mix(in srgb, var(--panel) 50%, var(--panel2)); border-bottom: 1px solid var(--line); } .rg-list li.rg-scene { padding-left: 30px; font-style: italic; }
 .rg-mark { width: 22px; text-align: center; flex: none; font-weight: 700; } .rg-mark.ok { color: var(--green); } .rg-mark.bad { color: var(--danger); cursor: help; } .rg-mark.run { color: var(--primary); } .rg-mark.wait { color: var(--faint); }
-.rg-progress { margin: 6px 0; } .rg-foot { flex-wrap: wrap; gap: 8px; margin-top: 8px; } .rg-par { display: flex; gap: 6px; align-items: center; margin: 0; } .rg-par select { width: auto; }
+.rg-audio { border: 0; background: none; padding: 3px; flex: none; display: inline-grid; place-items: center; border-radius: 4px; line-height: 0; min-height: 0; }
+.rg-audio.gen { color: #7ba167; } .rg-audio.rec { color: #d9b84a; } .rg-audio.none { color: #5d5450; } button.rg-audio:hover { background: var(--line); }
+.rg-sum { margin: 8px 0 0; } .rg-progress { margin: 6px 0; } .rg-foot { flex-wrap: wrap; gap: 8px; margin-top: 8px; } .rg-par { display: flex; gap: 6px; align-items: center; margin: 0; } .rg-par select { width: auto; }
+/* Regenerate dialog while a take plays: the player bar above the backdrop, the dialog above the bar. */
+body.rg-playing .navbar { position: relative; z-index: 60; }
+body.rg-playing .backdrop:has(.rg-list) { bottom: var(--rg-bar, 0px); }
+body.rg-playing .dialog:has(.rg-list) { max-height: calc(100% - 16px); }
