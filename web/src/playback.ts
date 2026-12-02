@@ -25,6 +25,8 @@ export class PlaybackStore {
   private subs = new Set<() => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = 0;
+  /** While above 0 the clock stands still though playing: the audio under the playhead is still loading. */
+  private holding = 0;
   private flatFor: { seg: NavSegment; flat: FlatCue[]; byId: Map<string, FlatCue> } | null = null;
 
   subscribe = (fn: () => void) => { this.subs.add(fn); return () => { this.subs.delete(fn); }; };
@@ -90,6 +92,11 @@ export class PlaybackStore {
   }
 
   setRec(r: RecState | null) { this.rec = r; this.emit(); }
+  /** Keeps the clock still (still playing) until `p` settles, so a cue's first moments are not lost while its file loads. */
+  holdFor(p: Promise<unknown>) {
+    this.holding++;
+    void p.finally(() => { this.holding--; this.last = performance.now(); });
+  }
   play() { if (this.pos && !this.playing) { this.start(); this.emit(); } }
   pause() { if (this.playing) { this.stop(); this.emit(); } }
   /** The recording phase for one cue ('' when it is not the one being recorded). */
@@ -113,6 +120,7 @@ export class PlaybackStore {
   private tick() {
     const now = performance.now(), dt = now - this.last;
     this.last = now;
+    if (this.holding > 0) return;
     const d = this.current();
     if (!d || !this.pos) return; // loading: the clock waits
     const s = advance(d, this.pos, dt, this.order);

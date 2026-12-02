@@ -5,7 +5,7 @@ import type { Clip, Cue, SegmentContent } from './types.ts';
 import { Dialog, errorText } from './ui.tsx';
 
 /**
- * "Remove audio" on a cue: the chosen take comes off the cue, and the person says whether the file should also leave
+ * "Remove audio" on a cue, or "Remove take" in a take's info (the cue passed with that take as its clipId): the take comes off the cue, and the person says whether the file should also leave
  * the library (and the disk). The default is to keep it in the library.
  */
 export function RemoveAudioDialog({ cue, onContent, onError, onClose }: {
@@ -25,7 +25,7 @@ export function RemoveAudioDialog({ cue, onContent, onError, onClose }: {
     onClose();
   };
   return (
-    <Dialog title="Remove audio" onClose={onClose}>
+    <Dialog title="Remove take" onClose={onClose}>
       <p>Remove <strong>{clip.name}</strong> from this cue? You can also delete the file from the library, which removes it from the disk too.</p>
       <div className="row end">
         <button disabled={busy} onClick={onClose}>Cancel</button>

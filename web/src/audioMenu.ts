@@ -20,8 +20,8 @@ export function audioMenuItems(cue: Cue, o: {
   voice?: VoiceStatus | null;
   /** Writes the words of the chosen take into the empty text; absent where it is not offered. */
   transcribe?: () => void;
-  /** Asks what to do with the chosen audio (see RemoveAudioDialog). */
-  removeAudio: () => void;
+  /** Asks what to do with the chosen audio, or with the take `clipId` (see RemoveAudioDialog). */
+  removeAudio: (clipId?: string) => void;
   /** Opens the cue in the timeline with the envelope of a setting to edit (and the settings panel); absent where there is no timeline (a phone). */
   edit?: (kind: EnvelopeKind) => void;
   /** On a phone: opens the audio panel above the player bar (sliders and envelope) instead of the submenu. */
@@ -30,7 +30,8 @@ export function audioMenuItems(cue: Cue, o: {
   const chosen = cue.clips.find((k) => k.id === cue.clipId) ?? null;
   return [
     ...(cue.clips.length ? [{ heading: 'Takes' }] : []),
-    ...cue.clips.map((k): MenuItem => ({ label: `${takeLabel(k.origin)} ${formatTakeTime(k.createdAt)}`, checked: k.id === cue.clipId, info: (close) => createElement(TakeInfo, { clipId: k.id, lengthMs: k.lengthMs, onDone: close }),
+    ...cue.clips.map((k): MenuItem => ({ label: `${takeLabel(k.origin)} ${formatTakeTime(k.createdAt)}`, checked: k.id === cue.clipId, info: (close) => createElement(TakeInfo, { clip: k, chosen: k.id === cue.clipId, onDone: close,
+        onUse: () => o.run('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: k.id }), onRemove: () => o.removeAudio(k.id) }),
       onClick: () => { if (k.id !== cue.clipId) o.run('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: k.id }); } })),
     ...(cue.clips.length ? ['sep' as const] : []),
     { label: 'Record a take…', disabled: cue.type !== 'speech', onClick: () => o.nav?.record(cue.id) },

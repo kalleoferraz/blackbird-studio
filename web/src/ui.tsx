@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { PALETTE } from '../../src/shared/palette.ts';
 
 export type MenuItem =
-  /** `info`: an (i) at the item's right edge, with a panel beside the item (shown on hover; on touch, by tapping the (i)). */
+  /** `info`: an (i) at the item's right edge, with a panel beside the item (shown on hover; on touch, by tapping the (i)).*/
   | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: ReactNode; color?: string; info?: (close: () => void) => ReactNode }
   /** A small title above a group of items. */
   | { heading: string }

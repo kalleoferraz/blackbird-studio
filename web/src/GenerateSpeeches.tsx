@@ -3,7 +3,7 @@
 // The browser runs it, one cue at a time.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api.ts';
-import { AudioIcon } from './Writing.tsx';
+import { AudioIcon, takeShape } from './Writing.tsx';
 import { LibPlayContext } from './libplayer.ts';
 import { takeLabel } from './TakeInfo.tsx';
 import { formatTakeTime } from './format.ts';
@@ -122,9 +122,11 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   const takesIcon = (c: SpeechCue) => {
     const kind = c.clips.some((k) => isGenerated(k.origin)) ? 'gen' : c.clips.length ? 'rec' : 'none';
     const title = kind === 'gen' ? 'Has a generated take' : kind === 'rec' ? 'Has only recorded or uploaded takes' : 'No audio yet';
+    // The shape of the take the cue plays, as on the cue (the colour says whether any take is generated).
+    const shape = takeShape(c.clips.find((k) => k.id === c.clipId)?.origin);
     if (!c.clips.length) return <span className={`rg-audio ${kind}`} title={title}><AudioIcon /></span>;
     const items: MenuItem[] = [{ heading: 'Takes' }, ...c.clips.map((k): MenuItem => ({ label: `${takeLabel(k.origin)} ${formatTakeTime(k.createdAt)}`, checked: k.id === c.clipId, onClick: () => void playTake(c, k) }))];
-    return <MenuButton className={`rg-audio ${kind}`} items={items} title={`${title} – play a take`}><AudioIcon /></MenuButton>;
+    return <MenuButton className={`rg-audio ${kind}`} items={items} title={`${title} – play a take`}><AudioIcon shape={shape} /></MenuButton>;
   };
 
   return (

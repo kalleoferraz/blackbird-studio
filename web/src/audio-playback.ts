@@ -4,7 +4,7 @@ import { SoundTouchNode } from '@soundtouchjs/audio-worklet';
 import processorUrl from '@soundtouchjs/audio-worklet/processor?url';
 import { assetUrl } from './api.ts';
 import { envelopeGain, envelopeValue, sourceAt } from '../../src/shared/audio-settings.ts';
-import { posKey, type NavClip } from './nav.ts';
+import { posKey, type NavClip, type NavCue } from './nav.ts';
 import type { PlaybackStore } from './playback.ts';
 
 const STEP_MS = 30;
@@ -41,9 +41,45 @@ export class AudioPlayer {
       // A new position, or the clock has just started: time is measured from here.
       if (key !== this.stamp.key || (this.store.playing && !this.wasPlaying)) this.stamp = { key, ms: pos.ms, at: performance.now(), scene: pos.scene };
     }
+    const starting = this.store.playing && !this.wasPlaying;
     this.wasPlaying = this.store.playing;
+    if (starting) this.prime();
+    else if (!this.store.playing) this.warmAround();
     if (this.store.playing && !this.timer) this.timer = setInterval(() => this.step(), STEP_MS);
     if (!this.store.playing && this.timer) { clearInterval(this.timer); this.timer = null; this.silence(); }
+  }
+
+  /** The cues under the playhead (t from 0 to their length) and those starting within WARM_MS, at the clock's position. */
+  private around(): { c: NavCue; clip: NavClip; t: number }[] {
+    const d = this.store.current(), pos = this.store.pos;
+    const scene = d && pos ? d.scenes[pos.scene] : undefined;
+    if (!pos || !scene) return [];
+    return scene.cues.flatMap((c) => {
+      const clip = c.clip;
+      if (!clip || c.muted || this.store.recPhase(c.id)) return [];
+      const t = pos.ms - c.startMs;
+      return t >= -WARM_MS && t < Math.min(c.lengthMs, clip.lengthMs) ? [{ c, clip, t }] : [];
+    });
+  }
+  /** While paused: the files of the cues around the playhead are loaded, so playing starts at once. */
+  private warmAround() { for (const { c, clip } of this.around()) this.preload(c.id, clip); }
+  /**
+   * Playing starts: the cues already under the playhead get their elements, at the right place, and the clock waits
+   * (at most 3 s) until they can play. Before, the first moments of the first cue were lost while its file loaded.
+   */
+  private prime() {
+    const waits: Promise<void>[] = [];
+    for (const { c, clip, t } of this.around()) {
+      if (t < 0 || this.live.has(c.id)) continue;
+      const warmed = this.warm.get(c.id);
+      this.warm.delete(c.id);
+      const l: Live = warmed && warmed.url === urlOf(clip) ? warmed : { el: new Audio(urlOf(clip)), url: urlOf(clip) };
+      l.el.preload = 'auto';
+      l.el.currentTime = (clip.offsetMs + sourceAt(clip.speed, clip.speedPoints, t)) / 1000;
+      this.live.set(c.id, l);
+      if (l.el.readyState < 3) waits.push(new Promise((res) => { const done = () => res(); l.el.addEventListener('canplay', done, { once: true }); l.el.addEventListener('error', done, { once: true }); }));
+    }
+    if (waits.length) this.store.holdFor(Promise.race([Promise.all(waits), new Promise((res) => setTimeout(res, 3000))]));
   }
 
   private silence() {

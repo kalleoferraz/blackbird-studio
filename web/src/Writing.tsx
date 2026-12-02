@@ -36,11 +36,31 @@ function TypeIcon({ type }: { type: CueType }) {
     </svg>
   );
 }
-/** A speaker with sound waves: the cue has audio; with a cross instead of the waves, the audio is muted. */
-export function AudioIcon({ muted }: { muted?: boolean }) {
+/** What made a take, for the shape of the audio icon: recorded (a microphone), generated (a speaker with a star); any other audio (uploaded, chosen in the library) is the plain speaker. */
+export type TakeShape = 'recorded' | 'generated';
+export const takeShape = (origin: string | null | undefined): TakeShape | undefined =>
+  origin === 'human-recorded' ? 'recorded' : origin === 'generated' || origin === 'voice-converted' ? 'generated' : undefined;
+
+/**
+ * The cue's audio icon (2026-12-02): its shape says how the chosen take was made, its colour (set by the button) whether
+ * there is audio. The plain speaker with waves for any other audio (uploaded) and when there is no take; a cross (a slash on
+ * the microphone) when muted.
+ */
+export function AudioIcon({ muted, shape }: { muted?: boolean; shape?: TakeShape }) {
+  const speaker = <path d="M2 6v4h2.5L8 13V3L4.500 6H2Z" fill="currentColor" />;
+  const cross = <path d="M10.500 5.500l4 5M14.500 5.500l-4 5" />;
   return (
     <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2 6v4h2.5L8 13V3L4.500 6H2Z" fill="currentColor" />{muted ? <path d="M10.500 5.500l4 5M14.500 5.500l-4 5" /> : <path d="M10.500 5.500a3.500 3.500 0 0 1 0 5M12.500 3.500a6 6 0 0 1 0 9" />}
+      {shape === 'recorded' ? <>
+        <rect x="5.6" y="1.5" width="4.8" height="8" rx="2.4" fill="currentColor" />
+        <path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.3v2.2M5.6 14.5h4.8" />
+        {muted && <path d="M2.2 2.2l11.6 11.6" />}
+      </> : <>
+        {speaker}
+        {muted ? cross
+          : shape === 'generated' ? <path d="M12.3 4.3Q12.7 7.6 15.8 8Q12.7 8.4 12.3 11.7Q11.9 8.4 8.8 8Q11.9 7.6 12.3 4.3Z" fill="currentColor" strokeWidth="0.8" />
+          : <path d="M10.500 5.500a3.500 3.500 0 0 1 0 5M12.500 3.500a6 6 0 0 1 0 9" />}
+      </>}
     </svg>
   );
 }
@@ -103,7 +123,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
       {confirm && <Confirm title={confirm.title} message={confirm.message} confirmLabel={confirm.label} danger onConfirm={confirm.run} onClose={() => setConfirm(null)} />}
-      {generating && <GenerateDialog cue={generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
+      {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
     </div>
     </GenerateCtx.Provider>
   );
@@ -339,7 +359,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     generate: openGenerate ? (p) => openGenerate(cue, p) : undefined, voice,
     transcribe: capture && !transcribing ? () => capture.transcribe(cue.id) : undefined,
     chooseAudio: () => setPicking({ cue, colour: colour.toLowerCase() === '#000000' ? '#EDE4DC' : colour }),
-    removeAudio: () => setRemoving(cue),
+    removeAudio: (clipId) => setRemoving(clipId ? { ...cue, clipId } : cue), // the dialog removes the cue's clipId
     edit: isMobile ? undefined : (kind) => editCueAudio(cue.id, kind),
     panel: isMobile ? (kind) => editCueAudio(cue.id, kind) : undefined, // no timeline on a phone: the panel above the player bar
   });
@@ -442,8 +462,8 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
                   onKeyDown={(e) => { if (e.key === 'Enter') commitLen(); if (e.key === 'Escape') setEditLen(null); }} />
               ) : drafting ? <span className="len">–</span> : readOnly ? <span className={'len' + estimated}>{formatTenths(cue.lengthMs)}</span> : (
                 <MenuButton className={'len' + estimated} items={lengthMenu} title={`${formatSeconds(cue.lengthMs)}${cue.lengthAuto ? ' · follows the text (auto)' : ''}`}>{formatTenths(cue.lengthMs)}</MenuButton>)}
-              {showAudio && (readOnly ? <span className={audioClass} title={audioName}><AudioIcon muted={cue.muted} /></span> :
-                <MenuButton className={audioClass} items={audioMenu} title={audioName}><AudioIcon muted={cue.muted} /></MenuButton>)}
+              {showAudio && (readOnly ? <span className={audioClass} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></span> :
+                <MenuButton className={audioClass} items={audioMenu} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></MenuButton>)}
             </div>
           </div>
         </div>

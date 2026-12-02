@@ -53,6 +53,16 @@ input.inline { background: transparent; border: 1px solid transparent; padding: 
 .menu-info { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: none; border-radius: 50%; color: var(--muted); }
 .menu-info.open { background: #33282a; color: var(--primary); }
 @media (hover: hover) { .menu-info:hover { background: #33282a; color: var(--primary); } }
+.take-player { display: flex; align-items: center; gap: 8px; padding: 8px 0 2px; }
+.take-wave { flex: 1; min-width: 0; height: 30px; cursor: pointer; display: block; }
+.take-play { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; background: none; border-radius: 50%; color: var(--muted); min-height: 0; }
+@media (hover: hover) { .take-play:hover { background: #33282a; color: var(--primary); } }
+.take-play.on, .take-play.on:hover { background: var(--primary); color: var(--on-primary); }
+.take-acts { margin-top: 10px; gap: 8px; }
+.take-acts button { background: none; padding: 4px 12px; }
+.take-acts .take-remove { color: var(--danger); border-color: var(--danger); }
+.take-acts .take-use { color: var(--primary); border-color: var(--primary); }
+.take-acts .take-use:disabled { opacity: .45; }
 .menu-item.open .menu-hint { color: var(--primary); }
 .tree-row.marked { background: rgba(239,155,11,.18); box-shadow: inset 2px 0 0 var(--primary); border-radius: 4px; }
 .menu.menu-sub.take-pop { width: 320px; padding: 4px 10px 10px; font-size: .9rem; cursor: default; }

@@ -88,6 +88,17 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         .catch(() => setSegments((was) => { const next = { ...was }; delete next[id]; return next; }));
     }
   };
+  // A take whose file is still being prepared (a recorded WAV getting its MP3 copy) shows as ready once the server is done:
+  // its segment is read again every 2 s until none is left, so lists that need ready takes (the voice changer) see it.
+  const preparing = Object.values(segments).filter((c) => c.scenes.some((sc) => sc.cues.some((q) => q.clips.some((k) => k.status === 'pending' || k.status === 'processing'))))
+    .map((c) => c.segment.id).sort().join(',');
+  useEffect(() => {
+    if (!preparing) return;
+    const t = setTimeout(() => {
+      for (const id of preparing.split(',')) void api<SegmentContent>('GET', `/api/segments/${id}`).then(setContent).catch(() => undefined);
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [preparing, segments, setContent]);
   const [characters, setCharacters] = useState<Character[]>([]);
   const [error, setError] = useState('');
   const [leftW, setLeftW] = useLocalState('rs.leftW', 280);
@@ -224,7 +235,30 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   }, [projectId]);
   useEffect(loadPlaceholder, [loadPlaceholder]);
   const refreshAfterEdit = () => { void loadProject(); void loadStory(); void loadNotes(); loadPlaceholder(); };
-  const onContent = (c: SegmentContent) => { setContent(c); refreshAfterEdit(); };
+  /**
+   * After a cue gets new audio (a take generated, recorded, uploaded or chosen), the script plays from that cue (2026-12-02).
+   * Only for one cue at a time, so a batch (Generate speeches) does not keep moving the playhead.
+   */
+  const playChanged = (was: SegmentContent | undefined, c: SegmentContent) => {
+    if (!was) return;
+    const before = new Map(was.scenes.flatMap((sc) => sc.cues).map((q) => [q.id, q.clipId]));
+    const changed: { scene: number; ms: number }[] = [];
+    c.scenes.forEach((sc, si) => sc.cues.forEach((q) => { if (q.clipId && before.has(q.id) && before.get(q.id) !== q.clipId) changed.push({ scene: si, ms: q.startMs }); }));
+    if (changed.length !== 1) return;
+    const at = changed[0]!;
+    const go = (tries: number) => {
+      const store = playbackNow.current;
+      if (store.wantedSegment() !== c.segment.id) return;
+      if (store.rec) { if (tries > 0) setTimeout(() => go(tries - 1), 100); return; } // the recording panel is still closing
+      store.seek({ segmentId: c.segment.id, scene: at.scene, ms: at.ms });
+      store.play();
+    };
+    setTimeout(() => go(20), 0);
+  };
+  const onContent = (c: SegmentContent, autoPlay = true) => {
+    if (autoPlay) playChanged(segmentsRef.current[c.segment.id], c);
+    setContent(c); refreshAfterEdit();
+  };
   // On a phone, changing segment must not add history steps (Back would walk through segments instead of panels).
   const openSegment = (id: string) => {
     if (!isMobile) { go(`/p/${projectId}/s/${id}`); return; }
@@ -492,7 +526,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     <ShowFileContext.Provider value={showFile}>
     <NavContext.Provider value={nav}>
     <CaptureContext.Provider value={capture.context}>
-    <ContentSink.Provider value={(c) => { if (segmentsRef.current[c.segment.id]) onContent(c); else refreshAfterEdit(); }}>
+    <ContentSink.Provider value={(c) => { if (segmentsRef.current[c.segment.id]) onContent(c, false); else refreshAfterEdit(); }}>
     <LibPlayContext.Provider value={playLib}>
     <NotesContext.Provider value={notesInfo}>
     <PlaceholderContext.Provider value={placeholder}>
