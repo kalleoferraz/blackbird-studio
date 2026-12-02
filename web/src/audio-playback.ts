@@ -81,6 +81,11 @@ export class AudioPlayer {
     }
     if (waits.length) this.store.holdFor(Promise.race([Promise.all(waits), new Promise((res) => setTimeout(res, 3000))]));
   }
+  /** Holds the clock until the elements can play (or 3 s have passed). */
+  private holdUntilReady(els: HTMLAudioElement[]) {
+    const waits = els.map((el) => new Promise<void>((res) => { const done = () => res(); el.addEventListener('canplay', done, { once: true }); el.addEventListener('error', done, { once: true }); }));
+    this.store.holdFor(Promise.race([Promise.all(waits), new Promise((res) => setTimeout(res, 3000))]));
+  }
 
   private silence() {
     for (const l of this.live.values()) this.release(l);
@@ -150,6 +155,8 @@ export class AudioPlayer {
         l.el.currentTime = want;
         this.live.set(c.id, l);
         void l.el.play().catch(() => undefined);
+        // A cue starting now whose file cannot play yet holds the clock (at most 3 s), so its first moments are not lost.
+        if (t < 500 && l.el.readyState < 3) this.holdUntilReady([l.el]);
       } else {
         if (Math.abs(l.el.currentTime - want) > DRIFT_S) l.el.currentTime = want;
         if (l.el.paused && !l.el.ended) void l.el.play().catch(() => undefined);
@@ -171,6 +178,15 @@ export class AudioPlayer {
         if (l.routed.node) { l.routed.node.playbackRate.value = rate; l.routed.node.pitch.value = 2 ** (cents / 1200); }
         l.routed.gain.gain.value = volume;
       } else l.el.volume = Math.min(1, volume);
+    }
+    // The first cues of the next scene are loaded before the playhead gets there.
+    const next = d.scenes[pos.scene + 1];
+    const left = scene.lengthMs - now;
+    if (next && left <= WARM_MS) {
+      for (const c of next.cues) {
+        if (!c.clip || c.muted || c.startMs > WARM_MS - left) continue;
+        upcoming.add(c.id); this.preload(c.id, c.clip);
+      }
     }
     for (const [id, l] of this.live) if (!active.has(id)) { this.release(l); this.live.delete(id); }
     for (const id of this.warm.keys()) if (!upcoming.has(id)) this.warm.delete(id);
