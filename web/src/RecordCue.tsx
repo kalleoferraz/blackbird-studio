@@ -1,6 +1,7 @@
 // The record bar: records straight away, can be paused, listened to and recorded over from a mark. "Record cue" makes a new
 // speech cue without a character from the take and has its words written into the cue; a take for an existing cue is only
-// added to it. Recording from the timeline runs the playhead along and ends with the review dialog, to trim the take.
+// added to it. Recording from the timeline runs the playhead along. Every recording ends with the review dialog, to trim
+// the take (2026-12-02; before, only one started from the timeline).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { api, uploadFile } from './api.ts';
@@ -42,7 +43,7 @@ export interface Sync {
   end: () => void;
 }
 /** A take for an existing cue; `timeline` when it was started there. */
-export interface TakeTarget { cueId: string; timeline?: { text: string; sync: Sync } }
+export interface TakeTarget { cueId: string; text?: string; timeline?: { text: string; sync: Sync } }
 type Target = { sceneId: string; afterCueId: string | null } | TakeTarget;
 /** The part of a take to keep. */
 interface Keep { fromMs: number; toMs: number }
@@ -74,7 +75,7 @@ export function useCaptureController(o: { prepare: () => boolean; onContent: (c:
   const panel = {
     transcription: into ? undefined : { wanted, available: voice?.enabled !== false, onChange: setWanted },
     sync: into?.timeline?.sync,
-    review: into?.timeline && { text: into.timeline.text },
+    review: { text: into ? into.timeline?.text ?? into.text ?? '' : '' },
     onClose: () => setTarget(null),
     save: async (take: Take, keep: Keep) => {
       if (!target) return;

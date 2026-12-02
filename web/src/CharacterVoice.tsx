@@ -2,7 +2,7 @@
 // clone one from the Voice Samples folder, and the "Voice Settings": directions as text plus sliders.
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentSink } from './contentSink.ts';
-import { RegenerateDialog } from './RegenerateSpeeches.tsx';
+import { GenerateSpeechesDialog } from './GenerateSpeeches.tsx';
 import { ApiError, api, uploadFile } from './api.ts';
 import type { Character, LibFile, LibListing, SegmentContent, VoiceSettings } from './types.ts';
 import { Confirm, Dialog, errorText, useLocalState, Message } from './ui.tsx';
@@ -176,7 +176,7 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
           aria-label="Play the selected cue in this voice" onClick={() => void tryIt()}>
           {trying ? <span className="ic-wait">…</span> : playing ? ICON.stop : ICON.sample}</button>
         <button type="button" className="voice-ic voice-try" disabled={!canEdit || !v || !!pending || trying}
-          title={v ? 'Regenerate speeches with this voice…' : 'Choose a voice first'} aria-label="Regenerate speeches with this voice" onClick={() => setRegen(true)}>{ICON.regenerate}</button>
+          title={v ? 'Generate speeches with this voice…' : 'Choose a voice first'} aria-label="Generate speeches with this voice" onClick={() => setRegen(true)}>{ICON.regenerate}</button>
         {pending && <>
           <button type="button" className="voice-ic keep-yes" title="Save this take for the cue" aria-label="Save the take" onClick={() => void keep(true)}>{ICON.check}</button>
           <button type="button" className="voice-ic keep-no" title="Ignore this take" aria-label="Ignore the take" onClick={() => void drop()}>{ICON.exclude}</button>
@@ -189,7 +189,7 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
       {picker && <VoicePicker projectId={projectId} character={character} onClose={() => setPicker(false)} onSaved={(c) => { setPicker(false); onSaved(c); }} onCharacterChanged={onSaved} />}
       {design && <DesignDialog projectId={projectId} character={character} onClose={() => setDesign(false)} onSaved={(c) => { setDesign(false); onSaved(c); }} />}
       {clone && character.folder && <CloneDialog projectId={projectId} character={character} onClose={() => setClone(false)} onSaved={(c) => { setClone(false); onSaved(c); }} />}
-      {regen && <RegenerateDialog projectId={projectId} character={character} direction={direction.trim() || null} settings={clean(settings)} onClose={() => setRegen(false)} />}
+      {regen && <GenerateSpeechesDialog projectId={projectId} character={character} direction={direction.trim() || null} settings={clean(settings)} onClose={() => setRegen(false)} />}
       {manage && v && <ManageClone projectId={projectId} voiceId={v.id} character={character} onClose={() => setManage(false)}
         onChanged={(ch) => onSaved(ch === 'removed' ? { ...character, voice: null } : { ...character, voice: { ...v, name: ch.name } })} />}
     </section>
@@ -691,6 +691,10 @@ function DesignDialog({ projectId, character, onClose, onSaved }: { projectId: s
   const [busy, setBusy] = useState<'' | 'gen' | 'save'>('');
   const [error, setError] = useState('');
   const n = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  /** One alternative plays at a time. */
+  const playOnly = (el: HTMLAudioElement) => { for (const a of listRef.current?.querySelectorAll('audio') ?? []) if (a !== el) a.pause(); };
+  const remove = (id: string) => { setList((old) => old.filter((x) => x.generatedVoiceId !== id)); if (chosen === id) setChosen(null); };
   // Reference recordings: the audio files in the character's library folder and its Voice Samples.
   useEffect(() => {
     if (!character.folder) return;
@@ -753,14 +757,16 @@ function DesignDialog({ projectId, character, onClose, onSaved }: { projectId: s
       </div>
       {list.length > 0 && <>
         <h3 className="voice-sub">Alternatives <span className="muted small">(kept for 30 minutes; choose one to be {character.name}'s voice, or none)</span></h3>
-        <ul className="voice-list">
+        <ul className="voice-list" ref={listRef}>
           {list.map((p) => (
             <li key={p.generatedVoiceId}>
               <input type="radio" name="design-chosen" checked={chosen === p.generatedVoiceId} disabled={!!busy} onChange={() => setChosen(p.generatedVoiceId)} aria-label={`Alternative ${p.n}`} />
               <span className="sfx-n">{p.n}</span>
               <audio controls preload="auto" src={`/api/voice-previews/${p.generatedVoiceId}`} className="sample-audio grow"
-                onPlay={() => setPlayed((s) => new Set(s).add(p.generatedVoiceId))} />
+                onPlay={(e) => { playOnly(e.currentTarget); setPlayed((s) => new Set(s).add(p.generatedVoiceId)); }} />
               <span className="muted small">{[p.language, p.durationSecs ? `${p.durationSecs.toFixed(1)} s` : ''].filter(Boolean).join(' · ')}</span>
+              <button type="button" className="voice-x" disabled={!!busy} title="Remove from the list" aria-label={`Remove alternative ${p.n}`}
+                onClick={() => remove(p.generatedVoiceId)}>{ICON.exclude}</button>
             </li>))}
         </ul>
       </>}

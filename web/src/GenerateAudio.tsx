@@ -139,7 +139,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
   const valid = s.prompt.trim().length > 0 && s.prompt.length <= PROMPT_MAX;
   return (
     <Dialog title="Generate a sound effect" wide onClose={() => { if (!busy) onClose(); }}>
-      <label>Prompt <span className="muted small">({s.prompt.length}/{PROMPT_MAX}; a copy of the cue's text at first, saved for regenerating; the script text stays as it is. ElevenLabs' examples are in English, which is the safest choice.)</span>
+      <label>Prompt <span className="muted small">({s.prompt.length}/{PROMPT_MAX}; a copy of the cue's text at first, saved for the next generations; the script text stays as it is. ElevenLabs' examples are in English, which is the safest choice.)</span>
         <textarea rows={3} maxLength={PROMPT_MAX} value={s.prompt} disabled={!!busy} onChange={(e) => set({ prompt: e.target.value })} /></label>
       <div className="sfx-grid">
         <label className="vs-check"><input type="checkbox" checked={auto} disabled={!!busy} onChange={(e) => set({ durationMs: e.target.checked ? null : Math.min(30000, Math.max(500, cue.lengthMs)) })} /> Length chosen by the model</label>

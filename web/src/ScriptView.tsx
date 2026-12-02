@@ -383,8 +383,8 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     if (store.rec) { setError('Stop the recording first.'); return; }
     lib.close();
     playbacks.pauseAll(fromTimeline ? store : undefined); // anything else would be heard in the take
-    if (!fromTimeline) { store.pause(); recordTake({ cueId }); return; }
     const q = c.scenes[si]!.cues.find((x) => x.id === cueId)!;
+    if (!fromTimeline) { store.pause(); recordTake({ cueId, text: q.text }); return; }
     const start = { segmentId: c.segment.id, scene: si, ms: q.startMs };
     const sync = {
       run: (ms: number) => { store.setRec({ cueId, phase: 'rec' }); store.seekInto(start, ms); store.play(); },

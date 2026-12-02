@@ -1,4 +1,4 @@
-// "Regenerate speeches with this voice" (Bible, decision log 2026-11-23): the character's speech cues, chosen with
+// "Generate speeches with this voice" (Bible, decision log 2026-11-23; named "Regenerate" until 2026-12-02): the character's speech cues, chosen with
 // checkboxes, are spoken again with the Voice card's current settings; each new take becomes the one its cue plays.
 // The browser runs it, one cue at a time.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -23,7 +23,7 @@ type State = { s: 'queued' } | { s: 'running' } | { s: 'done' } | { s: 'failed';
 /** Errors that stop the whole run: no credits, a plan limit, the key, voice features off. */
 const FATAL = new Set(['voice_quota_exceeded', 'voice_plan', 'voice_key_invalid', 'voice_not_configured', 'no_voice']);
 
-export function RegenerateDialog({ projectId, character, direction, settings, onClose }: {
+export function GenerateSpeechesDialog({ projectId, character, direction, settings, onClose }: {
   projectId: string; character: Character; direction: string | null; settings: VoiceSettings | null; onClose: () => void;
 }) {
   const sink = useContext(ContentSink);
@@ -128,7 +128,7 @@ export function RegenerateDialog({ projectId, character, direction, settings, on
   };
 
   return (
-    <Dialog title={`Regenerate speeches with ${character.name}'s voice`} wide onClose={() => { if (!running) onClose(); }}>
+    <Dialog title={`Generate speeches with ${character.name}'s voice`} wide onClose={() => { if (!running) onClose(); }}>
       <p className="muted small">Each chosen cue gets a new take with {character.voice?.name ?? 'this voice'} and the settings now in the Voice card (saved or not); the new take becomes the one the cue plays. Earlier takes stay.</p>
       <div className="row rg-tools">
         <label className="vs-check"><input type="checkbox" checked={onlyNew} disabled={running} onChange={(e) => { setOnlyNew(e.target.checked); setAll(shown.filter((c) => c.generatedTakes > 0).map((c) => c.cueId), !e.target.checked); }} /> Only cues without a generated take</label>
@@ -178,7 +178,7 @@ export function RegenerateDialog({ projectId, character, direction, settings, on
         {running
           ? <button type="button" className="danger" onClick={() => { stop.current = true; }}>Stop</button>
           : <button type="button" onClick={onClose}>Close</button>}
-        <button type="button" className="primary" disabled={running || !chosen.length || !character.voice} onClick={() => void start()}>Regenerate selected</button>
+        <button type="button" className="primary" disabled={running || !chosen.length || !character.voice} onClick={() => void start()}>Generate selected</button>
       </div>
     </Dialog>);
 }
