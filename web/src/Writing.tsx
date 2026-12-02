@@ -1,3 +1,4 @@
+import { BalanceDialog, type BalanceRun } from './BalanceDialog.tsx';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
@@ -143,6 +144,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
   // The scene's title is stored in `label`; it is edited from the scene's "⋯" menu.
   const [label, setLabel] = useState(seg.label ?? '');
   const [editingTitle, setEditingTitle] = useState(false);
+  const [balancing, setBalancing] = useState(false);
   useEffect(() => setLabel(seg.label ?? ''), [seg.label]);
   const saveTitle = () => {
     setEditingTitle(false);
@@ -155,6 +157,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
   const menu: MenuItem[] = [
     { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
+    { label: 'Balance audio', disabled: !seg.cues.some((c) => c.clipId), onClick: () => setBalancing(true) },
     { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
     { label: 'Delete scene', danger: true, disabled: total === 1, onClick: () => setConfirm({
       title: 'Delete scene', label: 'Delete',
@@ -192,6 +195,8 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
         <span className="seg-start">{formatClock(seg.startMs)}</span>
         <span className="seg-length">{formatMinutes(seg.lengthMs)}</span>
         {!readOnly && <MenuButton className="icon" items={menu} title="Scene">⋯</MenuButton>}
+        {balancing && <BalanceDialog scope={`All lanes of scene ${seg.label || index + 1}`} onClose={() => setBalancing(false)}
+          run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>} />}
       </div>
       {(() => {
         const here = draft && draft.sceneId === seg.id ? draft : null;

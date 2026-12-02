@@ -17,7 +17,7 @@ import { chapterIndexLabel } from '../library/managed.js';
 import { storylineName, takeKind } from '../library/storyline.js';
 import { placeStorylineTakes, renameStorylineFolders, storylineState } from '../library/storyline-sync.js';
 import { accessTo, accessToEntity, checkId } from './access.js';
-import { assetLoudness, autoLevel, measureBytes, saveLoudness } from './levels.js';
+import { BALANCE_DEFAULTS, BALANCE_TARGET_MAX, BALANCE_TARGET_MIN, planBalance, assetLoudness, autoLevel, measureBytes, saveLoudness, type BalanceTargets } from './levels.js';
 import { authenticate } from './auth-routes.js';
 import {
   MAX_SCENE_MS,
@@ -952,6 +952,38 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (!row) throw new HttpError(404, 'not_found');
     return segmentWrite(request, 'segment', row.segmentId, async (tx) => {
       await shiftLaneLevel(tx, id, deltaDb);
+    });
+  });
+
+  /**
+   * Balance audio: levels the chosen takes of a scene and/or some lanes of the segment to a loudness per cue type.
+   * Body: `{ sceneId?, laneIds?, targets?: { speech, sfx, music } }` (LUFS). Answers the segment and what was done.
+   */
+  app.post('/api/segments/:id/balance', small, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    const sceneId = body.sceneId === undefined || body.sceneId === null ? undefined : checkId(body.sceneId);
+    let laneIds: string[] | undefined;
+    if (body.laneIds !== undefined && body.laneIds !== null) {
+      if (!Array.isArray(body.laneIds) || body.laneIds.length === 0 || body.laneIds.length > 200) throw badRequest('invalid_laneIds');
+      laneIds = body.laneIds.map((l) => checkId(l));
+    }
+    const targets: BalanceTargets = { ...BALANCE_DEFAULTS };
+    if (body.targets !== undefined) {
+      const t = body.targets as Record<string, unknown> | null;
+      if (!t || typeof t !== 'object') throw badRequest('invalid_targets');
+      for (const k of ['speech', 'sfx', 'music'] as const) {
+        if (!(k in t)) continue;
+        const v = t[k];
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < BALANCE_TARGET_MIN || v > BALANCE_TARGET_MAX) throw badRequest(`invalid_target_${k}`);
+        targets[k] = v;
+      }
+    }
+    const projectId = await withDb(async (db) => (await accessToEntity(db, userId(request), 'segment', id, { edit: true })).projectId);
+    const plan = await planBalance(projectId, id, { sceneId, laneIds }, targets);
+    return segmentWrite(request, 'segment', id, async (tx) => {
+      for (const c of plan.changes) await tx.update(clip).set({ gainDb: c.gainDb.toFixed(2), levelAuto: c.levelAuto }).where(eq(clip.id, c.clipId));
+      return { balanced: { changed: plan.changes.length, unchanged: plan.unchanged, unmeasured: plan.unmeasured, limited: plan.changes.filter((c) => c.levelAuto === 'limited').length } };
     });
   });
 

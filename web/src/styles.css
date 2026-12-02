@@ -970,3 +970,11 @@ label.vs-check { display: flex; gap: 8px; align-items: center; margin: .5em 0; }
 body.rg-playing .navbar { position: relative; z-index: 60; }
 body.rg-playing .backdrop:has(.rg-list) { bottom: var(--rg-bar, 0px); }
 body.rg-playing .dialog:has(.rg-list) { max-height: calc(100% - 16px); }
+
+/* Balance audio (dialog and entry points) */
+.as-row.bal { grid-template-columns: 110px 80px 1fr; margin: 6px 0; font-size: .85rem; }
+.as-row.bal input[type=number] { width: 72px; }
+.tl-bal-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; margin: 2px 0 0 4px; }
+.tl-bal-btn:hover:not(:disabled) { color: var(--text); background: var(--panel2); }
+.tl-bal-btn:disabled { opacity: .35; cursor: default; }
+.tl-lane-pop .tl-bal-row { margin-top: 8px; }

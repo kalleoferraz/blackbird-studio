@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { withDb } from '../db/client.js';
 import { asset, clip, cue, scene } from '../db/schema.js';
 import { blobStore } from '../storage/blob-store.js';
@@ -97,4 +97,39 @@ export function levelFor(l: Loudness | null, target: number): AutoLevel | null {
 export async function autoLevel(projectId: string, cueId: string, l: Loudness | null): Promise<AutoLevel | null> {
   if (l?.lufs == null) return null;
   return levelFor(l, await laneTarget(projectId, cueId));
+}
+
+/**
+ * Balance audio (feature/audio-balance): levels the chosen take of every cue in a scope to a target loudness per cue type,
+ * with the same limits as an automatic level (at most +12 dB, peak at most PEAK_CEILING_DB). The result is an ordinary level.
+ */
+export type BalanceTargets = Record<'speech' | 'sfx' | 'music', number>;
+export const BALANCE_DEFAULTS: BalanceTargets = { speech: -18, sfx: -22, music: -26 };
+export const BALANCE_TARGET_MIN = -40;
+export const BALANCE_TARGET_MAX = -6;
+
+export interface BalanceChange { clipId: string; cueId: string; laneId: string; gainDb: number; levelAuto: 'auto' | 'limited'; was: number }
+export interface BalancePlan { changes: BalanceChange[]; unmeasured: number; unchanged: number }
+
+/** The changes that balance the cues of a segment, optionally only those of one scene and/or some lanes. Muted cues and cues without a chosen take are left alone. */
+export async function planBalance(projectId: string, segmentId: string, scope: { sceneId?: string; laneIds?: string[] }, targets: BalanceTargets): Promise<BalancePlan> {
+  const conds = [eq(scene.segmentId, segmentId)];
+  if (scope.sceneId) conds.push(eq(scene.id, scope.sceneId));
+  if (scope.laneIds) conds.push(inArray(cue.laneId, scope.laneIds));
+  const rows = await withDb((db) => db
+    .select({ cueId: cue.id, laneId: cue.laneId, type: cue.type, muted: cue.muted, clipId: clip.id, assetId: clip.assetId, gainDb: clip.gainDb })
+    .from(cue)
+    .innerJoin(scene, eq(scene.id, cue.sceneId))
+    .innerJoin(clip, eq(clip.id, cue.clipId))
+    .where(and(...conds)));
+  const plan: BalancePlan = { changes: [], unmeasured: 0, unchanged: 0 };
+  for (const r of rows) {
+    if (r.muted) continue;
+    const level = levelFor(await assetLoudness(projectId, r.assetId), targets[r.type as keyof BalanceTargets] ?? targets.speech);
+    if (!level) { plan.unmeasured++; continue; }
+    const was = Number(r.gainDb);
+    if (Math.abs(level.gainDb - was) < 0.05) { plan.unchanged++; continue; }
+    plan.changes.push({ clipId: r.clipId, cueId: r.cueId, laneId: r.laneId, gainDb: level.gainDb, levelAuto: level.levelAuto, was });
+  }
+  return plan;
 }

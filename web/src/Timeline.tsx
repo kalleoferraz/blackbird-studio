@@ -17,6 +17,7 @@ import { plainMd } from './md.tsx';
 import { ENVELOPE_RANGE, LEVEL_MAX_DB, LEVEL_MIN_DB, MAX_VOLUME_POINTS, VOLUME_MAX_DB, VOLUME_MIN_DB, envelopeValue, sourceAt, type EnvelopeKind } from '../../src/shared/audio-settings.ts';
 import { AudioSliders, ENVELOPE_NAME, type AudioEdit } from './AudioSettings.tsx';
 import { RemoveAudioDialog } from './RemoveAudio.tsx';
+import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } from './BalanceDialog.tsx';
 
 const LANE_H = 54;
 const RULER_H = 22;
@@ -261,6 +262,14 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const voice = useVoiceStatus();
   const runOnCue = async (method: string, url: string, body?: unknown) => {
     try { onContent(body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body)); } catch (e) { onError(errorText(e)); }
+  };
+  const [balance, setBalance] = useState<null | { laneIds: string[] | null; scope: string }>(null);
+  const runBalance = async (targets: BalanceTargets) => {
+    try {
+      const next = await api<SegmentContent & { balanced?: BalanceResult }>('POST', `/api/segments/${content.segment.id}/balance`, { ...(balance?.laneIds ? { laneIds: balance.laneIds } : {}), targets });
+      onContent(next);
+      return next;
+    } catch (e) { onError(errorText(e)); return null; }
   };
   const answer = async (mode: 'ripple' | 'trim' | null) => {
     const a = ask; setAsk(null);
@@ -538,9 +547,12 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       <div className="tl-body" ref={scroller}>
         <div className="tl-inner" style={{ width: labelW + width }}>
           <div className="tl-labels" style={{ width: labelW }}>
-            <div className="tl-corner" style={{ height: RULER_H }} />
+            <div className="tl-corner" style={{ height: RULER_H }}>
+              <button type="button" className="tl-bal-btn" data-testid="balance-all" disabled={readOnly || !scene.cues.length}
+                title="Balance audio of all lanes" aria-label="Balance audio of all lanes" onClick={() => setBalance({ laneIds: null, scope: 'All lanes of this segment' })}><BalanceIcon /></button>
+            </div>
             {lanes.map((l, i) => <div key={l.id} className="tl-label" style={{ height: laneH[i] }} title={l.title}>
-              <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} />
+              <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} />
               <i style={{ background: laneColour(l.colour) }} />{l.title}
             </div>)}
             <div className="tl-label-grip" onPointerDown={startLabelResize} onDoubleClick={() => setLabelPref(0)} title="Drag to resize (double-click: fit the longest name)" />
@@ -583,6 +595,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
+      {balance && <BalanceDialog scope={balance.scope} run={runBalance} onClose={() => setBalance(null)} />}
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
       {ask && (
         <div className="tl-ask" role="dialog" style={{ left: Math.max(8, Math.min(window.innerWidth - 330, ask.x - 150)), bottom: window.innerHeight - ask.y + 14 }}>
@@ -673,7 +686,7 @@ export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: 
 }
 
 /** The lane level button left of a lane's name in the timeline, opening its slider. */
-function LaneLevel({ lane, content, readOnly, run }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: (method: string, url: string, body?: unknown) => void }) {
+function LaneLevel({ lane, content, readOnly, run, onBalance }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: (method: string, url: string, body?: unknown) => void; onBalance: () => void }) {
   const gains = laneGains(content, lane.id);
   const median = medianOf(gains);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -699,6 +712,7 @@ function LaneLevel({ lane, content, readOnly, run }: { lane: Lane; content: Segm
           <div className="tl-ap-head"><b>{lane.title}</b><span className="muted small">{gains.length} take{gains.length === 1 ? '' : 's'}</span></div>
           <LaneLevelRow lane={lane} content={content} readOnly={readOnly} run={run} />
           <p className="muted small">{readOnly ? 'View only.' : 'Moves every take on this lane by the same amount.'}</p>
+          {!readOnly && <div className="tl-bal-row"><button type="button" data-testid="lane-balance" onClick={() => { setAt(null); onBalance(); }}>Balance audio</button></div>}
         </div>, document.body)}
     </>
   );
