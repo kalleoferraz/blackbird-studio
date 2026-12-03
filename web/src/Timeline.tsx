@@ -10,6 +10,7 @@ import { useVoiceStatus } from './voiceStatus.ts';
 import type { Character, Clip, Cue, Lane, SegmentContent } from './types.ts';
 import { useNav, useStoreValue } from './playback.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
+import { MasterMeterView } from './MasterMeterView.tsx';
 import { InfoTip, Menu, errorText, useLocalState } from './ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
@@ -568,6 +569,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         {readOnly ? <span className="muted small">View only</span> : (
           <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)</InfoTip>)}
       </div>
+      <div className="tl-main">
       <div className="tl-body" ref={scroller}>
         <div className="tl-inner" style={{ width: labelW + width }}>
           <div className="tl-labels" style={{ width: labelW }}>
@@ -615,6 +617,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
             <Playhead sceneId={scene.id} x={x} onFrame={glide} />
           </div>
         </div>
+      </div>
+      <MasterMeterView store={nav?.store} />
       </div>
       {menu && <Menu anchor={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)}
         items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}

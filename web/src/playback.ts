@@ -1,6 +1,7 @@
 // The playhead of the Script View: one position, one clock, shared by the navigation bar and the writing panel.
 // It lives outside React state so a 10 Hz clock re-renders only what shows the time (the bar and the cue under the playhead).
 import { createContext, useContext, useSyncExternalStore } from 'react';
+import type { MasterMeter } from './master-meter.ts';
 import {
   advance, arrive, clampPos, currentIndex, flatCues, nextMove, posKey, prevMove,
   type Arrive, type FlatCue, type Level, type Move, type NavSegment, type Pos,
@@ -12,6 +13,8 @@ const TICK_MS = 100;
 export interface RecState { cueId: string; phase: 'rec' | 'paused' }
 
 export class PlaybackStore {
+  /** The level meter of the output, there once the audio has started (made by the player). */
+  meter: MasterMeter | null = null;
   pos: Pos | null = null;
   playing = false;
   /** Playback stops at the end of the scene instead of running into the next one (Follow is off: the view stays on this scene). */

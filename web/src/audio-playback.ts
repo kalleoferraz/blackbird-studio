@@ -6,13 +6,11 @@ import { assetUrl } from './api.ts';
 import { envelopeGain, envelopeValue, sourceAt } from '../../src/shared/audio-settings.ts';
 import { posKey, type NavClip, type NavCue } from './nav.ts';
 import type { PlaybackStore } from './playback.ts';
+import { MasterMeter } from './master-meter.ts';
 
 const STEP_MS = 30;
 const DRIFT_S = 0.4; // the audio is moved only when it is this far from where the clock says it should be
 const WARM_MS = 3000; // cues starting within this time are loaded in advance
-
-/** The highest the volume envelope goes (dB), 0 without one. */
-const peakDb = (c: NavClip) => (c.volumePoints?.length ? Math.max(0, ...c.volumePoints.map((p) => p[1])) : 0);
 
 const urlOf = (c: NavClip) => assetUrl(c.assetId, c.light);
 
@@ -23,6 +21,7 @@ type Live = { el: HTMLAudioElement; url: string; routed?: Routed };
 export class AudioPlayer {
   private live = new Map<string, Live>();
   private ctx: AudioContext | null = null;
+  private master: MasterMeter | null = null;
   private shifter: 'none' | 'loading' | 'ready' | 'failed' = 'none';
   private warm = new Map<string, { el: HTMLAudioElement; url: string }>();
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -98,7 +97,9 @@ export class AudioPlayer {
   }
 
   private ensureCtx(): AudioContext | null {
-    if (!this.ctx) { try { this.ctx = new AudioContext(); } catch { return null; } }
+    if (!this.ctx) {
+      try { this.ctx = new AudioContext(); this.master = new MasterMeter(this.ctx); this.store.meter = this.master; } catch { this.ctx = null; return null; }
+    }
     return this.ctx;
   }
 
@@ -116,7 +117,7 @@ export class AudioPlayer {
     if (!ctx) return;
     if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
     const src = ctx.createMediaElementSource(l.el), gain = ctx.createGain();
-    src.connect(gain); gain.connect(ctx.destination);
+    src.connect(gain); gain.connect(this.master ? this.master.input : ctx.destination);
     l.routed = { src, gain };
   }
 
@@ -165,9 +166,8 @@ export class AudioPlayer {
       const rate = clip.speed * envelopeValue(clip.speedPoints, t, 'speed');
       const cents = clip.pitchCents + envelopeValue(clip.pitchPoints, t, 'pitch');
       const pitched = clip.pitchCents !== 0 || !!clip.pitchPoints?.length;
-      const boosted = clip.gainDb + peakDb(clip) > 0;
       if (pitched) this.prepareShifter();
-      if (!l.routed && boosted) this.route(l);
+      if (!l.routed) this.route(l); // every take goes through Web Audio, so the output meter sees the whole mix (and a level above 0 dB works)
       if (pitched && this.shifter === 'ready') { if (!l.routed) this.route(l); if (l.routed && !l.routed.node) this.shift(l); }
       if (Math.abs(l.el.playbackRate - rate) > 0.001) l.el.playbackRate = rate;
       l.el.preservesPitch = !l.routed?.node;
@@ -206,6 +206,7 @@ export class AudioPlayer {
     this.timer = null;
     this.silence();
     this.warm.clear();
+    this.store.meter = null;
     void this.ctx?.close().catch(() => undefined);
   }
 }

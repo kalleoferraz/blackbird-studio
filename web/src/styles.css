@@ -1009,3 +1009,10 @@ label.bal-lift { display: flex; gap: 8px; align-items: flex-start; margin: 10px 
 .tl-ap-tip { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 2; padding: 8px 10px; background: #F6D77A; border: 1.5px solid var(--primary); border-radius: 8px; box-shadow: 0 8px 22px rgba(0, 0, 0, .5); color: #2B1A0E; font-size: .8rem; line-height: 1.4; }
 .tl-ap-info:hover .tl-ap-tip, .tl-ap-info:focus .tl-ap-tip { display: block; }
 .tl-ap-info.corner { position: relative; } .tl-ap-info.corner .tl-ap-tip { left: auto; right: 0; width: 290px; top: calc(100% + 8px); z-index: 60; }
+
+/* The master level meter beside the timeline */
+.tl-main { flex: 1; display: flex; min-height: 0; } .tl-main > .tl-body { flex: 1; min-width: 0; }
+.tl-meter { flex: none; width: 54px; position: relative; background: var(--panel); border-left: 1px solid var(--line); }
+.tl-meter canvas { display: block; width: 54px; height: 100%; }
+.tl-meter-clip { position: absolute; left: 4px; top: 2px; width: 20px; height: 9px; padding: 0; border: 1px solid var(--line); border-radius: 2px; background: rgba(240, 80, 60, .16); cursor: pointer; }
+.tl-meter-clip.on { background: #F0503C; border-color: #F0503C; }
