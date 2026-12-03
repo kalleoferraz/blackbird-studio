@@ -305,6 +305,9 @@ export const lane = mysqlTable(
     title: varchar('title', { length: 100 }).notNull(),
     colour: asciiChar('colour', { length: 7 }).notNull(), // #rrggbb, copied from the character when linked
     auto: boolean('auto').notNull().default(true), // created by the app from cues; deleted when empty; a renamed or recoloured lane stops being automatic (proposed)
+    // Mute and solo: a muted lane is not heard; while any lane of the segment is soloed, only the soloed lanes are (mute wins). Playback and the scene's audio export follow them.
+    muted: boolean('muted').notNull().default(false),
+    solo: boolean('solo').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

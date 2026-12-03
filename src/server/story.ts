@@ -153,7 +153,7 @@ async function segmentContent(tx: Q, segmentId: string) {
     segment: { id: sc.id, title: sc.title, position: sc.position, chapterId: ch.id, chapterTitle: ch.title, chapterIndex: indexLabel(ch.position, ch.introductory, introCount), projectId: pr.id },
     project: { id: pr.id, title: pr.title, type: pr.type, language: pr.language },
     scenes: outScenes,
-    lanes: lanes.map((l) => ({ id: l.id, title: l.title, colour: l.colour, characterId: l.characterId, position: l.position, auto: l.auto })),
+    lanes: lanes.map((l) => ({ id: l.id, title: l.title, colour: l.colour, characterId: l.characterId, position: l.position, auto: l.auto, muted: l.muted, solo: l.solo })),
   };
 }
 
@@ -1074,6 +1074,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const title = 'title' in body ? reqString(body, 'title', 100) : undefined;
     const colour = optString(body, 'colour', 7);
     if (colour !== undefined && (colour === null || !/^#[0-9a-fA-F]{6}$/.test(colour))) throw badRequest('invalid_colour');
+    const muted = optBool(body, 'muted'), solo = optBool(body, 'solo');
     const row = (await withDb((db) => db.select().from(lane).where(eq(lane.id, id)).limit(1)))[0];
     if (!row) throw new HttpError(404, 'not_found');
     return segmentWrite(request, 'segment', row.segmentId, async (tx) => {
@@ -1083,6 +1084,8 @@ export function registerStoryRoutes(app: FastifyInstance): void {
         set.auto = false; // a renamed lane stays (proposed); recolouring does not change this
       }
       if (colour) set.colour = colour;
+      if (muted !== undefined) set.muted = muted;
+      if (solo !== undefined) set.solo = solo;
       await tx.update(lane).set(set).where(eq(lane.id, id));
     });
   });

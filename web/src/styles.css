@@ -418,6 +418,15 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 .tl-labels { flex: none; background: var(--panel); border-right: 1px solid var(--line); box-sizing: border-box; }
 .tl-label { display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: .8rem; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 .tl-label i { flex: none; width: 4px; height: 24px; border-radius: 2px; }
+.tl-label { position: relative; } .tl-label-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-ms { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.tl-ms:not(.set) { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity .12s; }
+.tl-label:hover .tl-ms { opacity: 1; pointer-events: auto; }
+.tl-ms button { width: 18px; height: 14px; padding: 0; font-size: 9px; font-weight: 700; line-height: 1; border: 1px solid var(--line); border-radius: 3px; background: var(--panel2); color: var(--muted); cursor: pointer; }
+.tl-ms button:hover:not(:disabled) { color: var(--text); }
+.tl-ms button.m.on { background: #c0504a; border-color: #c0504a; color: #fff; } .tl-ms button.s.on { background: #3f9a4e; border-color: #3f9a4e; color: #fff; }
+.tl-ms button:disabled { cursor: default; }
+.tl-label.silent > :not(.tl-ms) { opacity: .45; } .tl-lane.silent { background: rgba(0,0,0,.15); } .tl-cue.silent { opacity: .4; }
 .tl-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; }
 .tl-canvas { position: relative; user-select: none; touch-action: none; }
 .tl-ruler { position: absolute; left: 0; right: 0; top: 0; border-bottom: 1px solid var(--line); background: var(--panel); }

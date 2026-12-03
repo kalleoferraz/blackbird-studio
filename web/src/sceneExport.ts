@@ -5,7 +5,8 @@ import { createMp3Encoder } from 'wasm-media-encoders';
 import { assetUrl } from './api.ts';
 import { envelopeGain, envelopeValue } from '../../src/shared/audio-settings.ts';
 import { safeFileName, sceneMarkdownLines } from '../../src/shared/script-markdown.ts';
-import type { Character, Scene } from './types.ts';
+import type { Character, Lane, Scene } from './types.ts';
+import { heardCues } from './nav.ts';
 
 export type ExportFormat = 'md' | 'wav' | 'mp3';
 
@@ -134,11 +135,11 @@ async function mp3Blob(audio: AudioBuffer): Promise<Blob> {
   return new Blob(parts as BlobPart[], { type: 'audio/mpeg' });
 }
 
-export async function exportScene(format: ExportFormat, scene: Scene, index: number, place: ScenePlace, characters: Character[]): Promise<void> {
+export async function exportScene(format: ExportFormat, scene: Scene, index: number, place: ScenePlace, characters: Character[], lanes: readonly Lane[]): Promise<void> {
   if (format === 'md') {
     save(new Blob([sceneMarkdown(scene, index, place, characters)], { type: 'text/markdown;charset=utf-8' }), fileName(scene, index, place, 'md'));
     return;
   }
-  const audio = await renderScene(scene);
+  const audio = await renderScene({ ...scene, cues: heardCues(scene.cues, lanes) }); // muted and solo lanes as in playback
   save(format === 'wav' ? wavBlob(audio) : await mp3Blob(audio), fileName(scene, index, place, format));
 }

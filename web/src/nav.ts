@@ -2,7 +2,19 @@
 //
 // The playhead is a position inside the open segment: a scene and a time inside that scene (ms).
 // Four levels exist in the story (chapter > segment > scene > cue); the bar moves by cue, scene and segment.
-import type { SegmentContent } from './types.ts';
+import type { Cue, Lane, SegmentContent } from './types.ts';
+
+/** The lanes not heard: the muted ones and, while any lane is soloed, every lane not soloed (mute wins over solo). */
+export function silentLanes(lanes: readonly Lane[]): Set<string> {
+  const solo = lanes.some((l) => l.solo);
+  return new Set(lanes.filter((l) => l.muted || (solo && !l.solo)).map((l) => l.id));
+}
+
+/** The cues as heard: a cue on a silent lane counts as muted (for playback, the export and the clipping estimate). */
+export function heardCues(cues: readonly Cue[], lanes: readonly Lane[]): Cue[] {
+  const silent = silentLanes(lanes);
+  return cues.map((c) => (silent.has(c.laneId) && !c.muted ? { ...c, muted: true } : c));
+}
 
 /** Past this much time inside a unit, "previous" goes to the unit's own start; before it, to the previous unit. */
 export const RESTART_MS = 3000;
@@ -26,11 +38,12 @@ function chosenClip(q: SegmentContent['scenes'][number]['cues'][number]): NavCli
 }
 
 export function toNav(c: SegmentContent): NavSegment {
+  const silent = silentLanes(c.lanes);
   return {
     id: c.segment.id,
     scenes: c.scenes.map((s) => ({
       id: s.id, startMs: s.startMs, lengthMs: s.lengthMs, label: s.label,
-      cues: s.cues.map((q) => ({ id: q.id, startMs: q.startMs, lengthMs: q.lengthMs, clip: chosenClip(q), muted: q.muted })).sort((a, b) => a.startMs - b.startMs),
+      cues: s.cues.map((q) => ({ id: q.id, startMs: q.startMs, lengthMs: q.lengthMs, clip: chosenClip(q), muted: q.muted || silent.has(q.laneId) })).sort((a, b) => a.startMs - b.startMs),
     })),
   };
 }

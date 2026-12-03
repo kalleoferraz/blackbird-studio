@@ -152,7 +152,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
   const [exportFailed, setExportFailed] = useState('');
   const runExport = (format: ExportFormat) => {
     setExporting(true);
-    exportScene(format, seg, index, place, characters)
+    exportScene(format, seg, index, place, characters, [...lanes.values()])
       .catch((e) => setExportFailed(errorText(e)))
       .finally(() => setExporting(false));
   };

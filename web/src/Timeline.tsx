@@ -9,6 +9,7 @@ import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
 import type { Character, Clip, Cue, Lane, SegmentContent } from './types.ts';
 import { useNav, useStoreValue } from './playback.ts';
+import { heardCues, silentLanes } from './nav.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
 import { clipRegions, playedClip } from './clip-regions.ts';
@@ -65,22 +66,25 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const [loaded, setLoaded] = useState<Map<string, Peaks>>(new Map());
   const justOn = useRef(false);
   const [clipNote, setClipNote] = useState<string | null>(null);
+  // Cues on muted lanes, or on lanes left out by a solo, are not heard: they count as muted.
+  const silent = useMemo(() => silentLanes(content.lanes), [content.lanes]);
+  const heard = useMemo(() => heardCues(scene.cues, content.lanes), [scene.cues, content.lanes]);
   useEffect(() => {
     if (!showClips) return;
     let alive = true;
-    const ids = [...new Set(scene.cues.map((c) => playedClip(c)?.assetId).filter((a): a is string => !!a))];
+    const ids = [...new Set(heard.map((c) => playedClip(c)?.assetId).filter((a): a is string => !!a))];
     void Promise.all(ids.map(async (id) => [id, await loadPeaks(id)] as const)).then((r) => {
       if (!alive) return;
       const map = new Map(r.filter((e): e is readonly [string, Peaks] => !!e[1]));
       setLoaded(map);
       if (justOn.current) { // the switch was just turned on: say so when nothing was found
         justOn.current = false;
-        if (clipRegions(scene.cues, (id) => map.get(id)).length === 0) { setClipNote('No region found: the lanes together stay under 0 dBFS.'); window.setTimeout(() => setClipNote(null), 3500); }
+        if (clipRegions(heard, (id) => map.get(id)).length === 0) { setClipNote('No region found: the lanes together stay under 0 dBFS.'); window.setTimeout(() => setClipNote(null), 3500); }
       }
     });
     return () => { alive = false; };
-  }, [showClips, scene.cues]);
-  const clipping = useMemo(() => (showClips ? clipRegions(scene.cues, (id) => loaded.get(id)) : []), [showClips, scene.cues, loaded]);
+  }, [showClips, heard]);
+  const clipping = useMemo(() => (showClips ? clipRegions(heard, (id) => loaded.get(id)) : []), [showClips, heard, loaded]);
   const [zoom, setZoom] = useState<number | null>(DEFAULT_PPS); // pixels per second; null fits the scene to the width
   const [drag, setDrag] = useState<Drag | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -687,7 +691,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const [exporting, setExporting] = useState(false);
   const runExport = (format: ExportFormat) => {
     setExporting(true);
-    exportScene(format, scene, sceneIndex, { projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }, characters)
+    exportScene(format, scene, sceneIndex, { projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }, characters, content.lanes)
       .catch((e) => onError(errorText(e)))
       .finally(() => setExporting(false));
   };
@@ -723,10 +727,14 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               <button type="button" className="tl-bal-btn" data-testid="balance-all" disabled={readOnly || !scene.cues.length}
                 title="Balance audio of all lanes" aria-label="Balance audio of all lanes" onClick={() => setBalance({ laneIds: null, scope: 'All lanes of this segment' })}><BalanceIcon /><span>Balance audio…</span></button>
             </div>
-            {lanes.map((l, i) => <div key={l.id} className="tl-label" style={{ height: laneH[i] }} title={l.title}>
-              <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />
-              <i style={{ background: laneColour(l.colour) }} />{l.title}
-            </div>)}
+            {lanes.map((l, i) => {
+              const ms = <LaneMuteSolo lane={l} readOnly={readOnly} run={(body) => void runOnCue('PATCH', `/api/lanes/${l.id}`, body)} />;
+              return <div key={l.id} className={'tl-label' + (silent.has(l.id) ? ' silent' : '')} style={{ height: laneH[i] }} title={l.title}>
+                <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />
+                <i style={{ background: laneColour(l.colour) }} />{(l.muted || l.solo) && ms}<span className="tl-label-title">{l.title}</span>
+                {!(l.muted || l.solo) && !readOnly && ms}
+              </div>;
+            })}
             <div className="tl-label-grip" onPointerDown={startLabelResize} onDoubleClick={() => setLabelPref(0)} title="Drag to resize (double-click: fit the longest name)" />
           </div>
           <div className="tl-canvas" ref={canvasRef} style={{ width, height: Math.max(totalH, RULER_H + LANE_H) }}
@@ -735,14 +743,14 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               {ticks.map((t) => <span key={t} style={{ left: x(t) }}>{clock(t)}</span>)}
             </div>
             <div className="tl-grid" style={{ top: RULER_H, '--s': `${pps}px`, '--t': `${pps * 10}px`, '--sec': pps >= 6 ? 1 : 0 } as React.CSSProperties} />
-            {lanes.map((l, i) => <div key={l.id} className="tl-lane" style={{ top: laneTop[i], height: laneH[i] }} />)}
+            {lanes.map((l, i) => <div key={l.id} className={'tl-lane' + (silent.has(l.id) ? ' silent' : '')} style={{ top: laneTop[i], height: laneH[i] }} />)}
             {clipping.map((r) => <div key={r.startMs} className="tl-clip-region" title="The lanes together may pass 0 dBFS here" style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)), top: RULER_H, bottom: 0 }} />)}
             {scene.cues.map((c) => {
               const li = lanes.findIndex((l) => l.id === c.laneId);
               if (li < 0) return null;
               const s = shown(c);
               return <CueBlock key={c.id} cue={c} lane={lanes[li]!} left={x(s.start)} width={Math.max(3, x(s.len))} lengthMs={s.len}
-                top={laneTop[li]!} h={laneH[li]! - 6} now={c.id === curCue} sel={c.id === target?.id} dragging={view?.cueId === c.id || !!view?.group?.has(c.id)} multi={multi.includes(c.id)} readOnly={readOnly}
+                top={laneTop[li]!} h={laneH[li]! - 6} silent={silent.has(c.laneId)} now={c.id === curCue} sel={c.id === target?.id} dragging={view?.cueId === c.id || !!view?.group?.has(c.id)} multi={multi.includes(c.id)} readOnly={readOnly}
                 editing={c.id === editId ? audioEdit!.kind : null} onEditAudio={() => { cancelPending(); onAudioEdit({ cueId: c.id, kind: 'level' }); }}
                 onSeekIn={(ms) => seek(c.startMs + ms)}
                 onEnvelope={(points) => void runOnCue('PATCH', `/api/clips/${c.clipId}`, { [ENVELOPE_KEY[audioEdit!.kind]]: points })}
@@ -884,6 +892,17 @@ export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: 
 }
 
 /** The lane level button left of a lane's name in the timeline, opening its slider. */
+/** Mute (M, above) and solo (S, below) of a lane: shown at the right of its label on hover, and before its title while one is on. */
+function LaneMuteSolo({ lane, readOnly, run }: { lane: Lane; readOnly: boolean; run: (body: { muted?: boolean; solo?: boolean }) => void }) {
+  return (
+    <span className={'tl-ms' + (lane.muted || lane.solo ? ' set' : '')}>
+      <button type="button" className={'m' + (lane.muted ? ' on' : '')} disabled={readOnly} aria-pressed={lane.muted} title={lane.muted ? 'Unmute the lane' : 'Mute the lane'}
+        onClick={(e) => { e.stopPropagation(); run({ muted: !lane.muted }); }}>M</button>
+      <button type="button" className={'s' + (lane.solo ? ' on' : '')} disabled={readOnly} aria-pressed={lane.solo} title={lane.solo ? 'Stop the solo' : 'Solo: hear only this lane (and other soloed lanes)'}
+        onClick={(e) => { e.stopPropagation(); run({ solo: !lane.solo }); }}>S</button>
+    </span>);
+}
+
 function LaneLevel({ lane, content, readOnly, run, onBalance, onDuck }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: (method: string, url: string, body?: unknown) => void; onBalance: () => void; onDuck: () => void }) {
   const gains = laneGains(content, lane.id);
   const median = medianOf(gains);
@@ -981,8 +1000,8 @@ function CueLevel({ stats, width }: { stats: { median: number; min: number; max:
   );
 }
 
-const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top, h, now, sel, dragging, multi, readOnly, editing, onEditAudio, onEnvelope, onFade, onSeekIn, onMove, onResize, onMenu }: {
-  cue: Cue; lane: Lane; left: number; width: number; lengthMs: number; top: number; h: number; now: boolean; sel: boolean; dragging: boolean; multi: boolean; readOnly: boolean;
+const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top, h, silent, now, sel, dragging, multi, readOnly, editing, onEditAudio, onEnvelope, onFade, onSeekIn, onMove, onResize, onMenu }: {
+  cue: Cue; lane: Lane; left: number; width: number; lengthMs: number; top: number; h: number; silent: boolean; now: boolean; sel: boolean; dragging: boolean; multi: boolean; readOnly: boolean;
   editing: EnvelopeKind | null; onEditAudio: () => void; onEnvelope: (points: [number, number][] | null) => void; onFade: (patch: { fadeInMs?: number; fadeOutMs?: number }) => void; onSeekIn: (ms: number) => void;
   onMove: (e: RPointerEvent) => void; onResize: (e: RPointerEvent) => void; onMenu: (e: React.MouseEvent) => void;
 }) {
@@ -1003,7 +1022,7 @@ const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top,
   }, [clip?.assetId, clip?.hasPeaks, clip?.status]);
   const stats = useMemo(() => (clip && peaks ? cueLevelStats(peaks, clip, Math.min(lengthMs, clipMs)) : null), [peaks, clip, lengthMs, clipMs]);
   return (
-    <div className={'tl-cue' + (now ? ' now' : '') + (sel ? ' sel' : '') + (multi ? ' multi' : '') + (past ? ' past' : '') + (dragging ? ' dragging' : '') + (clip ? '' : ' empty') + (cue.muted ? ' muted' : '') + (editing ? ' audio-edit' : '')} data-cue-id={cue.id}
+    <div className={'tl-cue' + (now ? ' now' : '') + (sel ? ' sel' : '') + (multi ? ' multi' : '') + (past ? ' past' : '') + (dragging ? ' dragging' : '') + (clip ? '' : ' empty') + (cue.muted ? ' muted' : '') + (silent ? ' silent' : '') + (editing ? ' audio-edit' : '')} data-cue-id={cue.id}
       style={{ left, width, top: top + 3, height: h, '--c': colour } as React.CSSProperties}
       onPointerDown={editing ? undefined : onMove} onContextMenu={onMenu} title={cue.text || cue.type}
       onDoubleClick={() => { if (clip && !readOnly && !editing) onEditAudio(); }}>
