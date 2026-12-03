@@ -219,7 +219,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   }, [editId, onAudioEdit]);
   useEffect(() => {
     if (!editId) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea')) onAudioEdit(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea, .backdrop')) onAudioEdit(null); };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [editId, onAudioEdit]);
@@ -589,6 +589,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
                 editing={c.id === editId ? audioEdit!.kind : null} onEditAudio={() => onAudioEdit({ cueId: c.id, kind: 'level' })}
                 onSeekIn={(ms) => seek(c.startMs + ms)}
                 onEnvelope={(points) => void runOnCue('PATCH', `/api/clips/${c.clipId}`, { [ENVELOPE_KEY[audioEdit!.kind]]: points })}
+                onFade={(patch) => void runOnCue('PATCH', `/api/clips/${c.clipId}`, patch)}
                 onMove={begin(c, 'move')} onResize={begin(c, 'resize')} onMenu={openMenu(c, lanes[li]!)} />;
             })}
             {editCue && (() => {
@@ -748,9 +749,16 @@ function AudioPanel({ children, ...rest }: { children: ReactNode } & React.HTMLA
       const d = el.current, cue = document.querySelector('.tl-cue.audio-edit');
       if (!d || !cue) return;
       const r = cue.getBoundingClientRect(), w = d.offsetWidth, h = d.offsetHeight, W = window.innerWidth, H = window.innerHeight;
-      let left = r.right + 8;
-      if (left + w > W - 8) left = r.left - 8 - w >= 8 ? r.left - 8 - w : Math.max(8, W - 8 - w);
-      const top = Math.max(8, Math.min(r.top, H - 8 - h));
+      // 1. Room to the right of the cue: the panel's top left corner at the cue's top right corner (plus the margin).
+      // 2. Otherwise room below: right edges aligned (less the margin), the panel under the cue.
+      // 3. Otherwise above the cue, right edges aligned.
+      const m = 8;
+      let left: number, top: number;
+      if (r.right + m + w <= W - m) { left = r.right + m; top = Math.max(m, Math.min(r.top, H - m - h)); }
+      else {
+        left = Math.max(m, Math.min(r.right - w - m, W - m - w));
+        top = r.bottom + m + h <= H - m ? r.bottom + m : Math.max(m, r.top - h - m);
+      }
       d.style.left = left + 'px'; d.style.top = top + 'px'; d.style.visibility = '';
     };
     place();
@@ -792,9 +800,9 @@ function CueLevel({ stats, width }: { stats: { median: number; min: number; max:
   );
 }
 
-const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top, h, now, sel, dragging, multi, readOnly, editing, onEditAudio, onEnvelope, onSeekIn, onMove, onResize, onMenu }: {
+const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top, h, now, sel, dragging, multi, readOnly, editing, onEditAudio, onEnvelope, onFade, onSeekIn, onMove, onResize, onMenu }: {
   cue: Cue; lane: Lane; left: number; width: number; lengthMs: number; top: number; h: number; now: boolean; sel: boolean; dragging: boolean; multi: boolean; readOnly: boolean;
-  editing: EnvelopeKind | null; onEditAudio: () => void; onEnvelope: (points: [number, number][] | null) => void; onSeekIn: (ms: number) => void;
+  editing: EnvelopeKind | null; onEditAudio: () => void; onEnvelope: (points: [number, number][] | null) => void; onFade: (patch: { fadeInMs?: number; fadeOutMs?: number }) => void; onSeekIn: (ms: number) => void;
   onMove: (e: RPointerEvent) => void; onResize: (e: RPointerEvent) => void; onMenu: (e: React.MouseEvent) => void;
 }) {
   const nav = useNav();
@@ -819,8 +827,8 @@ const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top,
       onPointerDown={editing ? undefined : onMove} onContextMenu={onMenu} title={cue.text || cue.type}
       onDoubleClick={() => { if (clip && !readOnly && !editing) onEditAudio(); }}>
       {clip && peaks && <Wave peaks={peaks} offsetMs={clip.offsetMs} clipMs={clipMs} lengthMs={lengthMs} width={width} colour={colour} speed={clip.speed} speedPoints={clip.speedPoints} height={h} />}
-      {clip && editing && !readOnly ? <EnvelopeEditor key={editing} kind={editing} points={clip[ENVELOPE_KEY[editing]]} lengthMs={lengthMs} width={width} height={h} onChange={onEnvelope} onSeek={(ms) => onSeekIn(ms)} />
-        : clip && Array.isArray(clip.volumePoints) && clip.volumePoints.length > 0 && <EnvelopeLine points={clip.volumePoints} lengthMs={lengthMs} width={width} height={h} />}
+      {clip && editing && !readOnly ? <EnvelopeEditor key={editing} kind={editing} points={clip[ENVELOPE_KEY[editing]]} lengthMs={lengthMs} width={width} height={h} onChange={onEnvelope} onSeek={(ms) => onSeekIn(ms)} fadeInMs={clip.fadeInMs} fadeOutMs={clip.fadeOutMs} onFade={onFade} />
+        : clip && ((Array.isArray(clip.volumePoints) && clip.volumePoints.length > 0) || clip.fadeInMs > 0 || clip.fadeOutMs > 0) && <EnvelopeLine points={Array.isArray(clip.volumePoints) ? clip.volumePoints : []} lengthMs={lengthMs} width={width} height={h} fadeInMs={clip.fadeInMs} fadeOutMs={clip.fadeOutMs} />}
       <span className="tl-text">{plainMd(cue.text) || (cue.type === 'speech' ? '' : cue.type)}</span>
       {stats && !editing && width >= 56 && <CueLevel stats={stats} width={width} />}
       {!readOnly && <div className="tl-grip" onPointerDown={onResize} />}
@@ -844,11 +852,28 @@ function envScale(kind: EnvelopeKind, height: number) {
 }
 const envText = (kind: EnvelopeKind, v: number) => (kind === 'level' ? `${v > 0 ? '+' : ''}${v.toFixed(1)} dB` : kind === 'pitch' ? `${v > 0 ? '+' : ''}${(v / 100).toFixed(1)} st` : `${v.toFixed(2)}×`);
 
+/**
+ * The line of a take's level: its envelope, with the fades drawn as part of it. A fade in starts at silence (the bottom) at the start of the take and reaches
+ * the envelope's level `fadeIn` ms later; a fade out leaves the envelope's level `fadeOut` ms before the end and reaches silence at the end.
+ * The fades are properties of the take (not envelope points); this only draws them.
+ */
+function levelPath(points: [number, number][], lengthMs: number, fadeIn: number, fadeOut: number, x: (ms: number) => number, y: (db: number) => number): string {
+  const sorted = [...points].sort((a, b) => a[0] - b[0]);
+  const at = (ms: number) => envelopeValue(sorted.length ? sorted : null, ms, 'level');
+  const from = fadeIn > 0 ? fadeIn : 0, to = fadeOut > 0 ? lengthMs - fadeOut : lengthMs;
+  const out: string[] = [fadeIn > 0 ? `M${x(0)},${y(VOLUME_MIN_DB)} L${x(fadeIn)},${y(at(fadeIn))}` : `M${x(0)},${y(at(0))}`];
+  for (const [ms, db] of sorted) if (ms > from && ms < to) out.push(`L${x(ms)},${y(db)}`);
+  out.push(fadeOut > 0 ? `L${x(to)},${y(at(to))} L${x(lengthMs)},${y(VOLUME_MIN_DB)}` : `L${x(lengthMs)},${y(at(lengthMs))}`);
+  return out.join(' ');
+}
+
 /** The clip field that holds the envelope of each setting. */
 export const ENVELOPE_KEY = { level: 'volumePoints', pitch: 'pitchPoints', speed: 'speedPoints' } as const;
 
 /** The envelope being edited on the cue: click to add a point, drag to move it, double-click a point to remove it. */
-export function EnvelopeEditor({ kind, points, lengthMs, width, height, onChange, onSeek }: { kind: EnvelopeKind; points: [number, number][] | null; lengthMs: number; width: number; height: number; onChange: (p: [number, number][] | null) => void; /** A single click: the playing time (ms from the start of the take) to move the playhead to. */ onSeek: (ms: number) => void }) {
+export function EnvelopeEditor({ kind, points, lengthMs, width, height, onChange, onSeek, fadeInMs = 0, fadeOutMs = 0, onFade }: { kind: EnvelopeKind; points: [number, number][] | null; lengthMs: number; width: number; height: number; onChange: (p: [number, number][] | null) => void; /** A single click: the playing time (ms from the start of the take) to move the playhead to. */ onSeek: (ms: number) => void;
+  /** The level envelope's corner handles set the take's fade in and fade out (ms); without `onFade` there are none. */
+  fadeInMs?: number; fadeOutMs?: number; onFade?: (patch: { fadeInMs?: number; fadeOutMs?: number }) => void }) {
   const [pts, setPts] = useState<[number, number][]>(Array.isArray(points) ? points : []);
   const dragging = useRef<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -856,6 +881,43 @@ export function EnvelopeEditor({ kind, points, lengthMs, width, height, onChange
   const moved = useRef(false);
   const lastTap = useRef<{ i: number | null; t: number; x: number; y: number } | null>(null);
   useEffect(() => { if (dragging.current === null) setPts(Array.isArray(points) ? points : []); }, [points]);
+  // Fades: the bottom corners show a handle when the pointer comes near; pressing it opens a horizontal slide with a node, letting go sets the fade, Esc cancels.
+  const FADE_W = 38, FADE_H = 28, FADE_STEP = 10;
+  const canFade = kind === 'level' && !!onFade && width >= 100;
+  const [corner, setCorner] = useState<'in' | 'out' | null>(null);
+  const [fade, setFadeState] = useState<null | { side: 'in' | 'out'; ms: number }>(null);
+  const fadeRef = useRef<typeof fade>(null);
+  const setFade = (f: typeof fade) => { fadeRef.current = f; setFadeState(f); };
+  const cancelledFade = useRef(false);
+  const room = (side: 'in' | 'out') => Math.max(0, lengthMs - (side === 'in' ? fadeOutMs : fadeInMs)); // fade in plus fade out must fit in the cue
+  useEffect(() => {
+    if (!fade) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation(); e.preventDefault(); // the Escape that ends editing the cue's audio is not for this
+      cancelledFade.current = true; setFade(null);
+    };
+    window.addEventListener('keydown', esc, true);
+    return () => window.removeEventListener('keydown', esc, true);
+  }, [fade !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fadeFrom = (e: React.PointerEvent, side: 'in' | 'out') => {
+    const r = (e.currentTarget as Element).closest('svg')!.getBoundingClientRect();
+    const frac = side === 'in' ? (e.clientX - r.left) / Math.max(1, r.width) : (r.right - e.clientX) / Math.max(1, r.width);
+    return Math.max(0, Math.min(room(side), Math.round((frac * lengthMs) / FADE_STEP) * FADE_STEP));
+  };
+  const startFade = (side: 'in' | 'out') => (e: React.PointerEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    cancelledFade.current = false;
+    (e.currentTarget as Element).closest('svg')!.setPointerCapture(e.pointerId);
+    setFade({ side, ms: side === 'in' ? fadeInMs : fadeOutMs });
+  };
+  const nearCorner = (e: React.PointerEvent): 'in' | 'out' | null => {
+    if (!canFade || dragging.current !== null || fadeRef.current) return null;
+    const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (y < height - FADE_H) return null;
+    return x <= FADE_W ? 'in' : x >= width - FADE_W ? 'out' : null;
+  };
+
   const { y, value } = envScale(kind, height);
   const px = (ms: number) => Math.max(0, Math.min(width, (ms / Math.max(1, lengthMs)) * width));
   const at = (e: React.PointerEvent): [number, number] => {
@@ -866,6 +928,7 @@ export function EnvelopeEditor({ kind, points, lengthMs, width, height, onChange
   const commit = (list: [number, number][]) => onChange(list.length ? [...list].sort((a, b) => a[0] - b[0]) : null);
   const start = (i: number | null) => (e: React.PointerEvent) => {
     e.stopPropagation();
+    if (i === null) { const c = nearCorner(e); if (c) { startFade(c)(e); return; } } // pressing in a corner (touch has no hover) opens the fade slide
     // A second press within a moment is a double click / double tap: on a point it removes the point, on the empty line it adds one.
     const now = Date.now(), last = lastTap.current;
     const dbl = !!last && last.i === i && now - last.t < 400 && (i !== null || (Math.abs(last.x - e.clientX) < 12 && Math.abs(last.y - e.clientY) < 12));
@@ -881,14 +944,59 @@ export function EnvelopeEditor({ kind, points, lengthMs, width, height, onChange
     const next = [...pts, at(e)];
     setPts(next); moved.current = true; dragging.current = next.length - 1; setHeld(next.length - 1); svg.setPointerCapture(e.pointerId);
   };
-  const move = (e: React.PointerEvent) => { const i = dragging.current; if (i === null) return; moved.current = true; const v = at(e); setPts((p) => p.map((q, k) => (k === i ? v : q))); };
-  const end = () => { if (dragging.current === null) return; dragging.current = null; setHeld(null); if (moved.current) commit(pts); };
+  const move = (e: React.PointerEvent) => {
+    if (fadeRef.current) { const side = fadeRef.current.side; setFade({ side, ms: fadeFrom(e, side) }); return; }
+    const c = nearCorner(e); if (c !== corner) setCorner(c);
+    const i = dragging.current; if (i === null) return; moved.current = true; const v = at(e); setPts((p) => p.map((q, k) => (k === i ? v : q))); };
+  const end = () => {
+    const f = fadeRef.current;
+    if (f) { // letting go creates the fade (0 removes it)
+      setFade(null);
+      if (!cancelledFade.current && f.ms !== (f.side === 'in' ? fadeInMs : fadeOutMs)) onFade?.(f.side === 'in' ? { fadeInMs: f.ms } : { fadeOutMs: f.ms });
+      return;
+    }
+    if (dragging.current === null) return; dragging.current = null; setHeld(null); if (moved.current) commit(pts);
+  };
   const sorted = [...pts].sort((a, b) => a[0] - b[0]);
   const d = sorted.length ? `M0,${y(sorted[0]![1])} ${sorted.map(([ms, db]) => `L${px(ms)},${y(db)}`).join(' ')} L${width},${y(sorted[sorted.length - 1]![1])}` : `M0,${y(ENVELOPE_RANGE[kind].neutral)} L${width},${y(ENVELOPE_RANGE[kind].neutral)}`;
+  const fin = canFade ? (fade?.side === 'in' ? fade.ms : fadeInMs) : 0, fout = canFade ? (fade?.side === 'out' ? fade.ms : fadeOutMs) : 0;
+  const lvl = (ms: number) => envelopeValue(sorted.length ? sorted : null, ms, 'level');
+  const line = fin > 0 || fout > 0 ? levelPath(sorted, lengthMs, fin, fout, px, y) : d;
   return (
-    <svg className={'tl-envelope edit k-' + kind} width={width} height={height} onPointerDown={start(null)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+    <svg className={'tl-envelope edit k-' + kind} width={width} height={height} onPointerDown={start(null)} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onPointerLeave={() => { if (!fadeRef.current) setCorner(null); }}>
       <line x1={0} x2={width} y1={y(ENVELOPE_RANGE[kind].neutral)} y2={y(ENVELOPE_RANGE[kind].neutral)} className="zero" />
-      <path d={d} className={sorted.length ? '' : 'flat'} />
+      <path d={line} className={sorted.length || fin > 0 || fout > 0 ? '' : 'flat'} />
+      {canFade && (() => {
+        return (<>
+          {fin > 0 && <path className="fade-ramp" d={`M0,${y(VOLUME_MIN_DB)} L${px(fin)},${y(lvl(fin))} L${px(fin)},3 L0,3 Z`} />}
+          {fout > 0 && <path className="fade-ramp" d={`M${width},${y(VOLUME_MIN_DB)} L${px(lengthMs - fout)},${y(lvl(lengthMs - fout))} L${px(lengthMs - fout)},3 L${width},3 Z`} />}
+          {(['in', 'out'] as const).map((side) => {
+            const x0 = side === 'in' ? 0 : width - FADE_W, show = corner === side && !fade;
+            return (
+              <g key={side} className={'fade-handle' + (show ? ' show' : '')} transform={`translate(${x0},${height - FADE_H})`} onPointerDown={show ? startFade(side) : undefined}>
+                <title>{side === 'in' ? 'Fade in: drag sideways' : 'Fade out: drag sideways'}</title>
+                <rect className="hit" width={FADE_W} height={FADE_H} />
+                <rect className="chip" x={side === 'in' ? 4 : FADE_W - 28} y={FADE_H - 22} width={24} height={18} rx={4} />
+                <path className="glyph" d={side === 'in' ? `M9,${FADE_H - 8} L25,${FADE_H - 18}` : `M${FADE_W - 9},${FADE_H - 8} L${FADE_W - 25},${FADE_H - 18}`} />
+              </g>);
+          })}
+          {(['in', 'out'] as const).map((side) => {
+            const f = side === 'in' ? fin : fout;
+            if (f <= 0) return null;
+            const t = side === 'in' ? f : lengthMs - f, cx = px(t), cy = y(lvl(t));
+            return (<g key={'fade-' + side} className="fade-node">
+              <g onPointerDown={startFade(side)} onDoubleClick={(e) => { e.stopPropagation(); onFade?.(side === 'in' ? { fadeInMs: 0 } : { fadeOutMs: 0 }); }}>
+                <title>{(side === 'in' ? 'Fade in' : 'Fade out') + ': drag sideways, double-click to remove'}</title>
+                <circle className="hit" cx={cx} cy={cy} r={16} /><circle className="dot" cx={cx} cy={cy} r={5} />
+              </g>
+              {fade?.side === side && <text className="env-value" x={Math.max(8, Math.min(width - 8, cx))} y={cy - 12 >= 11 ? cy - 12 : cy + 20} textAnchor={cx < 70 ? 'start' : cx > width - 70 ? 'end' : 'middle'}>{(side === 'in' ? 'Fade in ' : 'Fade out ') + (f / 1000).toFixed(2) + ' s'}</text>}
+            </g>);
+          })}
+          {fade && (fade.side === 'in' ? fin : fout) === 0 && (
+            <text className="env-value" x={fade.side === 'in' ? 8 : width - 8} y={height - 10} textAnchor={fade.side === 'in' ? 'start' : 'end'}>{fade.side === 'in' ? 'Fade in off' : 'Fade out off'}</text>)}
+        </>);
+      })()}
+
       {pts.map(([ms, db], i) => <g key={i} onPointerDown={start(i)} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover((h) => (h === i ? null : h))}><circle className="hit" cx={px(ms)} cy={y(db)} r={16} /><circle className="dot" cx={px(ms)} cy={y(db)} r={5} /></g>)}
       {(() => {
         // The value of the point under the pointer or being dragged, beside it (to its left near the right edge).
@@ -903,11 +1011,10 @@ export function EnvelopeEditor({ kind, points, lengthMs, width, height, onChange
 }
 
 /** The volume envelope over the cue's waveform: a thin line, high for loud and low for soft. */
-function EnvelopeLine({ points, lengthMs, width, height }: { points: [number, number][]; lengthMs: number; width: number; height: number }) {
+function EnvelopeLine({ points, lengthMs, width, height, fadeInMs = 0, fadeOutMs = 0 }: { points: [number, number][]; lengthMs: number; width: number; height: number; fadeInMs?: number; fadeOutMs?: number }) {
   const x = (ms: number) => Math.max(0, Math.min(width, (ms / Math.max(1, lengthMs)) * width));
   const y = (db: number) => 3 + ((VOLUME_MAX_DB - db) / (VOLUME_MAX_DB - VOLUME_MIN_DB)) * (height - 6);
-  const first = points[0]!, last = points[points.length - 1]!;
-  const d = `M0,${y(first[1])} ${points.map(([ms, db]) => `L${x(ms)},${y(db)}`).join(' ')} L${x(lengthMs)},${y(last[1])}`;
+  const d = levelPath(points, lengthMs, fadeInMs, fadeOutMs, x, y);
   return <svg className="tl-envelope" width={width} height={height} aria-hidden="true"><path d={d} /></svg>;
 }
 

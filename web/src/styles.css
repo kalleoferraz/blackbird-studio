@@ -763,7 +763,7 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 .tl-cue.audio-edit { cursor: default; z-index: 4; box-shadow: 0 0 0 2px var(--primary); }
 .tl-envelope.edit { pointer-events: auto; cursor: crosshair; touch-action: none; } .tl-envelope.edit .zero { stroke: var(--faint); stroke-dasharray: 4 3; } .tl-envelope.edit path.flat { stroke-dasharray: 5 4; opacity: .6; }
 .tl-envelope.edit circle { fill: var(--primary); stroke: var(--bg, #0E0B10); stroke-width: 2; cursor: grab; }
-.tl-audio-panel { position: fixed; z-index: 55; max-height: calc(100vh - 16px); overflow: auto; width: 290px; box-sizing: border-box; padding: 8px 10px; background: var(--panel2); border: 1px solid #4a3c3e; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); cursor: default; }
+.tl-audio-panel { position: fixed; z-index: 49; max-height: calc(100vh - 16px); overflow: auto; width: 290px; box-sizing: border-box; padding: 8px 10px; background: var(--panel2); border: 1px solid #4a3c3e; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); cursor: default; }
 .tl-ap-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; } .tl-ap-done { padding: 2px 10px; font-size: .78rem; }
 .tl-audio-panel p { margin: 6px 0 0; }
 
@@ -985,3 +985,17 @@ body.rg-playing .dialog:has(.rg-list) { max-height: calc(100% - 16px); }
 .duck-lane .muted { overflow: hidden; text-overflow: ellipsis; }
 .duck-lane i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .tl-bal-btn svg { flex: none; } .tl-bal-btn span { font-size: 10px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.as-row.bal input[aria-invalid=true] { border-color: #c0504a; }
+.bal-short { list-style: none; margin: 6px 0; padding: 0; max-height: 240px; overflow: auto; font-size: .85rem; } .bal-short li { padding: 5px 0; border-bottom: 1px solid var(--line); } .bal-text { color: var(--muted); }
+
+/* Fade handles in the level envelope editor: a corner handle on hover, a slide with a node while pressed */
+.tl-envelope.edit .fade-handle { opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.tl-envelope.edit .fade-handle.show { opacity: 1; pointer-events: all; cursor: ew-resize; }
+.tl-envelope.edit .fade-handle .hit { fill: transparent; stroke: none; }
+.tl-envelope.edit .fade-handle .chip { fill: var(--panel2); stroke: var(--line); stroke-width: 1; }
+.tl-envelope.edit .fade-handle .glyph { fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; opacity: 1; }
+.tl-envelope.edit .fade-ramp { fill: rgba(0, 0, 0, .28); stroke: none; pointer-events: none; opacity: 1; }
+.tl-envelope.edit .fade-slide .track { stroke: var(--faint); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.tl-envelope.edit .fade-slide circle { cursor: ew-resize; pointer-events: none; }
+.tl-envelope.edit .fade-node circle.dot { fill: #ff4422; }
+.tl-envelope.edit .fade-node circle.hit { cursor: ew-resize; }

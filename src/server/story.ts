@@ -984,7 +984,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const plan = await planBalance(projectId, id, { sceneId, laneIds }, targets);
     return segmentWrite(request, 'segment', id, async (tx) => {
       for (const c of plan.changes) await tx.update(clip).set({ gainDb: c.gainDb.toFixed(2), levelAuto: c.levelAuto }).where(eq(clip.id, c.clipId));
-      return { balanced: { changed: plan.changes.length, unchanged: plan.unchanged, unmeasured: plan.unmeasured, limited: plan.changes.filter((c) => c.levelAuto === 'limited').length } };
+      return { balanced: { changed: plan.changes.length, unchanged: plan.unchanged, unmeasured: plan.unmeasured, limited: plan.short.length, short: plan.short.slice(0, 200) } };
     });
   });
 

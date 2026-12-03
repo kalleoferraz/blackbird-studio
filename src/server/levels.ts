@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { withDb } from '../db/client.js';
-import { asset, clip, cue, scene } from '../db/schema.js';
+import { asset, clip, cue, lane, scene } from '../db/schema.js';
 import { blobStore } from '../storage/blob-store.js';
 import { loudnessColumns } from '../audio/jobs.js';
 import type { Loudness } from '../audio/loudness.js';
@@ -109,7 +109,9 @@ export const BALANCE_TARGET_MIN = -40;
 export const BALANCE_TARGET_MAX = -6;
 
 export interface BalanceChange { clipId: string; cueId: string; laneId: string; gainDb: number; levelAuto: 'auto' | 'limited'; was: number }
-export interface BalancePlan { changes: BalanceChange[]; unmeasured: number; unchanged: number }
+/** A take that could not reach its target: how far it got, and what held it back (the boost limit, the peak ceiling, or being too loud to lower enough). */
+export interface BalanceShort { cueId: string; laneTitle: string; scenePosition: number; text: string; targetLufs: number; reachedLufs: number; why: 'boost' | 'peak' | 'cut' }
+export interface BalancePlan { changes: BalanceChange[]; unmeasured: number; unchanged: number; short: BalanceShort[] }
 
 /** The changes that balance the cues of a segment, optionally only those of one scene and/or some lanes. Muted cues and cues without a chosen take are left alone. */
 export async function planBalance(projectId: string, segmentId: string, scope: { sceneId?: string; laneIds?: string[] }, targets: BalanceTargets): Promise<BalancePlan> {
@@ -117,16 +119,27 @@ export async function planBalance(projectId: string, segmentId: string, scope: {
   if (scope.sceneId) conds.push(eq(scene.id, scope.sceneId));
   if (scope.laneIds) conds.push(inArray(cue.laneId, scope.laneIds));
   const rows = await withDb((db) => db
-    .select({ cueId: cue.id, laneId: cue.laneId, type: cue.type, muted: cue.muted, clipId: clip.id, assetId: clip.assetId, gainDb: clip.gainDb })
+    .select({ cueId: cue.id, laneId: cue.laneId, laneTitle: lane.title, scenePosition: scene.position, text: cue.textMd, type: cue.type, muted: cue.muted, clipId: clip.id, assetId: clip.assetId, gainDb: clip.gainDb })
     .from(cue)
     .innerJoin(scene, eq(scene.id, cue.sceneId))
+    .innerJoin(lane, eq(lane.id, cue.laneId))
     .innerJoin(clip, eq(clip.id, cue.clipId))
     .where(and(...conds)));
-  const plan: BalancePlan = { changes: [], unmeasured: 0, unchanged: 0 };
+  const plan: BalancePlan = { changes: [], unmeasured: 0, unchanged: 0, short: [] };
   for (const r of rows) {
     if (r.muted) continue;
-    const level = levelFor(await assetLoudness(projectId, r.assetId), targets[r.type as keyof BalanceTargets] ?? targets.speech);
+    const target = targets[r.type as keyof BalanceTargets] ?? targets.speech;
+    const measured = await assetLoudness(projectId, r.assetId);
+    const level = levelFor(measured, target);
     if (!level) { plan.unmeasured++; continue; }
+    if (level.levelAuto === 'limited' && measured?.lufs != null) {
+      const peakRoom = PEAK_CEILING_DB - measured.peakDb;
+      plan.short.push({
+        cueId: r.cueId, laneTitle: r.laneTitle, scenePosition: r.scenePosition, text: r.text.replace(/\s+/g, ' ').trim().slice(0, 80), targetLufs: target,
+        reachedLufs: Math.round((measured.lufs + level.gainDb) * 10) / 10,
+        why: level.gainDb <= LEVEL_MIN_DB + 0.05 ? 'cut' : peakRoom < Math.min(AUTO_MAX_BOOST_DB, LEVEL_MAX_DB) ? 'peak' : 'boost',
+      });
+    }
     const was = Number(r.gainDb);
     if (Math.abs(level.gainDb - was) < 0.05) { plan.unchanged++; continue; }
     plan.changes.push({ clipId: r.clipId, cueId: r.cueId, laneId: r.laneId, gainDb: level.gainDb, levelAuto: level.levelAuto, was });

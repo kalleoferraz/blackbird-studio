@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Dialog, useLocalState } from './ui.tsx';
 import type { Lane, SegmentContent } from './types.ts';
+import { numberText, parseNumberText } from './numberText.ts';
 import { DUCK_DEFAULTS, DUCK_LIMITS, type DuckSettings } from '../../src/shared/duck.ts';
 
 export interface DuckResult { takes: number; points: number; cleared: number }
@@ -21,12 +22,16 @@ export function DuckDialog({ lane, content, run, onClose }: { lane: Lane; conten
   const sounds = (l: Lane) => cues.some((c) => c.laneId === l.id && c.clipId && !c.muted);
   const isMusic = (l: Lane) => cues.filter((c) => c.laneId === l.id).every((c) => c.type === 'music');
   const [picked, setPicked] = useState<string[]>(() => others.filter((l) => !isMusic(l) && sounds(l)).map((l) => l.id));
-  const [settings, setSettings] = useLocalState<DuckSettings>('duck-settings', DUCK_DEFAULTS);
+  const [saved, setSaved] = useLocalState<DuckSettings>('duck-settings', DUCK_DEFAULTS);
+  const [text, setText] = useState<Record<keyof DuckSettings, string>>(() => ({ depthDb: numberText(saved.depthDb), attackMs: numberText(saved.attackMs), releaseMs: numberText(saved.releaseMs), mergeMs: numberText(saved.mergeMs) }));
+  const settings: DuckSettings = { depthDb: parseNumberText(text.depthDb), attackMs: parseNumberText(text.attackMs), releaseMs: parseNumberText(text.releaseMs), mergeMs: parseNumberText(text.mergeMs) };
+  const ok = (k: keyof DuckSettings) => settings[k] >= DUCK_LIMITS[k][0] && settings[k] <= DUCK_LIMITS[k][1];
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<DuckResult | null>(null);
-  const valid = FIELDS.every((f) => { const v = settings[f.key], [lo, hi] = DUCK_LIMITS[f.key]; return Number.isFinite(v) && v >= lo && v <= hi; });
+  const valid = FIELDS.every((f) => ok(f.key));
   const apply = async () => {
     setBusy(true);
+    setSaved(settings);
     const r = await run(picked, settings);
     setBusy(false);
     if (r?.ducked) setDone(r.ducked); else if (r) onClose();
@@ -56,8 +61,8 @@ export function DuckDialog({ lane, content, run, onClose }: { lane: Lane; conten
       {FIELDS.map((f) => (
         <label key={f.key} className="as-row bal" title={f.hint}>
           <span className="as-name">{f.name}</span>
-          <input type="number" min={DUCK_LIMITS[f.key][0]} max={DUCK_LIMITS[f.key][1]} step={f.key === 'depthDb' ? 0.5 : 10} value={settings[f.key]} aria-label={`${f.name} in ${f.unit}`}
-            onChange={(e) => setSettings({ ...settings, [f.key]: Number(e.target.value) })} />
+          <input type="text" autoComplete="off" value={text[f.key]} aria-label={`${f.name} in ${f.unit}`} aria-invalid={!ok(f.key)}
+            onChange={(e) => setText({ ...text, [f.key]: e.target.value })} />
           <span className="muted small">{f.unit}</span>
         </label>
       ))}
