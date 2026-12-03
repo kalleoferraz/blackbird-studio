@@ -11,6 +11,7 @@ import type { Character, Clip, Cue, Lane, SegmentContent } from './types.ts';
 import { useNav, useStoreValue } from './playback.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
+import { clipRegions, playedClip } from './clip-regions.ts';
 import { InfoTip, Menu, useKeepInView, errorText, useLocalState, Slider } from './ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
@@ -56,6 +57,27 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const scene = content.scenes[sceneIndex]!;
 
   const [height, setHeight] = useLocalState('rs.timelineH', 240);
+  // The regions where the sum of the lanes may pass 0 dBFS (the switch above the master meter): worked out again whenever the cues, their levels, automation or fades change.
+  const [showClips, setShowClips] = useLocalState('rs.timelineClips', false);
+  const [loaded, setLoaded] = useState<Map<string, Peaks>>(new Map());
+  const justOn = useRef(false);
+  const [clipNote, setClipNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!showClips) return;
+    let alive = true;
+    const ids = [...new Set(scene.cues.map((c) => playedClip(c)?.assetId).filter((a): a is string => !!a))];
+    void Promise.all(ids.map(async (id) => [id, await loadPeaks(id)] as const)).then((r) => {
+      if (!alive) return;
+      const map = new Map(r.filter((e): e is readonly [string, Peaks] => !!e[1]));
+      setLoaded(map);
+      if (justOn.current) { // the switch was just turned on: say so when nothing was found
+        justOn.current = false;
+        if (clipRegions(scene.cues, (id) => map.get(id)).length === 0) { setClipNote('No region found: the lanes together stay under 0 dBFS.'); window.setTimeout(() => setClipNote(null), 3500); }
+      }
+    });
+    return () => { alive = false; };
+  }, [showClips, scene.cues]);
+  const clipping = useMemo(() => (showClips ? clipRegions(scene.cues, (id) => loaded.get(id)) : []), [showClips, scene.cues, loaded]);
   const [zoom, setZoom] = useState<number | null>(DEFAULT_PPS); // pixels per second; null fits the scene to the width
   const [drag, setDrag] = useState<Drag | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -176,13 +198,30 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     el.scrollLeft = Math.max(0, a.t * pps + labelW - a.cx);
   }, [pps, labelW]);
   const zoomBy = (f: number) => zoomAt(f, labelW + (bw - labelW) / 2);
+  // Up and Down scroll the lanes while the pointer is over the timeline (with Ctrl or Cmd they set the level of a cue, see below).
+  const over = useRef(false);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !over.current) return;
+      const el = scroller.current, t = e.target as HTMLElement | null;
+      if (!el || t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (el.scrollHeight <= el.clientHeight) return;
+      e.preventDefault();
+      el.scrollTop += (e.key === 'ArrowUp' ? -1 : 1) * LANE_H;
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, []);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return; // plain wheel scrolls the lanes as usual
       e.preventDefault();
-      zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - el.getBoundingClientRect().left);
+      if (e.ctrlKey || e.metaKey) { zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - el.getBoundingClientRect().left); return; } // zoom around the pointer
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
+      const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
+      if (e.altKey) el.scrollTop += d || e.deltaX * unit; // Alt: the lanes, up and down (some systems turn Alt+wheel sideways)
+      else el.scrollLeft += d; // the wheel alone: along the timeline
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
@@ -568,7 +607,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   };
 
   return (
-    <section className="timeline" ref={sectionRef} style={{ height }} data-testid="timeline">
+    <section className="timeline" ref={sectionRef} style={{ height }} data-testid="timeline" onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { over.current = false; }}>
       <div className="tl-divider" onPointerDown={startResize} title="Drag to resize" />
       <div className="tl-head">
         <b>Timeline</b>
@@ -580,7 +619,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
         <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene">Fit</button>
         {readOnly ? <span className="muted small">View only</span> : (
-          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)</InfoTip>)}
+          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)<br />Wheel: along the timeline<br />Ctrl/Cmd+wheel: zoom at the pointer<br />Alt+wheel or ↑/↓: the lanes</InfoTip>)}
       </div>
       <div className="tl-main">
       <div className="tl-body" ref={scroller}>
@@ -603,6 +642,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
             </div>
             <div className="tl-grid" style={{ top: RULER_H, '--s': `${pps}px`, '--t': `${pps * 10}px`, '--sec': pps >= 6 ? 1 : 0 } as React.CSSProperties} />
             {lanes.map((l, i) => <div key={l.id} className="tl-lane" style={{ top: laneTop[i], height: laneH[i] }} />)}
+            {clipping.map((r) => <div key={r.startMs} className="tl-clip-region" title="The lanes together may pass 0 dBFS here" style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)), top: RULER_H, bottom: 0 }} />)}
             {scene.cues.map((c) => {
               const li = lanes.findIndex((l) => l.id === c.laneId);
               if (li < 0) return null;
@@ -631,7 +671,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
           </div>
         </div>
       </div>
-      <MasterMeterView store={nav?.store} />
+      <MasterMeterView store={nav?.store} showRegions={showClips} note={clipNote} onShowRegions={(on) => { justOn.current = on; setClipNote(null); setShowClips(on); }} />
       </div>
       {menu && <Menu anchor={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)}
         items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}

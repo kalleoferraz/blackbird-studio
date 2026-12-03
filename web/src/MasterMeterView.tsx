@@ -10,7 +10,7 @@ const LABELS = [0, -6, -12, -24, -36, -48, -60];
 const COLOUR = { green: '#6BC46D', yellow: '#E9C23B', red: '#F0503C' };
 const toDb = (a: number) => (a > 0 ? Math.max(FLOOR, 20 * Math.log10(a)) : FLOOR);
 
-export function MasterMeterView({ store }: { store: PlaybackStore | undefined }) {
+export function MasterMeterView({ store, showRegions, onShowRegions, note }: { store: PlaybackStore | undefined; showRegions: boolean; note?: string | null; onShowRegions: (on: boolean) => void }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const clipped = useRef(false);
   const [lit, setLit] = useState(false);
@@ -57,6 +57,12 @@ export function MasterMeterView({ store }: { store: PlaybackStore | undefined })
       <button className={'tl-meter-clip' + (lit ? ' on' : '')} aria-label="Clip indicator" title={lit ? 'The sum clipped (reached 0 dBFS). Click to reset' : 'Lights up when the sum of all lanes clips'}
         onClick={() => { clipped.current = false; setLit(false); }} />
       <canvas ref={cv} />
+      {note && <div className="tl-meter-note" role="status">{note}</div>}
+      <button type="button" role="switch" aria-checked={showRegions} className={'tl-meter-regions' + (showRegions ? ' on' : '')} aria-label="Show where the lanes together may clip"
+        title={showRegions ? 'Hide the regions where the sum may pass 0 dBFS' : 'Show on the timeline the regions where the sum of the lanes may pass 0 dBFS (an estimate from the waveforms, with levels, automation and fades)'}
+        onClick={() => onShowRegions(!showRegions)}>
+        <svg viewBox="0 0 24 14" width="24" height="14" aria-hidden="true"><path d="M1 7h3l2-4 3 8 3-10 3 12 2-6h6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
     </div>
   );
 }
