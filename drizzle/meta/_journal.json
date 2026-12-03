@@ -120,6 +120,13 @@
       "when": 1795965848475,
       "tag": "0016_reference_heading",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "5",
+      "when": 1796335334677,
+      "tag": "0017_clip_created_by",
+      "breakpoints": true
     }
   ]
 }
