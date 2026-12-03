@@ -196,7 +196,11 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
         <span className="seg-length">{formatMinutes(seg.lengthMs)}</span>
         {!readOnly && <MenuButton className="icon" items={menu} title="Scene">⋯</MenuButton>}
         {balancing && <BalanceDialog scope={`All lanes of scene ${seg.label || index + 1}`} onClose={() => setBalancing(false)}
-          run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>} />}
+          run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>}
+          automate={async (cueIds) => {
+            const r = (await call('POST', `/api/segments/${segmentId}/balance-automate`, { cueIds })) as { automated?: { takes: number; skipped: { cueId: string; why: 'under' | 'nopeaks' }[] } } | null;
+            return r?.automated ?? 'the request failed';
+          }} />}
       </div>
       {(() => {
         const here = draft && draft.sceneId === seg.id ? draft : null;

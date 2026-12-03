@@ -71,7 +71,7 @@ export function AudioSliders({ clip, run, env, onEnv }: { clip: Clip; run: Run; 
         </div>)}
       {clip.levelAuto && level === clip.gainDb && (
         <div className="as-note muted small" data-testid="level-auto">
-          {clip.levelAuto === 'auto' ? 'Level set automatically to match the lane.' : 'Level set automatically, but held back so the take does not clip or get boosted too much.'}
+          {clip.levelAuto === 'auto' ? 'Level set automatically to the target loudness.' : 'Level set automatically, but held back so the take does not clip or get boosted too much.'}
         </div>
       )}
     </div>

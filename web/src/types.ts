@@ -41,7 +41,7 @@ export interface Clip {
   speed: number; pitchCents: number; volumePoints: [number, number][] | null; speedPoints: [number, number][] | null; pitchPoints: [number, number][] | null;
   origin: 'human-recorded' | 'generated' | 'voice-converted' | 'uploaded';
   createdAt: string;
-  /** The level was set automatically to match the lane (limited: held back to avoid clipping or too much boost); null once set by hand. */
+  /** The level was set automatically to the target loudness (limited: held back to avoid clipping or too much boost); null once set by hand. */
   levelAuto: 'auto' | 'limited' | null;
   assetDurationMs: number | null; status: 'pending' | 'processing' | 'ready' | 'failed'; hasPeaks: boolean; light: boolean; fileMissing: boolean;
 }

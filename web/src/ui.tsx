@@ -272,3 +272,13 @@ export function errorText(e: unknown): string {
 
 /** Drag type of a character tile from the Characters tab; the data is the character's id. Dropped on a cue it makes the cue that character's speech. */
 export const CHARACTER_DRAG = 'application/x-blackbird-character';
+
+/** An (i) icon that shows its text in a popup on hover or keyboard focus. `corner` pins the popup to the icon (a fixed width, its right edge under the icon) instead of the parent's width. */
+export function InfoTip({ label, corner, children }: { label: string; corner?: boolean; children: ReactNode }) {
+  return (
+    <span className={'tl-ap-info' + (corner ? ' corner' : '')} tabIndex={0} aria-label={label}>
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v4" /><circle cx="8" cy="4.9" r=".5" fill="currentColor" /></svg>
+      <span className="tl-ap-tip" role="tooltip">{children}</span>
+    </span>
+  );
+}

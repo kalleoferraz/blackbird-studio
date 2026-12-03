@@ -10,7 +10,7 @@ import { useVoiceStatus } from './voiceStatus.ts';
 import type { Character, Clip, Cue, Lane, SegmentContent } from './types.ts';
 import { useNav, useStoreValue } from './playback.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
-import { Menu, errorText, useLocalState } from './ui.tsx';
+import { InfoTip, Menu, errorText, useLocalState } from './ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
 import { plainMd } from './md.tsx';
@@ -281,6 +281,13 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       onContent(next);
       return next;
     } catch (e) { onError(errorText(e)); return null; }
+  };
+  const runAutomate = async (cueIds: string[]) => {
+    try {
+      const next = await api<SegmentContent & { automated: { takes: number; skipped: { cueId: string; why: 'under' | 'nopeaks' }[] } }>('POST', `/api/segments/${content.segment.id}/balance-automate`, { cueIds });
+      onContent(next);
+      return next.automated;
+    } catch (e) { return errorText(e); } // shown in the dialog (an error banner would hide behind it)
   };
   const answer = async (mode: 'ripple' | 'trim' | null) => {
     const a = ask; setAsk(null);
@@ -553,12 +560,13 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <b>Timeline</b>
         <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
         <span className="grow" />
-        <span className="muted small tl-hint">{readOnly ? 'View only' : 'Drag a cue to move it (Ctrl: no magnet) · Shift: select several · drag its right edge to resize · Ctrl+↑/↓: level (with Shift: a point at the playhead)'}</span>
         <button className="tl-rec" disabled={!canRecord} data-testid="timeline-record" onClick={() => target && nav?.record(target.id, true)}
           title={canRecord ? 'Record a take for the selected cue' : 'Select a speech cue to record it'}><i />Record</button>
         <button className="tl-zoom" onClick={() => zoomBy(1 / 1.5)} title="Zoom out">−</button>
         <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
         <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene">Fit</button>
+        {readOnly ? <span className="muted small">View only</span> : (
+          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)</InfoTip>)}
       </div>
       <div className="tl-body" ref={scroller}>
         <div className="tl-inner" style={{ width: labelW + width }}>
@@ -597,9 +605,9 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               if (li < 0 || !k) return null;
               return (
                 <AudioPanel onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                  <div className="tl-ap-head"><b>Audio settings</b><button className="tl-ap-done" onClick={() => onAudioEdit(null)}>Done</button></div>
+                  <div className="tl-ap-head"><b>Audio settings</b><span className="tl-ap-right"><button className="tl-ap-done" onClick={() => onAudioEdit(null)}>Done</button>
+                    <InfoTip label="How to edit the envelope">Showing the {ENVELOPE_NAME[audioEdit!.kind].toLowerCase()} envelope.<br />Double-click the cue to add a point,<br />drag a point to move it,<br />double-click a point to remove it.<br />A click moves the playhead.</InfoTip></span></div>
                   <AudioSliders clip={k} run={(m, u, b) => void runOnCue(m, u, b)} env={audioEdit!.kind} onEnv={(kind) => onAudioEdit({ cueId: editCue.id, kind })} />
-                  <p className="muted small">Showing the {ENVELOPE_NAME[audioEdit!.kind].toLowerCase()} envelope. Double-click the cue to add a point, drag a point to move it, double-click a point to remove it. A click moves the playhead.</p>
                 </AudioPanel>);
             })()}
             {snap !== null && <div className="tl-snap" style={{ left: x(snap), top: RULER_H, bottom: 0 }} />}
@@ -613,7 +621,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
       {ducking && <DuckDialog lane={ducking} content={content} run={runDuck} onClose={() => setDucking(null)} />}
-      {balance && <BalanceDialog scope={balance.scope} run={runBalance} onClose={() => setBalance(null)} />}
+      {balance && <BalanceDialog scope={balance.scope} run={runBalance} automate={runAutomate} onClose={() => setBalance(null)} />}
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
       {ask && (
         <div className="tl-ask" role="dialog" style={{ left: Math.max(8, Math.min(window.innerWidth - 330, ask.x - 150)), bottom: window.innerHeight - ask.y + 14 }}>

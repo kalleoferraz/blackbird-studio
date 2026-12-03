@@ -4,7 +4,7 @@ import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { closeGap, openGap, parkRow } from '../db/positions.js';
 import { touchProject } from '../db/touch.js';
-import { asset, chapter, character, clip, cue, generation, lane, project, segment, scene } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, generation, lane, project, segment, scene } from '../db/schema.js';
 import { elevenLabs } from '../voice/elevenlabs.js';
 import { assetAudio } from './voices.js';
 import { dropTake, generateForCue, holdTake, pendingTake, spokenText, type Generated } from '../voice/generate.js';
@@ -17,6 +17,7 @@ import { chapterIndexLabel } from '../library/managed.js';
 import { storylineName, takeKind } from '../library/storyline.js';
 import { placeStorylineTakes, renameStorylineFolders, storylineState } from '../library/storyline-sync.js';
 import { accessTo, accessToEntity, checkId } from './access.js';
+import { limitEnvelope, takeBars } from '../shared/balance-bars.js';
 import { BALANCE_DEFAULTS, BALANCE_TARGET_MAX, BALANCE_TARGET_MIN, planBalance, assetLoudness, autoLevel, measureBytes, saveLoudness, type BalanceTargets } from './levels.js';
 import { authenticate } from './auth-routes.js';
 import { duckLane, parseDuckSettings } from './duck.js';
@@ -985,6 +986,40 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     return segmentWrite(request, 'segment', id, async (tx) => {
       for (const c of plan.changes) await tx.update(clip).set({ gainDb: c.gainDb.toFixed(2), levelAuto: c.levelAuto }).where(eq(clip.id, c.clipId));
       return { balanced: { changed: plan.changes.length, unchanged: plan.unchanged, unmeasured: plan.unmeasured, limited: plan.short.length, short: plan.short.slice(0, 200) } };
+    });
+  });
+
+  /**
+   * Balance audio, automate: for the chosen takes of some cues, writes an envelope that lowers the peaks passing the ceiling, and what is around them
+   * (a look-ahead limiter drawn as points), added to the envelope they already have. Takes with no peak over the ceiling are left as they are. Body: `{ cueIds: string[] }`.
+   */
+  app.post('/api/segments/:id/balance-automate', small, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    if (!Array.isArray(body.cueIds) || body.cueIds.length === 0 || body.cueIds.length > 500) throw badRequest('invalid_cueIds');
+    const cueIds = body.cueIds.map((c) => checkId(c));
+    await withDb(async (db) => accessToEntity(db, userId(request), 'segment', id, { edit: true }));
+    const rows = await withDb((db) => db
+      .select({ cueId: cue.id, clipId: clip.id, offsetMs: clip.offsetMs, lengthMs: clip.lengthMs, speed: clip.speed, gainDb: clip.gainDb, volumePoints: clip.volumePoints, data: assetPeaks.data, stepMs: assetPeaks.stepMs })
+      .from(cue)
+      .innerJoin(scene, eq(scene.id, cue.sceneId))
+      .innerJoin(clip, eq(clip.id, cue.clipId))
+      .innerJoin(assetPeaks, eq(assetPeaks.assetId, clip.assetId))
+      .where(and(eq(scene.segmentId, id), inArray(cue.id, cueIds))));
+    const plans = rows.map((r) => {
+      const take = { offsetMs: Number(r.offsetMs), lengthMs: Number(r.lengthMs), speed: Number(r.speed), gainDb: Number(r.gainDb) };
+      const bars = takeBars(r.data, r.stepMs, take);
+      const base = Array.isArray(r.volumePoints) && r.volumePoints.length > 0 ? (r.volumePoints as [number, number][]) : null;
+      return { cueId: r.cueId, clipId: r.clipId, env: limitEnvelope(bars.db, bars.at, r.stepMs, take, base) };
+    });
+    // A take without a peak over the ceiling keeps the envelope it has (nothing is written); one whose waveform is not there yet cannot be read.
+    const skipped = [
+      ...plans.filter((p) => !p.env).map((p) => ({ cueId: p.cueId, why: 'under' as const })),
+      ...cueIds.filter((c) => !rows.some((r) => r.cueId === c)).map((c) => ({ cueId: c, why: 'nopeaks' as const })),
+    ];
+    return segmentWrite(request, 'segment', id, async (tx) => {
+      for (const p of plans) if (p.env) await tx.update(clip).set({ volumePoints: p.env }).where(eq(clip.id, p.clipId));
+      return { automated: { takes: plans.filter((p) => p.env).length, skipped } };
     });
   });
 
