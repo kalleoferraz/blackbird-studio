@@ -386,7 +386,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const libTrack = useSyncExternalStore(lib.subscribe, () => lib.track);
   const [libInfo, setLibInfo] = useState(false);
   useEffect(() => { if (!libTrack) setLibInfo(false); }, [libTrack]);
-  useEffect(() => { if (covered) playbacks.pauseAll(); }, [covered, docId, playbacks]);
+  // A document in front does not stop the script: what is playing goes on, and the bar stays.
   const playLib = useCallback((t: LibTrack, startFrac?: number) => {
     if (playback.rec) { setError('Stop the recording first.'); return; } // the sound would go into the microphone
     playbacks.pauseAll();
@@ -524,7 +524,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
   if (error && !project) return <Message text={error} onClose={() => go('/')} />;
   if (!project || !story) return <div className="center muted">Loading…</div>;
-  const transport = !covered; // the bar and the timeline belong to a script view
+  const transport = !covered; // the timeline belongs to a script view; the bar stays while a document is in front
 
   return (
     <ShowFileContext.Provider value={showFile}>
@@ -660,8 +660,8 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         onOpenCue={(c) => { lib.close(); showCue(c); }} onShowNote={() => notesInfo.show({ assetId: libTrack.id })} />}
       {content && !docId && isMobile && !landscape && tlOpen && !audioEdit && project.type !== 'textbook' && <MobileLanesPanel content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} onClose={() => setTlOpen(false)} />}
       {content && !docId && isMobile && audioEdit && !fullTimeline && <MobileAudioPanel content={content} edit={audioEdit} onEdit={setAudioEdit} onContent={onContent} onError={setError} onClose={() => setAudioEdit(null)} />}
-      {(transport || libTrack) && <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} autoNext={autoNext} onAutoNext={setAutoNext} windowFollows={windowFollows} onWindowFollows={setWindowFollows} editing={editing} mobile={isMobile}
-        timeline={project.type !== 'textbook' ? { open: tlOpen, onToggle: () => setTlOpen(!tlOpen) } : undefined} />}
+      <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} autoNext={autoNext} onAutoNext={setAutoNext} windowFollows={windowFollows} onWindowFollows={setWindowFollows} editing={editing} mobile={isMobile}
+        timeline={project.type !== 'textbook' ? { open: tlOpen, onToggle: () => setTlOpen(!tlOpen) } : undefined} />
       {addNote && <AddNoteDialog projectId={projectId} target={addNote.target} label={addNote.label} onClose={() => setAddNote(null)}
         onSaved={() => { void loadNotes(); void loadProject(); }} />}
     </div>
