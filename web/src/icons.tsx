@@ -40,3 +40,12 @@ export const ChevronIcon = ({ right }: { right?: boolean }) => (
 export const ExportIcon = () => (
   <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12.5v3A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-3" /><path d="M10 13V3.5" /><path d="M6.5 7L10 3.5L13.5 7" /></svg>
 );
+
+/** Arrows going apart from a line: a cut, the sign of splitting a cue. */
+export const SplitIcon = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3v14" /><path d="M7.5 10H2.5M4.5 7.5L2 10l2.5 2.5" /><path d="M12.5 10h5M15.5 7.5L18 10l-2.5 2.5" /></svg>
+);
+/** Arrows coming together at a line: the sign of merging two cues. */
+export const MergeIcon = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3v14" /><path d="M2 10h5.5M5 7.5L7.5 10 5 12.5" /><path d="M18 10h-5.5M15 7.5L12.5 10l2.5 2.5" /></svg>
+);

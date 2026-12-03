@@ -12,8 +12,9 @@ import { useNav, useStoreValue } from './playback.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
 import { clipRegions, playedClip } from './clip-regions.ts';
-import { InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
-import { ExportIcon } from './icons.tsx';
+import { Confirm, InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
+import { ExportIcon, MergeIcon, SplitIcon } from './icons.tsx';
+import { MIN_CUT_MS, canCutAt, mergeablePairs, splitBody } from './cueCut.ts';
 import { exportScene, type ExportFormat } from './sceneExport.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
@@ -123,8 +124,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 
   // Ctrl (or Cmd) with Up/Down or +/-: the level of the selected cue's take (or the one playing) in 0.5 dB steps; with Shift
   // also, a point of its volume envelope at the playhead. Presses are applied one after another, each on the latest content.
-  const keyState = useRef({ content, scene, selId, curCue, readOnly });
-  keyState.current = { content, scene, selId, curCue, readOnly };
+  const keyState = useRef({ content, scene, selId, curCue, readOnly, multi });
+  keyState.current = { content, scene, selId, curCue, readOnly, multi };
   const keyQueue = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -172,6 +173,48 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [store, onContent, onError]);
+
+  // C: the selected cue (or the one playing) is split at the playhead, when the playhead is inside it; otherwise nothing happens.
+  const runRef = useRef<(m: string, u: string, b?: unknown) => Promise<void>>(async () => undefined);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('.backdrop')) return;
+      const k = keyState.current, pos = store?.pos;
+      const c = k.scene.cues.find((q) => q.id === (k.selId ?? k.curCue));
+      if (k.readOnly || !c || !pos || store?.currentSceneId() !== k.scene.id || !canCutAt(c, pos.ms - c.startMs)) return;
+      e.preventDefault();
+      void runRef.current('POST', `/api/cues/${c.id}/split`, splitBody(pos.ms - c.startMs));
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [store]);
+
+  // Backspace or Delete: the selected cue (or the cues selected together) is deleted, after a confirmation.
+  const [deleting, setDeleting] = useState<string[] | null>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('.backdrop')) return;
+      const k = keyState.current;
+      const ids = (k.multi.length ? k.multi : k.selId ? [k.selId] : []).filter((id) => k.scene.cues.some((c) => c.id === id));
+      if (k.readOnly || !ids.length) return;
+      e.preventDefault();
+      setDeleting(ids);
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, []);
+  const deleteCues = async (ids: string[]) => {
+    try {
+      let next: SegmentContent | null = null;
+      for (const id of ids) next = await api<SegmentContent>('DELETE', `/api/cues/${id}`);
+      if (next) onContent(next);
+      setMulti([]); setSelId(null);
+    } catch (e) { onError(errorText(e)); }
+  };
 
   const generic = `Scene ${scene.position}`;
   const sceneTitle = scene.label && scene.label !== generic ? `${generic} · ${scene.label}` : generic;
@@ -313,6 +356,34 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const runOnCue = async (method: string, url: string, body?: unknown) => {
     try { onContent(body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body)); } catch (e) { onError(errorText(e)); }
   };
+  runRef.current = runOnCue;
+  // Where the paused playhead crosses a cue, the line splits it there; where two cues of the same audio file meet, they can be merged.
+  const headMs = useStoreValue(store, (s) => (!s.playing && s.pos && s.currentSceneId() === scene.id ? s.pos.ms : -1), -1);
+  const cuttable = readOnly || headMs < 0 ? [] : scene.cues.filter((c) => canCutAt(c, headMs - c.startMs));
+  const mergeable = readOnly ? [] : mergeablePairs(scene);
+  // The join of two cues of the same audio: a click merges them; a drag moves the cut (the first cue ends later or earlier, the second starts there).
+  const [seam, setSeam] = useState<{ aId: string; bId: string; delta: number } | null>(null);
+  const seamDown = (a: Cue, b: Cue) => (e: RPointerEvent) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX;
+    let delta = 0, moved = false;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - x0;
+      if (!moved && Math.abs(dx) < DRAG_PX) return;
+      moved = true;
+      delta = Math.max(MIN_CUT_MS - a.lengthMs, Math.min(b.lengthMs - MIN_CUT_MS, Math.round((dx / pps) * 1000)));
+      setSeam({ aId: a.id, bId: b.id, delta });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      setSeam(null);
+      if (!moved) void runOnCue('POST', `/api/cues/${a.id}/merge-next`);
+      else if (delta) void runOnCue('POST', `/api/cues/${a.id}/move-cut`, { deltaMs: delta });
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
   const [ducking, setDucking] = useState<Lane | null>(null);
   const runDuck: DuckRun = async (listenLaneIds, settings) => {
     try {
@@ -430,6 +501,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       return;
     }
     cancelPending();
+    const wasSelected = selId === cue.id; // a click on the selected cue puts the playhead where it was clicked, not at the cue's start
     const inGroup = kind === 'move' && multi.length > 1 && multi.includes(cue.id);
     if (!inGroup && multi.length) setMulti([]);
     const deferClick = !readOnly && kind === 'move' && !inGroup && !!cue.clipId; // a cue with audio can be double-clicked
@@ -489,8 +561,9 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       setDrag(null); setSnap(null); // a speech cue's new length is kept in `ask` until it is answered
       if (!moved) {
         if (kind !== 'move') return;
-        if (deferClick) pendingClick.current = setTimeout(() => { pendingClick.current = null; setSelId(cue.id); seek(cue.startMs); }, 350);
-        else seek(cue.startMs);
+        const go = () => (wasSelected ? seekAt(x0) : seek(cue.startMs));
+        if (deferClick) pendingClick.current = setTimeout(() => { pendingClick.current = null; setSelId(cue.id); go(); }, 350);
+        else go();
         return;
       }
       if (kind === 'move') { if (last.startMs !== cue.startMs) void commit(cue.id, { startMs: last.startMs, push: true }); }
@@ -600,6 +673,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const canRecord = !readOnly && !recording && target?.type === 'speech';
   const view = drag ?? ask?.drag ?? null;
   const shown = (c: Cue): { start: number; len: number } => {
+    if (seam && c.id === seam.aId) return { start: c.startMs, len: c.lengthMs + seam.delta };
+    if (seam && c.id === seam.bId) return { start: c.startMs + seam.delta, len: c.lengthMs - seam.delta };
     const grouped = view?.group?.get(c.id);
     if (grouped !== undefined) return { start: grouped, len: c.lengthMs };
     if (view && c.id === view.cueId) return { start: view.startMs, len: view.lengthMs };
@@ -638,7 +713,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
         <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene">Fit</button>
         {readOnly ? <span className="muted small">View only</span> : (
-          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)<br />Wheel: along the timeline<br />Ctrl/Cmd+wheel: zoom at the pointer<br />Alt+wheel or ↑/↓: the lanes</InfoTip>)}
+          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />C: split the selected cue at the playhead<br />Backspace/Delete: delete the selected cue<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)<br />Wheel: along the timeline<br />Ctrl/Cmd+wheel: zoom at the pointer<br />Alt+wheel or ↑/↓: the lanes</InfoTip>)}
       </div>
       <div className="tl-main">
       <div className="tl-body" ref={scroller}>
@@ -684,6 +759,21 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
                   <AudioSliders clip={k} run={(m, u, b) => void runOnCue(m, u, b)} env={audioEdit!.kind} onEnv={(kind) => onAudioEdit({ cueId: editCue.id, kind })} />
                 </AudioPanel>);
             })()}
+            {cuttable.map((c) => {
+              const li = lanes.findIndex((l) => l.id === c.laneId);
+              return li < 0 ? null : (
+                <button key={'cut' + c.id} type="button" className="tl-cut" aria-label="Split cue here" style={{ left: x(headMs), top: laneTop[li]! + 3, height: laneH[li]! - 6 }}
+                  onPointerDown={(e) => e.stopPropagation()} onClick={() => void runOnCue('POST', `/api/cues/${c.id}/split`, splitBody(headMs - c.startMs))}>
+                  <span className="tl-cut-tag"><SplitIcon />Split cue here</span></button>);
+            })}
+            {mergeable.map(([a, b]) => {
+              const li = lanes.findIndex((l) => l.id === a.laneId);
+              return li < 0 ? null : (
+                <button key={'merge' + a.id} type="button" className={'tl-cut merge' + (seam?.aId === a.id ? ' moving' : '')} aria-label="Merge cues (drag to move the cut)"
+                  style={{ left: x(b.startMs + (seam?.aId === a.id ? seam.delta : 0)), top: laneTop[li]! + 3, height: laneH[li]! - 6 }}
+                  onPointerDown={seamDown(a, b)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void runOnCue('POST', `/api/cues/${a.id}/merge-next`); } }}>
+                  <span className="tl-merge-mark"><MergeIcon /></span><span className="tl-cut-tag"><MergeIcon />Merge cues · drag to move the cut</span></button>);
+            })}
             {snap !== null && <div className="tl-snap" style={{ left: x(snap), top: RULER_H, bottom: 0 }} />}
             {band && <div className="tl-band" style={{ left: Math.min(band.x0, band.x1), top: Math.min(band.y0, band.y1), width: Math.abs(band.x1 - band.x0), height: Math.abs(band.y1 - band.y0) }} />}
             <Playhead sceneId={scene.id} x={x} onFrame={glide} />
@@ -696,6 +786,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
+      {deleting && <Confirm title={deleting.length === 1 ? 'Delete cue' : 'Delete cues'} confirmLabel="Delete" danger
+        message={deleting.length === 1 ? 'Delete this cue?' : `Delete these ${deleting.length} cues?`} onConfirm={() => deleteCues(deleting)} onClose={() => setDeleting(null)} />}
       {ducking && <DuckDialog lane={ducking} content={content} run={runDuck} onClose={() => setDucking(null)} />}
       {balance && <BalanceDialog scope={balance.scope} run={runBalance} automate={runAutomate} onClose={() => setBalance(null)} />}
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}

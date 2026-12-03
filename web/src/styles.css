@@ -274,7 +274,7 @@ label.check input[type=checkbox] { width: auto; flex: none; }
 .round { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center; color: #fff; cursor: pointer; }
 .round.cancel { background: var(--danger); } .round.confirm { background: #3fa45b; }
 .round:hover { filter: brightness(1.15); }
-.round.transcribe { background: var(--primary); color: var(--on-primary); } .round.transcribe svg { width: 70%; height: 70%; }
+.round.transcribe { background: var(--primary); color: var(--on-primary); } .round.split { background: #4a3c3e; color: var(--text); } .round.split svg { width: 72%; height: 72%; } .round.transcribe svg { width: 70%; height: 70%; }
 .round.transcribe:disabled { opacity: .55; cursor: default; } .round.transcribe.busy { animation: record-blink 1.2s ease-in-out infinite; }
 
 /* Index rows share the Library's hover: a light yolk row and a yolk circle behind the dots */
@@ -811,6 +811,14 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 /* Timeline: cues selected together, the selection rectangle, the magnetic guide while a cue is dragged */
 .tl-cue.multi { outline: 2px dashed var(--primary); outline-offset: -2px; }
 .tl-band { position: absolute; z-index: 7; pointer-events: none; border: 1px solid var(--primary); background: rgba(239, 155, 11, .14); }
+.tl-cut { position: absolute; z-index: 9; width: 14px; margin-left: -7px; padding: 0; border: 0; background: none; cursor: pointer; }
+.tl-cut::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; border-radius: 1px; }
+.tl-cut:hover::before, .tl-cut:focus-visible::before { background: #fff; }
+.tl-cut-tag { display: none; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); align-items: center; gap: 5px; white-space: nowrap; padding: 2px 7px 2px 5px; font-size: 11px; color: var(--text); background: var(--panel2); border: 1px solid #4a3c3e; border-radius: 5px; pointer-events: none; }
+.tl-cut:hover .tl-cut-tag, .tl-cut:focus-visible .tl-cut-tag { display: inline-flex; }
+.tl-merge-mark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--primary); background: var(--panel); }
+.tl-merge-mark svg { width: 13px; height: 13px; }
+.tl-cut.merge { cursor: ew-resize; } .tl-cut.merge.moving::before { background: var(--primary); } .tl-cut.merge.moving .tl-cut-tag { display: none; }
 .tl-snap { position: absolute; z-index: 8; width: 0; pointer-events: none; border-left: 1px dashed var(--primary); }
 /* Admin: the ElevenLabs plan */
 .voice-plan { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; } .voice-plan h3 { font-size: .95rem; margin: 0 0 6px; }

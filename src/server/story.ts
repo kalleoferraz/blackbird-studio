@@ -49,6 +49,9 @@ import {
   type ClipPatch,
   type CuePatch,
   type CueType,
+  splitCue,
+  mergeCueWithNext,
+  moveCut,
 } from './content.js';
 import { LEVEL_MAX_DB, LEVEL_MIN_DB, PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, cleanPoints } from '../shared/audio-settings.js';
 import { HttpError, asBody, badRequest, optBool, optInt, optString, reqString } from './http.js';
@@ -469,6 +472,32 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     return segmentWrite(request, 'cue', cueIds[0]!, async (tx) => {
       await shiftCues(tx, cueIds, deltaMs);
     });
+  });
+
+  // Splitting a cue at a moment (from its start); the text is divided at `textAt`, or where the cut falls in the audio.
+  // `text`: the text as being edited (it replaces the cue's text before the split).
+  app.post('/api/cues/:id/split', { ...auth, bodyLimit: 65536 }, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    const atMs = optInt(body, 'atMs', 1, MAX_SCENE_MS);
+    if (atMs === undefined) throw badRequest('invalid_atMs');
+    const textAt = optInt(body, 'textAt', 0, 20000);
+    const text = 'text' in body ? readCuePatch({ text: body.text }).text : undefined;
+    const result = await segmentWrite(request, 'cue', id, async (tx) => ({ created: await splitCue(tx, id, atMs, { textAt, text }) }));
+    return reply.code(201).send(result);
+  });
+
+  // Moves the cut between a cue and the next one of the same audio: the first ends `deltaMs` later (earlier when negative), the second starts there.
+  app.post('/api/cues/:id/move-cut', small, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const deltaMs = optInt(asBody(request.body), 'deltaMs', -MAX_SCENE_MS, MAX_SCENE_MS);
+    if (deltaMs === undefined) throw badRequest('invalid_deltaMs');
+    return segmentWrite(request, 'cue', id, (tx) => moveCut(tx, id, deltaMs));
+  });
+
+  app.post('/api/cues/:id/merge-next', small, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return segmentWrite(request, 'cue', id, (tx) => mergeCueWithNext(tx, id));
   });
 
   app.post('/api/cues/:id/move', small, async (request) => {

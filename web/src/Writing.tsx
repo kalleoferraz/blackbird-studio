@@ -1,5 +1,6 @@
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
-import { ExportIcon } from './icons.tsx';
+import { ExportIcon, SplitIcon } from './icons.tsx';
+import { MIN_CUT_MS, canCutAt, cutMsForText, splitBody } from './cueCut.ts';
 import { exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
@@ -351,6 +352,15 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     return call('PATCH', `/api/cues/${cue.id}`, body);
   };
   const cancel = () => { if (drafting) { drafting.cancel(); return; } setText(cue.text); setEditing(false); };
+  // Split at the text cursor: the place in the text is estimated in the audio, then the cue is split as on the timeline.
+  const [cutFailed, setCutFailed] = useState('');
+  const splitHere = async () => {
+    const at = area.current?.selectionStart ?? 0;
+    if (at <= 0 || at >= text.trimEnd().length) { setCutFailed('Put the text cursor where the cue should be split.'); return; }
+    const atMs = await cutMsForText(cue, text, at);
+    if (!canCutAt(cue, atMs)) { setCutFailed('That place is too close to the start or the end of the cue to split it there.'); return; }
+    if (await call('POST', `/api/cues/${cue.id}/split`, splitBody(atMs, { text, textAt: at }))) setEditing(false);
+  };
   /** Saves the text; Enter on the last cue of a scene goes on to a new Narrator cue. */
   const save = async (more: boolean) => {
     if (drafting) { await drafting.save(text, more && isLast); return; }
@@ -420,6 +430,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
       style={isNarr ? ({ '--lane': colour } as CSSProperties) : undefined}
       className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '')} data-cue-id={cue.id} onClick={onCueClick}>
       <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
+      <Message title="Split cue" text={cutFailed} onClose={() => setCutFailed('')} />
       {isNow && <span className="progress" style={{ height: `${shown / 10}%` }} />}
       <span className={'strip' + (black ? ' black' : '') + (isNarr ? ' dotted' : '')} style={isNarr ? { borderColor: colour } : { background: colour }} />
       {isNarr && <svg className="ntail" viewBox="0 0 14 22" aria-hidden="true"><path className="fill" d="M14 0 1.5 11 14 22Z" /><path className="edge" d="M14 .5 1.5 11 14 21.5" /></svg>}
@@ -446,6 +457,9 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
             </div>)}
           {editing && (
             <div className="edit-actions">
+              {!drafting && cue.lengthMs >= 2 * MIN_CUT_MS && (
+                <button className="round split" aria-label="Split cue here" title="Split cue here"
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => void splitHere()}><SplitIcon /></button>)}
               {cue.type === 'speech' && chosenClip && !audioMissing && (
                 <button className={'round transcribe' + (hearing ? ' busy' : '')} aria-label="Transcribe the audio into the text" disabled={hearing || !voice?.enabled}
                   title={!voice?.enabled ? 'Transcription is off: no ElevenLabs key' : hearing ? 'Transcribing…' : 'Replace the text with the words of the audio (ElevenLabs)'}

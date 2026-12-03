@@ -7,10 +7,11 @@ import { basename } from 'node:path';
 import type { Q, Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { closeGap, openGap, PARKED } from '../db/positions.js';
-import { asset, assetPeaks, chapter, character, clip, cue, lane, project, segment, scene } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, cueSfx, generation, lane, note, project, segment, scene } from '../db/schema.js';
+import { MIN_CUT_MS, canMerge, cutText, joinEnvelopes, joinText, rebaseEnvelope, splitEnvelope, textCutAt } from '../shared/cue-cut.js';
 import { MIN_CUE_MS, estimateSpeechMs, msPerUnit, speechUnits, type LearnedSpeech } from '../shared/estimate.js';
 import { ripple, type RippleCue } from '../shared/ripple.js';
-import { LEVEL_MAX_DB, LEVEL_MIN_DB, sourceAt, type VolumePoint } from '../shared/audio-settings.js';
+import { LEVEL_MAX_DB, LEVEL_MIN_DB, MAX_VOLUME_POINTS, sourceAt, type VolumePoint } from '../shared/audio-settings.js';
 import { HttpError, badRequest, notFound } from './http.js';
 
 export type CueType = 'speech' | 'sfx' | 'music';
@@ -922,4 +923,202 @@ export async function learnSpeechRate(tx: Tx, cueId: string, clipId: string): Pr
     .update(project)
     .set({ speechUnits: sql`${project.speechUnits} + ${units}`, speechMs: sql`${project.speechMs} + ${take.lengthMs}` })
     .where(eq(project.id, projectId));
+}
+
+// ---- splitting a cue in two, and merging two cues back into one -----------------------------------------------------
+
+type ClipRow = typeof clip.$inferSelect;
+const ENVELOPES = [['volumePoints', 'level'], ['speedPoints', 'speed'], ['pitchPoints', 'pitch']] as const;
+
+/** A take's generation record, copied for a piece of it (so the piece's (i) still tells where the audio came from). */
+async function copyGeneration(tx: Tx, fromClipId: string, toClipId: string): Promise<void> {
+  const rows = await tx.select().from(generation).where(eq(generation.clipId, fromClipId));
+  for (const g of rows) await tx.insert(generation).values({ ...g, id: newUlid(), clipId: toClipId });
+}
+
+/**
+ * Splits a cue at `atMs` (from its start) into two cues on the same lane, one after the other. The text is divided at
+ * `textAt` (a character index), or where the cut falls in the audio, at the nearest break between words. Every take
+ * is cut at the same moment: the first cue keeps the part before the cut, the second gets the part after it, with the
+ * envelopes divided between them and no fade at the cut (fade out of the first and fade in of the second are 0).
+ */
+export async function splitCue(tx: Tx, cueId: string, atMs: number, opts: { textAt?: number; text?: string } = {}): Promise<string> {
+  const current = await cueRow(tx, cueId);
+  atMs = Math.round(atMs);
+  if (atMs < MIN_CUT_MS || current.lengthMs - atMs < MIN_CUT_MS) throw new HttpError(400, 'cut_outside', 'Put the cut inside the cue, not at its edge.');
+  const clips = await tx.select().from(clip).where(eq(clip.cueId, cueId)).orderBy(asc(clip.number));
+  const chosen = clips.find((k) => k.id === current.clipId) ?? null;
+  const text = opts.text ?? current.textMd;
+  const audioMs = chosen && chosen.loops === 0 ? Math.min(current.lengthMs, chosen.lengthMs) : current.lengthMs;
+  const at = opts.textAt !== undefined ? Math.max(0, Math.min(text.length, opts.textAt)) : textCutAt(text, atMs / audioMs);
+  const [text1, text2] = cutText(text, at);
+  const id = newUlid(), now = new Date();
+  await tx.update(cue).set({ lengthMs: atMs, lengthAuto: false, textMd: text1, updatedAt: now }).where(eq(cue.id, cueId));
+  await tx.insert(cue).values({
+    id, sceneId: current.sceneId, laneId: current.laneId, type: current.type, characterId: current.characterId,
+    startMs: current.startMs + atMs, lengthMs: current.lengthMs - atMs, lengthAuto: false, muted: current.muted, textMd: text2, createdAt: now, updatedAt: now,
+  });
+  let secondChosen: string | null = null;
+  for (const k of clips) {
+    const piece = await splitClip(tx, k, atMs, id);
+    if (k.id === chosen?.id) secondChosen = piece;
+  }
+  if (secondChosen) await tx.update(cue).set({ clipId: secondChosen }).where(eq(cue.id, id));
+  const sfx = (await tx.select().from(cueSfx).where(eq(cueSfx.cueId, cueId)).limit(1))[0];
+  if (sfx) await tx.insert(cueSfx).values({ ...sfx, cueId: id });
+  return id;
+}
+
+/**
+ * A take cut at `atMs`: the change to its first part, and its second part (null when the audio ends before the cut, or
+ * too little is left after it). No fade at the cut; the envelopes divided between the parts.
+ */
+function cutClip(k: ClipRow, atMs: number): { first: Partial<ClipRow>; second: Partial<ClipRow> | null } {
+  if (k.lengthMs <= atMs) return { first: {}, second: null }; // the audio ends before the cut
+  const rest = k.lengthMs - atMs;
+  if (rest < MIN_CUT_MS) { // too little after the cut for a part of its own: the first part just ends at the cut
+    const fadeInMs = Math.min(k.fadeInMs, Math.floor(atMs / 2));
+    return { first: { lengthMs: atMs, fadeInMs, fadeOutMs: Math.min(k.fadeOutMs, atMs - fadeInMs) }, second: null };
+  }
+  const first: Partial<ClipRow> = { lengthMs: atMs, fadeInMs: Math.min(k.fadeInMs, atMs), fadeOutMs: 0 };
+  const second: Partial<ClipRow> = {
+    lengthMs: rest, fadeInMs: 0, fadeOutMs: Math.min(k.fadeOutMs, rest),
+    offsetMs: k.offsetMs + Math.round(sourceAt(Number(k.speed), pointsOf(k.speedPoints), atMs)),
+  };
+  for (const [key, kind] of ENVELOPES) {
+    const [a, b] = splitEnvelope(pointsOf(k[key]), atMs, kind);
+    first[key] = a; second[key] = b;
+  }
+  return { first, second };
+}
+
+/** Cuts one take at `atMs`: its first part stays, its second part becomes a take of the new cue (none when nothing is left after the cut). */
+async function splitClip(tx: Tx, k: ClipRow, atMs: number, newCueId: string): Promise<string | null> {
+  const id = newUlid();
+  if (k.loops !== 0) { // a repeating sound: both cues repeat the same piece
+    await tx.insert(clip).values({ ...k, id, cueId: newCueId, createdAt: new Date() });
+    await copyGeneration(tx, k.id, id);
+    return id;
+  }
+  const { first, second } = cutClip(k, atMs);
+  if (Object.keys(first).length) await tx.update(clip).set(first).where(eq(clip.id, k.id));
+  if (!second) return null;
+  await tx.insert(clip).values({ ...k, ...second, id, cueId: newCueId, createdAt: new Date() });
+  await copyGeneration(tx, k.id, id);
+  return id;
+}
+
+const mergeShape = (c: CueRow, takes: ClipRow[]) => {
+  const k = takes.find((x) => x.id === c.clipId);
+  return { laneId: c.laneId, startMs: c.startMs, lengthMs: c.lengthMs, take: k ? { assetId: k.assetId, offsetMs: k.offsetMs, loops: k.loops } : null };
+};
+
+/**
+ * Where the second take starts within the merged take (ms of playing): right where the first ends when it carries on
+ * the same audio (as after a split), otherwise where its piece of the file comes, at the first take's speed.
+ */
+function joinPoint(a: ClipRow, b: ClipRow): number {
+  const end = a.offsetMs + sourceAt(Number(a.speed), pointsOf(a.speedPoints), a.lengthMs);
+  return Math.abs(b.offsetMs - end) <= 2 ? a.lengthMs : Math.round((b.offsetMs - a.offsetMs) / Number(a.speed));
+}
+
+/** Two takes of the same file as one: the first's start to the second's end, the second's level, speed and pitch kept through its envelopes. */
+function mergedClip(a: ClipRow, b: ClipRow): Partial<ClipRow> {
+  const at = joinPoint(a, b);
+  const change = { level: Number(b.gainDb) - Number(a.gainDb), speed: Number(b.speed) / Number(a.speed), pitch: b.pitchCents - a.pitchCents };
+  const out: Partial<ClipRow> = { lengthMs: at + b.lengthMs, fadeOutMs: b.fadeOutMs, levelAuto: change.level === 0 ? a.levelAuto : null };
+  for (const [key, kind] of ENVELOPES) {
+    const first = at < a.lengthMs ? splitEnvelope(pointsOf(a[key]), at, kind)[0] : pointsOf(a[key]);
+    const joined = joinEnvelopes(first, at, rebaseEnvelope(pointsOf(b[key]), kind, change[kind]), kind);
+    if (joined && joined.length > MAX_VOLUME_POINTS) throw new HttpError(400, 'too_many_points', `An envelope has at most ${MAX_VOLUME_POINTS} points.`);
+    out[key] = joined;
+  }
+  return out;
+}
+
+/** Each take of the second cue with the take of the first it continues (the chosen with the chosen, others by file), or null. */
+function takePairs(aTakes: ClipRow[], aChosen: ClipRow, bTakes: ClipRow[], bChosen: ClipRow): [ClipRow, ClipRow | null][] {
+  const paired = new Set<string>();
+  return [bChosen, ...bTakes.filter((x) => x.id !== bChosen.id)].map((k) => {
+    const mate = k === bChosen ? aChosen : aTakes.find((x) => !paired.has(x.id) && x.id !== aChosen.id && x.assetId === k.assetId && x.loops === 0 && k.loops === 0 && k.offsetMs > x.offsetMs) ?? null;
+    if (mate) paired.add(mate.id);
+    return [k, mate];
+  });
+}
+
+/**
+ * Moves the cut between a cue and the next one of the same audio (see canMerge) by `deltaMs`: the first cue ends
+ * later or earlier, the second starts there, and the audio of each pair of takes is divided again at the new moment,
+ * as if the two had been merged and split there. The texts stay as they are.
+ */
+export async function moveCut(tx: Tx, cueId: string, deltaMs: number): Promise<void> {
+  const a = await cueRow(tx, cueId);
+  const b = await mergeableNext(tx, cueId);
+  if (!b) throw new HttpError(400, 'not_mergeable', 'Only the cut between two cues of the same audio can be moved.');
+  const aTakes = await tx.select().from(clip).where(eq(clip.cueId, a.id));
+  const bTakes = await tx.select().from(clip).where(eq(clip.cueId, b.id));
+  const aChosen = aTakes.find((k) => k.id === a.clipId)!, bChosen = bTakes.find((k) => k.id === b.clipId)!;
+  const total = joinPoint(aChosen, bChosen) + b.lengthMs;
+  const atMs = Math.round(a.lengthMs + deltaMs);
+  if (atMs < MIN_CUT_MS || total - atMs < MIN_CUT_MS) throw new HttpError(400, 'cut_outside', 'Each cue needs at least a moment of its own.');
+  for (const [k, mate] of takePairs(aTakes, aChosen, bTakes, bChosen)) {
+    if (!mate) continue;
+    const whole = { ...mate, ...mergedClip(mate, k) } as ClipRow;
+    const { first, second } = cutClip(whole, atMs);
+    if (!second) {
+      if (k === bChosen) throw new HttpError(400, 'cut_outside', 'The audio ends before that point.');
+      continue; // an alternative too short to be divided there stays as it was
+    }
+    await tx.update(clip).set({ ...pick(whole), ...first }).where(eq(clip.id, mate.id));
+    await tx.update(clip).set({ ...pick(whole), ...second, gainDb: whole.gainDb, speed: whole.speed, pitchCents: whole.pitchCents }).where(eq(clip.id, k.id));
+  }
+  const now = new Date();
+  await tx.update(cue).set({ lengthMs: atMs, lengthAuto: false, updatedAt: now }).where(eq(cue.id, a.id));
+  await tx.update(cue).set({ startMs: a.startMs + atMs, lengthMs: total - atMs, lengthAuto: false, updatedAt: now }).where(eq(cue.id, b.id));
+  // Takes that did not carry on the same audio (see joinPoint) can make the pair longer or shorter: the later cues follow.
+  const delta = total - (a.lengthMs + b.lengthMs);
+  if (delta !== 0) await applyRipple(tx, a.sceneId, b.startMs + b.lengthMs, delta, [a.id, b.id]);
+}
+
+/** The columns of a take that the move of a cut sets anew (both parts take them from the whole). */
+const pick = (k: ClipRow): Partial<ClipRow> => ({ levelAuto: k.levelAuto, volumePoints: k.volumePoints, speedPoints: k.speedPoints, pitchPoints: k.pitchPoints });
+
+/** The next cue on the same lane, right after this one, when the two can be merged (see canMerge); null otherwise. */
+export async function mergeableNext(tx: Tx, cueId: string): Promise<CueRow | null> {
+  const a = await cueRow(tx, cueId);
+  const b = (await sceneCues(tx, a.sceneId)).find((c) => c.laneId === a.laneId && c.startMs === a.startMs + a.lengthMs && c.id !== a.id);
+  if (!b) return null;
+  const takes = await tx.select().from(clip).where(inArray(clip.cueId, [a.id, b.id]));
+  return canMerge(mergeShape(a, takes), mergeShape(b, takes)) ? b : null;
+}
+
+/**
+ * Merges a cue with the one right after it on its lane (the reverse of a split): one cue with both texts, the chosen
+ * takes joined into one, and each other take of the second cue joined with a take of the same file of the first, or
+ * kept as a take of its own. The second cue's notes move to the merged cue.
+ */
+export async function mergeCueWithNext(tx: Tx, cueId: string): Promise<void> {
+  const a = await cueRow(tx, cueId);
+  const b = await mergeableNext(tx, cueId);
+  if (!b) throw new HttpError(400, 'not_mergeable', 'Only a cue followed directly by a cue of the same audio file can be merged with it.');
+  const aTakes = await tx.select().from(clip).where(eq(clip.cueId, a.id)).orderBy(asc(clip.number));
+  const bTakes = await tx.select().from(clip).where(eq(clip.cueId, b.id)).orderBy(asc(clip.number));
+  const aChosen = aTakes.find((k) => k.id === a.clipId)!, bChosen = bTakes.find((k) => k.id === b.clipId)!;
+  const at = joinPoint(aChosen, bChosen);
+  const lengthMs = at + b.lengthMs;
+  checkSpan(a.startMs, lengthMs);
+  // The takes: the chosen ones joined; each other take of the second cue joined with an unpaired take of the same file, or moved over.
+  let number = aTakes.reduce((m, k) => Math.max(m, k.number), 0);
+  for (const [k, mate] of takePairs(aTakes, aChosen, bTakes, bChosen)) {
+    if (mate) {
+      await tx.update(clip).set(mergedClip(mate, k)).where(eq(clip.id, mate.id));
+      await tx.delete(clip).where(eq(clip.id, k.id));
+    } else await tx.update(clip).set({ cueId: a.id, number: ++number }).where(eq(clip.id, k.id));
+  }
+  await tx.update(note).set({ cueId: a.id }).where(eq(note.cueId, b.id));
+  await tx.update(cue).set({ lengthMs, lengthAuto: false, textMd: joinText(a.textMd, b.textMd), updatedAt: new Date() }).where(eq(cue.id, a.id));
+  await tx.delete(cue).where(eq(cue.id, b.id));
+  // A second take that started elsewhere in the file than where the first ended makes the cue longer or shorter: the later cues follow.
+  const delta = lengthMs - (a.lengthMs + b.lengthMs);
+  if (delta !== 0) await applyRipple(tx, a.sceneId, b.startMs + b.lengthMs, delta, [a.id]);
 }
