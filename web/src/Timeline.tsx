@@ -252,6 +252,9 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   }, []);
 
   const seek = (ms: number) => store?.seek({ segmentId: content.segment.id, scene: sceneIndex, ms: Math.max(0, Math.round(ms)) });
+  // A plain click on a cue (select it, put the playhead at its start) takes effect only after the double-click time: a double click opens the audio editing and none of that happens.
+  const pendingClick = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPending = () => { if (pendingClick.current) { clearTimeout(pendingClick.current); pendingClick.current = null; } };
   const seekAt = (clientX: number) => {
     seek(((clientX - canvasRef.current!.getBoundingClientRect().left) / pps) * 1000);
   };
@@ -383,9 +386,11 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       setMulti((m) => (m.includes(cue.id) ? m.filter((i) => i !== cue.id) : [...(m.length === 0 && selId && selId !== cue.id && scene.cues.some((c) => c.id === selId) ? [selId] : m), cue.id]));
       return;
     }
+    cancelPending();
     const inGroup = kind === 'move' && multi.length > 1 && multi.includes(cue.id);
     if (!inGroup && multi.length) setMulti([]);
-    setSelId(cue.id);
+    const deferClick = !readOnly && kind === 'move' && !inGroup && !!cue.clipId; // a cue with audio can be double-clicked
+    if (!deferClick) setSelId(cue.id);
     if (readOnly) { seek(cue.startMs); return; }
     e.preventDefault();
     if (inGroup) { beginGroup(cue, e); return; }
@@ -411,6 +416,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const move = (ev: PointerEvent) => {
       es.feed(ev);
       if (!moved && Math.abs(es.dx(ev)) < DRAG_PX) return;
+      if (!moved && deferClick) setSelId(cue.id);
       moved = true;
       const dms = Math.round((es.dx(ev) / pps) * 100) * 10; // steps of 10 ms
       if (kind === 'move') {
@@ -438,7 +444,12 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
       document.body.classList.remove('resizing'); es.stop();
       setDrag(null); setSnap(null); // a speech cue's new length is kept in `ask` until it is answered
-      if (!moved) { if (kind === 'move') seek(cue.startMs); return; }
+      if (!moved) {
+        if (kind !== 'move') return;
+        if (deferClick) pendingClick.current = setTimeout(() => { pendingClick.current = null; setSelId(cue.id); seek(cue.startMs); }, 350);
+        else seek(cue.startMs);
+        return;
+      }
       if (kind === 'move') { if (last.startMs !== cue.startMs) void commit(cue.id, { startMs: last.startMs, push: true }); }
       else if (last.lengthMs !== cue.lengthMs) {
         const oldEnd = cue.startMs + cue.lengthMs;
@@ -596,7 +607,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               const s = shown(c);
               return <CueBlock key={c.id} cue={c} lane={lanes[li]!} left={x(s.start)} width={Math.max(3, x(s.len))} lengthMs={s.len}
                 top={laneTop[li]!} h={laneH[li]! - 6} now={c.id === curCue} sel={c.id === target?.id} dragging={view?.cueId === c.id || !!view?.group?.has(c.id)} multi={multi.includes(c.id)} readOnly={readOnly}
-                editing={c.id === editId ? audioEdit!.kind : null} onEditAudio={() => onAudioEdit({ cueId: c.id, kind: 'level' })}
+                editing={c.id === editId ? audioEdit!.kind : null} onEditAudio={() => { cancelPending(); onAudioEdit({ cueId: c.id, kind: 'level' }); }}
                 onSeekIn={(ms) => seek(c.startMs + ms)}
                 onEnvelope={(points) => void runOnCue('PATCH', `/api/clips/${c.clipId}`, { [ENVELOPE_KEY[audioEdit!.kind]]: points })}
                 onFade={(patch) => void runOnCue('PATCH', `/api/clips/${c.clipId}`, patch)}
@@ -665,9 +676,13 @@ const Playhead = memo(function Playhead({ sceneId, x, onFrame }: { sceneId: stri
     if (!store) return;
     let raf = 0;
     const loop = () => { draw.current(true); raf = store.playing ? requestAnimationFrame(loop) : 0; };
+    // The window follows the playhead only when the playhead has moved (or playing started or stopped): a store update that changes nothing about it (the content was
+    // saved, a fade changed) must not bring the window back to a playhead that is out of view.
+    let seen = '';
     const sync = () => {
       stamp.current = { ms: store.pos?.ms ?? -1, at: performance.now() };
-      if (store.playing && !raf) raf = requestAnimationFrame(loop); else if (!store.playing) draw.current(true);
+      const key = `${store.currentSceneId()}:${store.pos?.ms ?? -1}:${store.playing}`, moved = key !== seen; seen = key;
+      if (store.playing && !raf) raf = requestAnimationFrame(loop); else if (!store.playing) draw.current(moved);
     };
     sync();
     const off = store.subscribe(sync);
