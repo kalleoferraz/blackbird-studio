@@ -2,6 +2,7 @@
 // each opening its own small panel with exactly the filters the ElevenLabs list accepts. Active groups show a count.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useKeepInView } from './ui.tsx';
 import { FILTER_VALUE_LABEL, type FilterDef } from '../../src/shared/voice.ts';
 
 export type FilterValues = Record<string, string | number | boolean | string[]>;
@@ -104,6 +105,7 @@ function AddValue({ onAdd }: { onAdd: (v: string) => void }) {
 function Popover({ anchor, onClose, children }: { anchor: HTMLElement; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useKeepInView(ref);
   useLayoutEffect(() => {
     const a = anchor.getBoundingClientRect(), m = ref.current!.getBoundingClientRect();
     let left = a.left, top = a.bottom + 4;

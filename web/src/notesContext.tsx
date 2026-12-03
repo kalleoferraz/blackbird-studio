@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useKeepInView } from './ui.tsx';
 import { headingKey } from '../../src/shared/documents.ts';
 import type { DocGroup, DocSpot, NoteItem, NoteRequest, NoteTargetKind, ReferenceItem } from './types.ts';
 
@@ -157,6 +158,7 @@ function NotePopup({ anchor, type, notes, onGo, onClose }: { anchor: HTMLElement
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  useKeepInView(ref);
   useLayoutEffect(() => {
     const a = anchor.getBoundingClientRect(), m = ref.current!.getBoundingClientRect();
     let left = a.left, top = a.bottom + 6;

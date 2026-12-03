@@ -11,7 +11,7 @@ import type { Character, Clip, Cue, Lane, SegmentContent } from './types.ts';
 import { useNav, useStoreValue } from './playback.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
-import { InfoTip, Menu, errorText, useLocalState } from './ui.tsx';
+import { InfoTip, Menu, useKeepInView, errorText, useLocalState } from './ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
 import { plainMd } from './md.tsx';
@@ -736,6 +736,7 @@ function LaneLevel({ lane, content, readOnly, run, onBalance, onDuck }: { lane: 
   const median = medianOf(gains);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const pop = useRef<HTMLDivElement>(null);
+  useKeepInView(pop);
   useEffect(() => {
     if (!at) return;
     const away = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node)) setAt(null); };
@@ -753,7 +754,7 @@ function LaneLevel({ lane, content, readOnly, run, onBalance, onDuck }: { lane: 
       </button>
       {at && !none && createPortal(
         <div ref={pop} className="tl-lane-pop" role="dialog" aria-label={`Level of ${lane.title}`}
-          style={{ left: Math.min(at.x, window.innerWidth - 268), top: Math.max(8, Math.min(at.y, window.innerHeight - 120)) }}>
+          style={{ left: Math.min(at.x, window.innerWidth - 268), top: Math.max(8, at.y) }}>
           <div className="tl-ap-head"><b>{lane.title}</b><span className="muted small">{gains.length} take{gains.length === 1 ? '' : 's'}</span></div>
           <LaneLevelRow lane={lane} content={content} readOnly={readOnly} run={run} />
           <p className="muted small">{readOnly ? 'View only.' : 'Moves every take on this lane by the same amount.'}</p>

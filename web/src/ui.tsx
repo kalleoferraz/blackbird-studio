@@ -110,6 +110,7 @@ export function Menu({ anchor, items, onClose, children, className, place, style
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [openItem, setOpenItem] = useState<number | null>(null);
+  useKeepInView(ref);
   const fly = (i: number): FlyState => ({ open: openItem === i, show: () => setOpenItem(i), hide: () => setOpenItem((was) => (was === i ? null : was)) });
   useLayoutEffect(() => {
     const point = place ?? (anchor instanceof HTMLElement ? null : anchor);
@@ -281,4 +282,37 @@ export function InfoTip({ label, corner, children }: { label: string; corner?: b
       <span className="tl-ap-tip" role="tooltip">{children}</span>
     </span>
   );
+}
+
+/**
+ * Keeps a floating panel (position: fixed, placed by `left` and `top`) inside the window: after every render, and whenever the panel changes size
+ * (a slider row appears, a list grows) or the window does, it is moved up and to the left just enough to fit, never past `margin` from the edges.
+ * Use it on every floating panel; a panel taller than the window is given a scroll bar by its own max-height.
+ */
+export function useKeepInView(ref: RefObject<HTMLElement | null>, margin = 8) {
+  const watched = useRef<{ el: HTMLElement | null; ro: ResizeObserver | null }>({ el: null, ro: null });
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return;
+    const dx = Math.min(0, window.innerWidth - margin - r.right), dy = Math.min(0, window.innerHeight - margin - r.bottom);
+    if (dx === 0 && dy === 0) return;
+    el.style.left = Math.max(margin, r.left + dx) + 'px';
+    el.style.top = Math.max(margin, r.top + dy) + 'px';
+  };
+  useLayoutEffect(() => { // after every render (the panel may have appeared, moved or grown); a new panel element gets watched for size changes
+    fit();
+    const w = watched.current;
+    if (w.el !== ref.current) {
+      w.ro?.disconnect();
+      w.el = ref.current;
+      w.ro = ref.current && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+      if (ref.current) w.ro?.observe(ref.current);
+    }
+  });
+  useEffect(() => {
+    window.addEventListener('resize', fit);
+    return () => { window.removeEventListener('resize', fit); watched.current.ro?.disconnect(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 }
