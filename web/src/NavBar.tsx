@@ -3,7 +3,7 @@ import type { Story } from './types.ts';
 import { libraryPathCandidates, scriptPathCandidates, where, type Level } from './nav.ts';
 import type { PlaybackStore } from './playback.ts';
 import { formatClock, plainIndex } from './format.ts';
-import { useLocalState } from './ui.tsx';
+import { MenuButton, useLocalState } from './ui.tsx';
 import { useLibValue, type LibraryPlayer } from './libplayer.ts';
 import { LibWave } from './WavePlayer.tsx';
 
@@ -64,8 +64,10 @@ export function PathBar({ candidates, label }: { candidates: string[][]; label: 
 }
 
 /** The one navigation bar of the Script View: position at the left, controls in the centre, clock and Follow at the right. */
-export function NavBar({ store, lib, libInfo, story, follow, onFollow, editing, timeline, mobile }: {
+export function NavBar({ store, lib, libInfo, story, follow, onFollow, autoNext, onAutoNext, centerPlayhead, onCenterPlayhead, editing, timeline, mobile }: {
   store: PlaybackStore; story: Story; follow: boolean; onFollow: (v: boolean) => void; editing: boolean;
+  /** Playback menu: the script follows the playhead; playback moves on to the next scene when one ends; the timeline keeps the playhead centred while playing. */
+  autoNext: boolean; onAutoNext: (v: boolean) => void; centerPlayhead: boolean; onCenterPlayhead: (v: boolean) => void;
   /** The library sound player: while it has a sound, the bar takes the library layout. */
   lib: LibraryPlayer;
   /** The (i) button of the library layout: the file info panel above the bar. */
@@ -138,14 +140,14 @@ export function NavBar({ store, lib, libInfo, story, follow, onFollow, editing, 
         <div className="nav-right">
           <div className="nav-extras">
           {w && <span className="nav-clock"><b>{formatClock(w.sceneMs)}</b> / {formatClock(w.sceneLengthMs)} in scene</span>}
-          <button type="button" className={'followbtn' + (follow ? ' on' : '') + (editing ? ' paused' : '')} aria-pressed={follow}
-            aria-label="Script follows playback" title={'Script follows playback' + (editing ? ' (paused while you edit a cue)' : '')} onClick={() => onFollow(!follow)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle className="disc" cx="12" cy="12" r="6.5" />
-              <circle className="dot" cx="12" cy="12" r="2" />
-              <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
-            </svg>
-          </button>
+          <MenuButton className="followbtn" title="Playback" items={[
+            { heading: 'Playback' },
+            { label: 'Script follows playback' + (editing ? ' (paused while you edit a cue)' : ''), checked: follow, onClick: () => onFollow(!follow) },
+            { label: 'Move to the next scene when the current one ends', checked: autoNext, onClick: () => onAutoNext(!autoNext) },
+            { label: 'Keep the playhead centred in the timeline', checked: centerPlayhead, onClick: () => onCenterPlayhead(!centerPlayhead) },
+          ]}>
+            <svg viewBox="0 0 20 20" aria-label="Playback options"><path d="M3 5v10l7-5z" /><path d="M12.5 5h5M12.5 10h5M12.5 15h5" /></svg>
+          </MenuButton>
           {timeline && (
             <button type="button" className={'tlbtn' + (timeline.open ? ' on' : '')} aria-pressed={timeline.open} data-testid="timeline-toggle"
               title={timeline.open ? 'Hide the timeline' : 'Show the timeline'} onClick={timeline.onToggle}>

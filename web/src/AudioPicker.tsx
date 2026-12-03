@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, assetUrl } from './api.ts';
 import type { Cue, LibFile, SegmentContent } from './types.ts';
-import { Dialog, errorText, useLocalState } from './ui.tsx';
+import { Dialog, errorText } from './ui.tsx';
 import { formatMs, formatTenths, parseLength } from './format.ts';
 
 const MIN_MS = 100;
@@ -125,13 +125,11 @@ function audioTree(files: LibFile[]): TreeNode {
   return root;
 }
 
-/** A small version of the library panel: only the folders with audio, which open and close here independently of the panel's own. */
-function AudioTree({ projectId, files, selected, onSelect }: { projectId: string; files: LibFile[]; selected: string | null; onSelect: (f: LibFile) => void }) {
-  const [open, setOpen] = useLocalState<string[]>(`rs.audioPickOpen.${projectId}`, []);
+/** A small version of the library panel: only the folders with audio. All start closed and open and close here, kept only while the dialog is open (apart from the library panel's own state). */
+function AudioTree({ files, selected, onSelect }: { files: LibFile[]; selected: string | null; onSelect: (f: LibFile) => void }) {
+  const [open, setOpen] = useState<string[]>([]);
   const root = useMemo(() => audioTree(files), [files]);
-  const sel = files.find((f) => f.id === selected);
   const keep = new Set(open);
-  if (sel) { const parts = sel.path.split('/'); parts.pop(); parts.forEach((_, i) => keep.add(parts.slice(0, i + 1).join('/'))); } // the chosen file is always visible
   const toggle = (path: string) => setOpen(keep.has(path) ? open.filter((o) => o !== path && !o.startsWith(path + '/')) : [...open, path]);
   const folderIcon = (isOpen: boolean) => isOpen
     ? <svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.2a2 2 0 0 0-1.9 1.4L3 17z" fill="#C9830A" /><path d="M5.3 11.4A2 2 0 0 1 7.2 10H21l-2.3 7.6a2 2 0 0 1-1.9 1.4H3z" fill="#EF9B0B" /></svg>
@@ -278,7 +276,7 @@ export function AudioPicker({ cue, content, colour, onContent, onClose, onError 
         <p className="muted">There is no audio in the library yet. Upload a WAV or MP3 in the Library, then choose it here.</p>
       ) : (
         <>
-          <AudioTree projectId={content.segment.projectId} files={files ?? []} selected={assetId} onSelect={(f) => { stop(); setAssetId(f.id); setStart(0); }} />
+          <AudioTree files={files ?? []} selected={assetId} onSelect={(f) => { stop(); setAssetId(f.id); setStart(0); }} />
           <div className="pk-line">
             <label className="rb"><input type="radio" checked={keep} onChange={() => setKeep(true)} /> Keep the cue length</label>
             <label className="rb"><input type="radio" checked={!keep} onChange={() => setKeep(false)} /> Cue length follows the piece</label>

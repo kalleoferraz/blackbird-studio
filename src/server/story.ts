@@ -19,6 +19,7 @@ import { placeStorylineTakes, renameStorylineFolders, storylineState } from '../
 import { accessTo, accessToEntity, checkId } from './access.js';
 import { BALANCE_DEFAULTS, BALANCE_TARGET_MAX, BALANCE_TARGET_MIN, planBalance, assetLoudness, autoLevel, measureBytes, saveLoudness, type BalanceTargets } from './levels.js';
 import { authenticate } from './auth-routes.js';
+import { duckLane, parseDuckSettings } from './duck.js';
 import {
   MAX_SCENE_MS,
   CLIP_ORIGIN_LIST,
@@ -985,6 +986,21 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       for (const c of plan.changes) await tx.update(clip).set({ gainDb: c.gainDb.toFixed(2), levelAuto: c.levelAuto }).where(eq(clip.id, c.clipId));
       return { balanced: { changed: plan.changes.length, unchanged: plan.unchanged, unmeasured: plan.unmeasured, limited: plan.changes.filter((c) => c.levelAuto === 'limited').length } };
     });
+  });
+
+  /**
+   * Automate Compression: writes the ducking envelope into the lane's takes so that the lane gives way while the listening lanes play.
+   * Body: `{ listenLaneIds: string[], settings?: { depthDb, attackMs, releaseMs, mergeMs } }`.
+   */
+  app.post('/api/lanes/:id/duck', small, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    if (!Array.isArray(body.listenLaneIds) || body.listenLaneIds.length === 0 || body.listenLaneIds.length > 100) throw badRequest('invalid_listenLaneIds');
+    const listen = body.listenLaneIds.map((l) => checkId(l));
+    const settings = parseDuckSettings(body.settings);
+    const row = (await withDb((db) => db.select({ segmentId: lane.segmentId }).from(lane).where(eq(lane.id, id)).limit(1)))[0];
+    if (!row) throw new HttpError(404, 'not_found');
+    return segmentWrite(request, 'segment', row.segmentId, async (tx) => ({ ducked: await duckLane(tx, id, listen, settings) }));
   });
 
   app.patch('/api/lanes/:id', small, async (request) => {

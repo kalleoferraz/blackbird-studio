@@ -56,5 +56,5 @@ export function BalanceDialog({ scope, run, onClose }: { scope: string; run: Bal
 }
 
 export const BalanceIcon = () => (
-  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2v11M3 13h10M3 5h10M3 5l-1.6 4a1.6 1.6 0 0 0 3.2 0zM13 5l-1.6 4a1.6 1.6 0 0 0 3.2 0z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 10h14" /><path d="M6.5 4l3.5 3.5L13.5 4" /><path d="M6.5 16l3.5-3.5L13.5 16" /></svg>
 );

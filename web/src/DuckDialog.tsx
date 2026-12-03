@@ -1,0 +1,69 @@
+// Automate Compression: the lane gives way (ducks) while the lanes it listens to play. The result is the gain envelope of the lane's takes.
+import { useState } from 'react';
+import { Dialog, useLocalState } from './ui.tsx';
+import type { Lane, SegmentContent } from './types.ts';
+import { DUCK_DEFAULTS, DUCK_LIMITS, type DuckSettings } from '../../src/shared/duck.ts';
+
+export interface DuckResult { takes: number; points: number; cleared: number }
+export type DuckRun = (listenLaneIds: string[], settings: DuckSettings) => Promise<(SegmentContent & { ducked?: DuckResult }) | null>;
+
+const FIELDS: { key: keyof DuckSettings; name: string; unit: string; hint: string }[] = [
+  { key: 'depthDb', name: 'Reduction', unit: 'dB', hint: 'How far this lane is lowered while the others play' },
+  { key: 'attackMs', name: 'Attack', unit: 'ms', hint: 'How long it takes to get down, ending where the other sound starts' },
+  { key: 'releaseMs', name: 'Release', unit: 'ms', hint: 'How long it takes to come back after the other sound ends' },
+  { key: 'mergeMs', name: 'Bridge gaps', unit: 'ms', hint: 'Pauses shorter than this do not let the lane come back up' },
+];
+
+export function DuckDialog({ lane, content, run, onClose }: { lane: Lane; content: SegmentContent; run: DuckRun; onClose: () => void }) {
+  // The lanes that can be listened to: the other lanes of the segment that have a take playing.
+  const cues = content.scenes.flatMap((s) => s.cues);
+  const others = content.lanes.filter((l) => l.id !== lane.id && cues.some((c) => c.laneId === l.id && c.clipId && !c.muted));
+  const isMusic = (l: Lane) => cues.filter((c) => c.laneId === l.id).every((c) => c.type === 'music');
+  const [picked, setPicked] = useState<string[]>(() => others.filter((l) => !isMusic(l)).map((l) => l.id));
+  const [settings, setSettings] = useLocalState<DuckSettings>('duck-settings', DUCK_DEFAULTS);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<DuckResult | null>(null);
+  const valid = FIELDS.every((f) => { const v = settings[f.key], [lo, hi] = DUCK_LIMITS[f.key]; return Number.isFinite(v) && v >= lo && v <= hi; });
+  const apply = async () => {
+    setBusy(true);
+    const r = await run(picked, settings);
+    setBusy(false);
+    if (r?.ducked) setDone(r.ducked); else if (r) onClose();
+  };
+  if (done) {
+    return (
+      <Dialog title="Automate Compression" onClose={onClose}>
+        <p>{done.takes === 0 ? 'No take of this lane needed lowering.' : `${done.takes} take${done.takes === 1 ? '' : 's'} of ${lane.title} now give way (${done.points} envelope points).`}</p>
+        {done.cleared > 0 && <p className="muted small">{done.cleared} take{done.cleared === 1 ? ' has' : 's have'} no other sound playing and no envelope now.</p>}
+        <div className="row end"><button className="primary" autoFocus onClick={onClose}>Close</button></div>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title="Automate Compression" onClose={onClose}>
+      <p className="muted small">{lane.title} gives way while the lanes below play. This replaces the level envelope of its takes.</p>
+      {others.length === 0 ? <p className="muted">No other lane has a take playing.</p> : (
+        <div className="duck-lanes" role="group" aria-label="Lanes to listen to">
+          {others.map((l) => (
+            <label key={l.id} className="duck-lane">
+              <input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((i) => i !== l.id))} />
+              <i style={{ background: l.colour }} />{l.title}
+            </label>
+          ))}
+        </div>
+      )}
+      {FIELDS.map((f) => (
+        <label key={f.key} className="as-row bal" title={f.hint}>
+          <span className="as-name">{f.name}</span>
+          <input type="number" min={DUCK_LIMITS[f.key][0]} max={DUCK_LIMITS[f.key][1]} step={f.key === 'depthDb' ? 0.5 : 10} value={settings[f.key]} aria-label={`${f.name} in ${f.unit}`}
+            onChange={(e) => setSettings({ ...settings, [f.key]: Number(e.target.value) })} />
+          <span className="muted small">{f.unit}</span>
+        </label>
+      ))}
+      <div className="row end">
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={!valid || busy || picked.length === 0} onClick={() => void apply()}>{busy ? 'Working…' : 'Apply'}</button>
+      </div>
+    </Dialog>
+  );
+}

@@ -6,7 +6,7 @@ export const VOLUME_MIN_DB = -60;
 export const VOLUME_MAX_DB = 30; // a take can be made much louder than it was recorded
 export const LEVEL_MIN_DB = -24; // the Level slider
 export const LEVEL_MAX_DB = 30;
-export const MAX_VOLUME_POINTS = 64;
+export const MAX_VOLUME_POINTS = 1000; // ducking writes many points
 
 /**
  * The three things an envelope can change over the length of a take. Each envelope is relative to the setting it belongs to:

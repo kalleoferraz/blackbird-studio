@@ -17,6 +17,7 @@ import { plainMd } from './md.tsx';
 import { ENVELOPE_RANGE, LEVEL_MAX_DB, LEVEL_MIN_DB, MAX_VOLUME_POINTS, VOLUME_MAX_DB, VOLUME_MIN_DB, envelopeValue, sourceAt, type EnvelopeKind } from '../../src/shared/audio-settings.ts';
 import { AudioSliders, ENVELOPE_NAME, type AudioEdit } from './AudioSettings.tsx';
 import { RemoveAudioDialog } from './RemoveAudio.tsx';
+import { DuckDialog, type DuckResult, type DuckRun } from './DuckDialog.tsx';
 import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } from './BalanceDialog.tsx';
 
 const LANE_H = 54;
@@ -34,11 +35,12 @@ interface Drag { cueId: string; kind: 'move' | 'resize'; startMs: number; length
 /** A resized speech cue waiting for the answer to "shift the later cues too?". */
 interface Ask { drag: Drag; later: number; x: number; y: number; clamped: boolean }
 
-export function Timeline({ content, readOnly, onContent, onError, audioEdit, onAudioEdit, follow = true, characters = [] }: {
+export function Timeline({ content, readOnly, onContent, onError, audioEdit, onAudioEdit, centerPlayhead = true, characters = [] }: {
   /** The project's characters: the Narrator's lane comes first among the speech lanes. */
   characters?: Character[];
   /** The view scrolls along with the playhead (the Follow switch of the bar). */
-  follow?: boolean;
+  /** While playing, the view scrolls to keep the playhead centred. */
+  centerPlayhead?: boolean;
   content: SegmentContent; readOnly: boolean; onContent: (c: SegmentContent) => void; onError: (m: string) => void;
   /** The cue open for audio editing (taller, with its volume envelope and a panel of settings), and the way to open or close it. */
   audioEdit: AudioEdit | null; onAudioEdit: (e: AudioEdit | null) => void;
@@ -227,7 +229,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const hold = useRef(0);
   const glide = (ms: number) => {
     const el = scroller.current;
-    if (!el || !follow || performance.now() < hold.current || drag) return;
+    if (!el || !centerPlayhead || performance.now() < hold.current || drag) return;
     // The playhead rests above the middle of the play button (the centre of the view when there is none).
     const btn = document.querySelector('.nav-ctrls .play')?.getBoundingClientRect();
     const cx = Math.max(labelW, btn ? btn.left + btn.width / 2 - el.getBoundingClientRect().left : labelW + vw / 2);
@@ -262,6 +264,14 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const voice = useVoiceStatus();
   const runOnCue = async (method: string, url: string, body?: unknown) => {
     try { onContent(body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body)); } catch (e) { onError(errorText(e)); }
+  };
+  const [ducking, setDucking] = useState<Lane | null>(null);
+  const runDuck: DuckRun = async (listenLaneIds, settings) => {
+    try {
+      const next = await api<SegmentContent & { ducked?: DuckResult }>('POST', `/api/lanes/${ducking!.id}/duck`, { listenLaneIds, settings });
+      onContent(next);
+      return next;
+    } catch (e) { onError(errorText(e)); return null; }
   };
   const [balance, setBalance] = useState<null | { laneIds: string[] | null; scope: string }>(null);
   const runBalance = async (targets: BalanceTargets) => {
@@ -488,16 +498,21 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     document.body.classList.add('resizing');
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
-  // The panel is never taller than its lanes need: the ruler, the lanes and room for the last lane to grow while its audio is edited.
+  // The panel is never taller than its lanes need: the ruler and the lanes, plus the horizontal scroll bar when there is one, so that no vertical scroll bar shows.
   const sectionRef = useRef<HTMLElement>(null);
   const fitHeight = () => {
-    const chrome = sectionRef.current && scroller.current ? sectionRef.current.offsetHeight - scroller.current.offsetHeight : 44;
-    return Math.round(chrome + RULER_H + lanes.length * LANE_H + LANE_H * 0.5 + 28); // 28: a margin and the horizontal scroll bar
+    const sec = sectionRef.current, sc = scroller.current;
+    const chrome = sec && sc ? sec.offsetHeight - sc.offsetHeight : 44;
+    const bar = sc ? sc.offsetHeight - sc.clientHeight : 0; // the horizontal scroll bar (0 where scroll bars float over the content)
+    return Math.round(chrome + bar + RULER_H + lanes.length * LANE_H + 2);
   };
-  // A scene with fewer lanes shortens the panel; with more, the panel keeps its height and scrolls.
+  // Moving to another scene sets the panel to the height that shows all its lanes, at most half the window; resizing by hand works afterwards.
+  // A scene opened on load keeps the height the author left, unless that is more than the lanes need. Gaining or losing a lane in the same scene only shortens the panel.
+  const shownScene = useRef(scene.id);
   useEffect(() => {
     const fit = fitHeight();
-    if (height > fit) setHeight(fit);
+    if (shownScene.current !== scene.id) { shownScene.current = scene.id; setHeight(Math.min(fit, Math.floor(window.innerHeight / 2))); }
+    else if (height > fit) setHeight(fit);
   }, [lanes.length, scene.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const startResize = (e: RPointerEvent) => {
     e.preventDefault();
@@ -549,10 +564,10 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
           <div className="tl-labels" style={{ width: labelW }}>
             <div className="tl-corner" style={{ height: RULER_H }}>
               <button type="button" className="tl-bal-btn" data-testid="balance-all" disabled={readOnly || !scene.cues.length}
-                title="Balance audio of all lanes" aria-label="Balance audio of all lanes" onClick={() => setBalance({ laneIds: null, scope: 'All lanes of this segment' })}><BalanceIcon /></button>
+                title="Balance audio of all lanes" aria-label="Balance audio of all lanes" onClick={() => setBalance({ laneIds: null, scope: 'All lanes of this segment' })}><BalanceIcon /><span>Balance audio…</span></button>
             </div>
             {lanes.map((l, i) => <div key={l.id} className="tl-label" style={{ height: laneH[i] }} title={l.title}>
-              <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} />
+              <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />
               <i style={{ background: laneColour(l.colour) }} />{l.title}
             </div>)}
             <div className="tl-label-grip" onPointerDown={startLabelResize} onDoubleClick={() => setLabelPref(0)} title="Drag to resize (double-click: fit the longest name)" />
@@ -595,6 +610,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
+      {ducking && <DuckDialog lane={ducking} content={content} run={runDuck} onClose={() => setDucking(null)} />}
       {balance && <BalanceDialog scope={balance.scope} run={runBalance} onClose={() => setBalance(null)} />}
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
       {ask && (
@@ -686,7 +702,7 @@ export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: 
 }
 
 /** The lane level button left of a lane's name in the timeline, opening its slider. */
-function LaneLevel({ lane, content, readOnly, run, onBalance }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: (method: string, url: string, body?: unknown) => void; onBalance: () => void }) {
+function LaneLevel({ lane, content, readOnly, run, onBalance, onDuck }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: (method: string, url: string, body?: unknown) => void; onBalance: () => void; onDuck: () => void }) {
   const gains = laneGains(content, lane.id);
   const median = medianOf(gains);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -712,7 +728,7 @@ function LaneLevel({ lane, content, readOnly, run, onBalance }: { lane: Lane; co
           <div className="tl-ap-head"><b>{lane.title}</b><span className="muted small">{gains.length} take{gains.length === 1 ? '' : 's'}</span></div>
           <LaneLevelRow lane={lane} content={content} readOnly={readOnly} run={run} />
           <p className="muted small">{readOnly ? 'View only.' : 'Moves every take on this lane by the same amount.'}</p>
-          {!readOnly && <div className="tl-bal-row"><button type="button" data-testid="lane-balance" onClick={() => { setAt(null); onBalance(); }}>Balance audio</button></div>}
+          {!readOnly && <div className="tl-bal-row"><button type="button" data-testid="lane-balance" onClick={() => { setAt(null); onBalance(); }}>Balance audio</button> <button type="button" data-testid="lane-duck" onClick={() => { setAt(null); onDuck(); }}>Automate Compression</button></div>}
         </div>, document.body)}
     </>
   );

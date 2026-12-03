@@ -674,7 +674,7 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 .followbtn { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
 .followbtn:hover { background: var(--line); color: var(--text); }
 .followbtn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-.followbtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.followbtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .followbtn.on { color: var(--primary); }
 .followbtn.on .disc { fill: var(--primary); }
 .followbtn.on .dot { fill: var(--on-primary); stroke: var(--on-primary); }
@@ -974,7 +974,12 @@ body.rg-playing .dialog:has(.rg-list) { max-height: calc(100% - 16px); }
 /* Balance audio (dialog and entry points) */
 .as-row.bal { grid-template-columns: 110px 80px 1fr; margin: 6px 0; font-size: .85rem; }
 .as-row.bal input[type=number] { width: 72px; }
-.tl-bal-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; margin: 2px 0 0 4px; }
+.tl-bal-btn { display: inline-flex; align-items: center; gap: 4px; max-width: calc(100% - 8px); min-width: 20px; height: 20px; padding: 0 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; margin: 2px 0 0 4px; }
 .tl-bal-btn:hover:not(:disabled) { color: var(--text); background: var(--panel2); }
 .tl-bal-btn:disabled { opacity: .35; cursor: default; }
 .tl-lane-pop .tl-bal-row { margin-top: 8px; }
+.tl-lane-pop .tl-bal-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.duck-lanes { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; max-height: 180px; overflow: auto; }
+.duck-lane { display: flex; align-items: center; gap: 8px; font-size: .85rem; cursor: pointer; }
+.duck-lane i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.tl-bal-btn svg { flex: none; } .tl-bal-btn span { font-size: 10px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
