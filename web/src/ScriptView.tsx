@@ -24,6 +24,7 @@ import { onEditCueAudio, type AudioEdit } from './AudioSettings.tsx';
 import { NavContext, type PlaybackStore } from './playback.ts';
 import { toNav, type Pos } from './nav.ts';
 import { CaptureContext, RecordCuePanel, useCaptureController } from './RecordCue.tsx';
+import { useLandscapeLock } from './useLandscapeLock.ts';
 import { Timeline } from './Timeline.tsx';
 import { MobileLanesPanel } from './MobileLanes.tsx';
 import { Playbacks } from './playbacks.ts';
@@ -216,6 +217,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const tlOpen = isMobile ? tlPhone : tlDesk;
   const setTlOpen = isMobile ? setTlPhone : setTlDesk;
   const landscape = useIsLandscape();
+  useLandscapeLock(isMobile && tlOpen);
   const fullTimeline = tlOpen && (!isMobile || landscape);
   // A cue open for audio editing in the timeline (a button of the audio settings, a double click on the cue there).
   const [audioEdit, setAudioEdit] = useState<AudioEdit | null>(null);
