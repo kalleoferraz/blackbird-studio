@@ -105,7 +105,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     if (!g) return 120;
     g.font = `${Math.round(0.8 * 16)}px ${getComputedStyle(document.body).fontFamily}`;
     const w = content.lanes.reduce((m, l) => Math.max(m, g.measureText(l.title).width), 0);
-    return Math.round(Math.min(340, Math.max(110, w + 66))); // the colour mark, the lane level button and the padding
+    return Math.round(Math.min(370, Math.max(140, w + 96))); // the colour mark, the lane level button, the M and S buttons and the padding
   }, [content.lanes]);
   const labelW = labelPref || autoLabelW;
   const vw = Math.max(200, bw - labelW);
@@ -731,8 +731,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               const ms = <LaneMuteSolo lane={l} readOnly={readOnly} run={(body) => void runOnCue('PATCH', `/api/lanes/${l.id}`, body)} />;
               return <div key={l.id} className={'tl-label' + (silent.has(l.id) ? ' silent' : '')} style={{ height: laneH[i] }} title={l.title}>
                 <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />
-                <i style={{ background: laneColour(l.colour) }} />{(l.muted || l.solo) && ms}<span className="tl-label-title">{l.title}</span>
-                {!(l.muted || l.solo) && !readOnly && ms}
+                <i style={{ background: laneColour(l.colour) }} /><span className="tl-label-title">{l.title}</span>
+                {(!readOnly || l.muted || l.solo) && ms}
               </div>;
             })}
             <div className="tl-label-grip" onPointerDown={startLabelResize} onDoubleClick={() => setLabelPref(0)} title="Drag to resize (double-click: fit the longest name)" />
@@ -892,10 +892,10 @@ export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: 
 }
 
 /** The lane level button left of a lane's name in the timeline, opening its slider. */
-/** Mute (M, above) and solo (S, below) of a lane: shown at the right of its label on hover, and before its title while one is on. */
+/** Mute (M, above) and solo (S, below) of a lane, at the right of its label: both show on hover; when the pointer leaves, the one that is on stays and slides to the middle. */
 function LaneMuteSolo({ lane, readOnly, run }: { lane: Lane; readOnly: boolean; run: (body: { muted?: boolean; solo?: boolean }) => void }) {
   return (
-    <span className={'tl-ms' + (lane.muted || lane.solo ? ' set' : '')}>
+    <span className={'tl-ms' + (lane.muted !== lane.solo ? ' one' : '')}>
       <button type="button" className={'m' + (lane.muted ? ' on' : '')} disabled={readOnly} aria-pressed={lane.muted} title={lane.muted ? 'Unmute the lane' : 'Mute the lane'}
         onClick={(e) => { e.stopPropagation(); run({ muted: !lane.muted }); }}>M</button>
       <button type="button" className={'s' + (lane.solo ? ' on' : '')} disabled={readOnly} aria-pressed={lane.solo} title={lane.solo ? 'Stop the solo' : 'Solo: hear only this lane (and other soloed lanes)'}
