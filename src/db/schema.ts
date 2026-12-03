@@ -374,6 +374,8 @@ export const clip = mysqlTable(
     // The level was set automatically when the take was added (auto) and had to stop short of the wanted loudness (limited);
     // null once the level is changed by hand, or when nothing was set automatically.
     levelAuto: mysqlEnum('level_auto', ['auto', 'limited']),
+    // Who added the take: recorded, uploaded, chosen from the library or generated it (null: before 2026-12-03 and not known, or the account is gone).
+    createdByUserId: ulid('created_by_user_id').references(() => user.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
   (t) => [

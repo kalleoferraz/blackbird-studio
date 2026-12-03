@@ -4,7 +4,7 @@ import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { closeGap, openGap, parkRow } from '../db/positions.js';
 import { touchProject } from '../db/touch.js';
-import { asset, assetPeaks, chapter, character, clip, cue, generation, lane, project, segment, scene } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, generation, lane, project, segment, scene, user } from '../db/schema.js';
 import { elevenLabs } from '../voice/elevenlabs.js';
 import { assetAudio } from './voices.js';
 import { dropTake, generateForCue, holdTake, pendingTake, spokenText, type Generated } from '../voice/generate.js';
@@ -535,7 +535,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const projectId = await withDb(async (db) => (await accessToEntity(db, userId(request), 'cue', id, { edit: true })).projectId);
     const level = await autoLevel(projectId, id, await assetLoudness(projectId, assetId));
     const result = await segmentWrite(request, 'cue', id, async (tx) => ({
-      created: await addClip(tx, id, { assetId, offsetMs, lengthMs, keepCueLength, choose, origin, level }),
+      created: await addClip(tx, id, { assetId, offsetMs, lengthMs, keepCueLength, choose, origin, level, createdBy: userId(request) }),
     }));
     return reply.code(201).send(result);
   });
@@ -598,7 +598,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (stored.asset.status === 'pending') kickAudioJobs(request.log as Parameters<typeof kickAudioJobs>[0]);
     const level = await autoLevel(projectId, id, loudness);
     return segmentWrite(request, 'cue', id, async (tx) => {
-      const created = await addClip(tx, id, { assetId: stored.asset.id, keepCueLength: false, choose: true, origin: upload ? 'uploaded' : 'human-recorded', level });
+      const created = await addClip(tx, id, { assetId: stored.asset.id, keepCueLength: false, choose: true, origin: upload ? 'uploaded' : 'human-recorded', level, createdBy: userId(request) });
       await learnSpeechRate(tx, id, created); // a speech take teaches the project how fast it is spoken
       return { created, path: stored.asset.path };
     });
@@ -696,7 +696,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (stored.asset.status === 'pending') kickAudioJobs(request.log as Parameters<typeof kickAudioJobs>[0]);
     const level = await autoLevel(projectId, id, loudness);
     return segmentWrite(request, 'cue', id, async (tx) => {
-      const created = await addClip(tx, id, { assetId: stored.asset.id, keepCueLength: !choose, choose, origin: made.origin, level });
+      const created = await addClip(tx, id, { assetId: stored.asset.id, keepCueLength: !choose, choose, origin: made.origin, level, createdBy: userId(request) });
       await tx.insert(generation).values({ id: newUlid(), projectId, clipId: created, ...made.record, createdByUserId: userId(request), createdAt: new Date() });
       return { created, path: stored.asset.path, characterCost: made.record.characterCost };
     });
@@ -892,7 +892,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const result = await segmentWrite(request, 'cue', id, async (tx) => {
       const created: string[] = [];
       for (const k of kept) {
-        const clipId = await addClip(tx, id, { assetId: k.assetId, keepCueLength: k.v.id !== chosen, choose: k.v.id === chosen, origin: 'generated', level: k.level });
+        const clipId = await addClip(tx, id, { assetId: k.assetId, keepCueLength: k.v.id !== chosen, choose: k.v.id === chosen, origin: 'generated', level: k.level, createdBy: userId(request) });
         await tx.insert(generation).values({
           id: newUlid(), projectId, clipId, kind: 'sfx', model: k.v.settings.model, voiceId: null, textSent: k.v.settings.prompt, direction: null,
           settings: { durationMs: k.v.settings.durationMs, loop: k.v.settings.loop, promptInfluence: k.v.settings.promptInfluence },
@@ -937,7 +937,8 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const cueId = await cueOfClip(id);
     return withDb(async (db) => {
       await accessToEntity(db, userId(request), 'cue', cueId);
-      const row = (await db.select({ k: clip, path: asset.path, mediaInfo: asset.mediaInfo }).from(clip).innerJoin(asset, eq(asset.id, clip.assetId)).where(eq(clip.id, id)).limit(1))[0];
+      const row = (await db.select({ k: clip, path: asset.path, mediaInfo: asset.mediaInfo, by: user.displayName }).from(clip).innerJoin(asset, eq(asset.id, clip.assetId))
+        .leftJoin(user, eq(user.id, clip.createdByUserId)).where(eq(clip.id, id)).limit(1))[0];
       if (!row) throw new HttpError(404, 'not_found');
       const g = (await db.select().from(generation).where(eq(generation.clipId, id)).orderBy(desc(generation.createdAt)).limit(1))[0];
       let source: { assetId: string; path: string } | null = null;
@@ -948,6 +949,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       }
       return {
         origin: row.k.origin, createdAt: row.k.createdAt.toISOString(), file: { assetId: row.k.assetId, path: row.path },
+        by: row.by ?? null,
         capture: (row.mediaInfo as { capture?: unknown } | null)?.capture ?? null,
         generation: g ? { kind: g.kind, textSent: g.textSent, direction: g.direction, source } : null,
       };

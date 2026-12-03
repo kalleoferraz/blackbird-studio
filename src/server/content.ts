@@ -771,6 +771,8 @@ export interface NewClip {
   origin?: ClipOrigin;
   /** The automatic level of a new take (see levels.ts); without it the take starts at 0 dB. */
   level?: { gainDb: number; levelAuto: 'auto' | 'limited' } | null;
+  /** Who adds the take (recorded, uploaded, chose or generated it). */
+  createdBy?: string | null;
 }
 
 export async function addClip(tx: Tx, cueId: string, input: NewClip): Promise<string> {
@@ -795,6 +797,7 @@ export async function addClip(tx: Tx, cueId: string, input: NewClip): Promise<st
     fadeInMs: fade,
     fadeOutMs: fade,
     origin: input.origin ?? 'human-recorded',
+    createdByUserId: input.createdBy ?? null,
     ...(input.level ? { gainDb: input.level.gainDb.toFixed(2), levelAuto: input.level.levelAuto } : {}),
     createdAt: new Date(),
   });
