@@ -1,4 +1,6 @@
-import { BalanceDialog, type BalanceRun } from './BalanceDialog.tsx';
+import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
+import { ExportIcon } from './icons.tsx';
+import { exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
@@ -113,7 +115,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
     <GenerateCtx.Provider value={(cue, preset) => setGenerating({ cue, preset })}>
     <div className="writing">
       {content.scenes.map((seg, i) => (
-        <SceneBlock key={seg.id} seg={seg} index={i} total={total} segmentId={content.segment.id} chapterId={content.segment.chapterId} lanes={lanes} characters={characters} readOnly={readOnly}
+        <SceneBlock key={seg.id} seg={seg} index={i} total={total} segmentId={content.segment.id} chapterId={content.segment.chapterId} place={{ projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }} lanes={lanes} characters={characters} readOnly={readOnly}
           draft={draft} setDraft={setDraft} startDraft={startDraft} saveDraft={saveDraft}
           call={call} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} />
       ))}
@@ -137,14 +139,25 @@ interface DraftApi {
   startDraft: (sceneId: string, afterCueId: string | null) => void; saveDraft: (text: string, more: boolean) => Promise<boolean>;
 }
 
-function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters, readOnly, draft, setDraft, startDraft, saveDraft, call, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter }: DraftApi & {
-  seg: Scene; index: number; total: number; segmentId: string; chapterId: string; lanes: Map<string, Lane>; characters: Character[]; readOnly: boolean; call: Call;
+function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, characters, readOnly, draft, setDraft, startDraft, saveDraft, call, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter }: DraftApi & {
+  seg: Scene; index: number; total: number; segmentId: string; chapterId: string; place: ScenePlace; lanes: Map<string, Lane>; characters: Character[]; readOnly: boolean; call: Call;
   setConfirm: (c: any) => void; setPicking: (p: { cue: Cue; colour: string } | null) => void; setRemoving: (c: Cue | null) => void; onNewCharacter: Props['onNewCharacter']; onOpenCharacter: Props['onOpenCharacter'];
 }) {
   // The scene's title is stored in `label`; it is edited from the scene's "⋯" menu.
   const [label, setLabel] = useState(seg.label ?? '');
   const [editingTitle, setEditingTitle] = useState(false);
   const [balancing, setBalancing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportFailed, setExportFailed] = useState('');
+  const runExport = (format: ExportFormat) => {
+    setExporting(true);
+    exportScene(format, seg, index, place, characters)
+      .catch((e) => setExportFailed(errorText(e)))
+      .finally(() => setExporting(false));
+  };
+  const exportItem = (format: ExportFormat, label: string, ext: string, close: () => void) => (
+    <button key={format} className="menu-item plain" disabled={format !== 'md' && !seg.cues.some((c) => c.clipId && !c.muted)}
+      onClick={() => { close(); runExport(format); }}>{label}<span className="menu-hint">{ext}</span></button>);
   useEffect(() => setLabel(seg.label ?? ''), [seg.label]);
   const saveTitle = () => {
     setEditingTitle(false);
@@ -157,7 +170,8 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
   const menu: MenuItem[] = [
     { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
-    { label: 'Balance audio', disabled: !seg.cues.some((c) => c.clipId), onClick: () => setBalancing(true) },
+    { label: 'Balance audio', icon: <BalanceIcon />, disabled: !seg.cues.some((c) => c.clipId), onClick: () => setBalancing(true) },
+    { label: 'Export', icon: <ExportIcon />, disabled: exporting, sub: (close) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] },
     { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
     { label: 'Delete scene', danger: true, disabled: total === 1, onClick: () => setConfirm({
       title: 'Delete scene', label: 'Delete',
@@ -194,7 +208,9 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, lanes, characters
         <span className="line" />
         <span className="seg-start">{formatClock(seg.startMs)}</span>
         <span className="seg-length">{formatMinutes(seg.lengthMs)}</span>
+        {exporting && <span className="seg-exporting">Exporting…</span>}
         {!readOnly && <MenuButton className="icon" items={menu} title="Scene">⋯</MenuButton>}
+        <Message text={exportFailed} title="Export failed" onClose={() => setExportFailed('')} />
         {balancing && <BalanceDialog scope={`All lanes of scene ${seg.label || index + 1}`} onClose={() => setBalancing(false)}
           run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>}
           automate={async (cueIds) => {

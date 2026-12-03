@@ -4,11 +4,11 @@ import { PALETTE } from '../../src/shared/palette.ts';
 
 export type MenuItem =
   /** `info`: an (i) at the item's right edge, with a panel beside the item (shown on hover; on touch, by tapping the (i)).*/
-  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: ReactNode; color?: string; info?: (close: () => void) => ReactNode }
+  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: ReactNode; color?: string; info?: (close: () => void) => ReactNode; /** Shown where the check mark goes, when the item is not checked. */ icon?: ReactNode }
   /** A small title above a group of items. */
   | { heading: string }
   /** A submenu: its own content (controls such as sliders) opens beside the item, on hover or click, and the menu stays open while it is used. */
-  | { label: string; sub: ReactNode | ((close: () => void) => ReactNode); disabled?: boolean }
+  | { label: string; sub: ReactNode | ((close: () => void) => ReactNode); disabled?: boolean; icon?: ReactNode }
   | 'sep';
 
 /** Which of a menu's panels (a submenu, a take's info) is open: one at a time. */
@@ -75,12 +75,12 @@ function useFlyControls({ open, show, hide }: FlyState) {
   };
 }
 
-function SubItem({ label, sub, disabled, onClose, ...fly }: { label: string; sub: ReactNode | ((close: () => void) => ReactNode); disabled?: boolean; onClose: () => void } & FlyState) {
+function SubItem({ label, sub, disabled, icon, onClose, ...fly }: { label: string; sub: ReactNode | ((close: () => void) => ReactNode); disabled?: boolean; icon?: ReactNode; onClose: () => void } & FlyState) {
   const host = useRef<HTMLDivElement>(null);
   const { area, hover, press } = useFlyControls(fly);
   return (
     <div ref={host} className="menu-subhost" {...area} onPointerEnter={(e) => { if (!disabled) hover.onPointerEnter(e); }}>
-      <button className={'menu-item' + (fly.open ? ' open' : '')} disabled={disabled} aria-expanded={fly.open} {...press}><span className="menu-check" />{label}<span className="menu-hint">▸</span></button>
+      <button className={'menu-item' + (fly.open ? ' open' : '')} disabled={disabled} aria-expanded={fly.open} {...press}><span className="menu-check">{icon}</span>{label}<span className="menu-hint">▸</span></button>
       {fly.open && <Flyout host={host}>{typeof sub === 'function' ? sub(onClose) : sub}</Flyout>}
     </div>
   );
@@ -93,7 +93,7 @@ function ItemRow({ item, onClose, ...fly }: { item: Extract<MenuItem, { onClick:
     <div ref={host} className="menu-row menu-subhost" {...(item.info ? area : {})}>
       <button className={'menu-item' + (item.danger ? ' danger' : '')} disabled={item.disabled}
         onClick={() => { onClose(); item.onClick(); }}>
-        <span className="menu-check">{item.checked ? '✓' : ''}</span>{item.color ? <span style={{ color: item.color }}>{item.label}</span> : item.label}
+        <span className="menu-check">{item.checked ? '✓' : item.icon ?? ''}</span>{item.color ? <span style={{ color: item.color }}>{item.label}</span> : item.label}
         {item.hint && <span className="menu-hint">{item.hint}</span>}
       </button>
       {item.info && <button className={'menu-info' + (fly.open ? ' open' : '')} aria-label={`Info: ${item.label}`} aria-expanded={fly.open} {...hover} {...press}>
@@ -132,7 +132,7 @@ export function Menu({ anchor, items, onClose, children, className, place, style
     <div ref={ref} className={'menu' + (className ? ' ' + className : '')} style={{ ...style, left: pos?.left ?? -999, top: pos?.top ?? -999 }}>
       {items.map((it, i) =>
         it === 'sep' ? <div key={i} className="menu-sep" /> : 'heading' in it ? <div key={i} className="menu-label">{it.heading}</div>
-          : 'sub' in it ? <SubItem key={i} label={it.label} sub={it.sub} disabled={it.disabled} onClose={onClose} {...fly(i)} />
+          : 'sub' in it ? <SubItem key={i} label={it.label} sub={it.sub} disabled={it.disabled} icon={it.icon} onClose={onClose} {...fly(i)} />
             : <ItemRow key={i} item={it} onClose={onClose} {...fly(i)} />)}
       {children}
     </div>,

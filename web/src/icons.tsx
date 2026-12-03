@@ -35,3 +35,8 @@ export const ColumnsIcon = () => (
 export const ChevronIcon = ({ right }: { right?: boolean }) => (
   <Flat name="chevron-icon"><path d={right ? 'M9 5l7 7-7 7' : 'M15 5l-7 7 7 7'} /></Flat>
 );
+
+/** An arrow going up out of a tray: the sign of exporting. Drawn in lines, as the balance icon is. */
+export const ExportIcon = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12.5v3A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-3" /><path d="M10 13V3.5" /><path d="M6.5 7L10 3.5L13.5 7" /></svg>
+);

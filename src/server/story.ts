@@ -113,6 +113,7 @@ async function segmentContent(tx: Q, segmentId: string) {
   const sc = (await tx.select().from(segment).where(eq(segment.id, segmentId)).limit(1))[0]!;
   const ch = (await tx.select().from(chapter).where(eq(chapter.id, sc.chapterId)).limit(1))[0]!;
   const pr = (await tx.select().from(project).where(eq(project.id, ch.projectId)).limit(1))[0]!;
+  const introCount = Number((await tx.select({ n: count() }).from(chapter).where(and(eq(chapter.projectId, pr.id), eq(chapter.introductory, true))))[0]?.n ?? 0);
   const scenes = await tx.select().from(scene).where(eq(scene.segmentId, segmentId)).orderBy(asc(scene.position));
   const lanes = await tx.select().from(lane).where(eq(lane.segmentId, segmentId)).orderBy(asc(lane.position));
   let start = 0;
@@ -146,8 +147,8 @@ async function segmentContent(tx: Q, segmentId: string) {
     start += length;
   }
   return {
-    segment: { id: sc.id, title: sc.title, chapterId: ch.id, chapterTitle: ch.title, projectId: pr.id },
-    project: { id: pr.id, type: pr.type, language: pr.language },
+    segment: { id: sc.id, title: sc.title, position: sc.position, chapterId: ch.id, chapterTitle: ch.title, chapterIndex: indexLabel(ch.position, ch.introductory, introCount), projectId: pr.id },
+    project: { id: pr.id, title: pr.title, type: pr.type, language: pr.language },
     scenes: outScenes,
     lanes: lanes.map((l) => ({ id: l.id, title: l.title, colour: l.colour, characterId: l.characterId, position: l.position, auto: l.auto })),
   };

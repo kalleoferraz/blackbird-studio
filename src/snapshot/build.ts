@@ -1,5 +1,8 @@
 import { posix } from 'node:path';
 import { citedKeys, decodeHeading, documentKey, foldKey, mapLinks } from '../shared/documents.js';
+import { safeFileName, sceneMarkdownLines } from '../shared/script-markdown.js';
+
+export { safeFileName };
 
 /**
  * Builds the snapshot files (Bible, section 6) from rows read in one consistent view. Pure functions: the
@@ -37,12 +40,6 @@ export function chapterIndexes(chapters: Obj[]): Map<string, string> {
   const sorted = [...chapters].sort(byPosition);
   const intro = sorted.filter((c) => c.introductory).length;
   return new Map(sorted.map((c) => [c.id, c.introductory ? `00${String.fromCharCode(64 + c.position)}` : String(c.position - intro).padStart(2, '0')]));
-}
-
-export function safeFileName(text: string): string {
-  // eslint-disable-next-line no-control-regex
-  const clean = text.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80).trim();
-  return clean || 'Untitled';
 }
 
 /** Where each document goes in the snapshot: `Documents/<group>/<title>.md`, groups and documents in their order. */
@@ -160,19 +157,8 @@ function chapterMarkdown(ch: Obj, index: string, rows: Rows, characterName: Map<
     const scenes = (rows.scenes as Obj[]).filter((s) => s.segmentId === sc.id).sort(byPosition);
     scenes.forEach((sg, i) => {
       if (i > 0) out.push('', '---');
-      if (sg.label) out.push('', `_${sg.label}_`);
-      const cues = (rows.cues as Obj[]).filter((q) => q.sceneId === sg.id).sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id));
-      for (const q of cues) {
-        const text = String(q.textMd ?? '').trim();
-        if (!text) continue;
-        if (q.type === 'sfx') out.push('', `[SFX: ${text.replace(/\s*\n\s*/g, ' ')}]`);
-        else if (q.type === 'music') out.push('', `[MUSIC: ${text.replace(/\s*\n\s*/g, ' ')}]`);
-        else {
-          // The narrator's text stands alone; any other character is named, with a colon and an em dash.
-          const name = q.characterId && !narrators.has(q.characterId) ? characterName.get(q.characterId) : undefined;
-          out.push('', name ? `**${name}:** — ${text}` : text);
-        }
-      }
+      const cues = (rows.cues as Obj[]).filter((q) => q.sceneId === sg.id).map((q) => ({ id: q.id, type: q.type, startMs: q.startMs, text: q.textMd, characterId: q.characterId }));
+      out.push(...sceneMarkdownLines(sg.label, heading + 2, cues, (id) => (narrators.has(id) ? undefined : characterName.get(id))));
     });
   }
   return out.join('\n') + '\n';

@@ -52,8 +52,10 @@ export interface Cue {
 export interface Scene { id: string; position: number; label: string | null; startMs: number; lengthMs: number; cues: Cue[] }
 export interface Lane { id: string; title: string; colour: string; characterId: string | null; position: number; auto: boolean }
 export interface SegmentContent {
-  segment: { id: string; title: string; chapterId: string; chapterTitle: string; projectId: string };
-  project: { id: string; type: string; language: string };
+  segment: { id: string; title: string; chapterId: string; chapterTitle: string; projectId: string;
+    /** The segment's number in its chapter, and the chapter's index as in file names (`01`, or `00A` for an introductory chapter). */
+    position: number; chapterIndex: string };
+  project: { id: string; title: string; type: string; language: string };
   scenes: Scene[];
   lanes: Lane[];
   created?: string;

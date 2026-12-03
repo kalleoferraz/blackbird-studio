@@ -12,7 +12,9 @@ import { useNav, useStoreValue } from './playback.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
 import { clipRegions, playedClip } from './clip-regions.ts';
-import { InfoTip, Menu, useKeepInView, errorText, useLocalState, Slider } from './ui.tsx';
+import { InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
+import { ExportIcon } from './icons.tsx';
+import { exportScene, type ExportFormat } from './sceneExport.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
 import { plainMd } from './md.tsx';
@@ -606,10 +608,27 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     return { start: c.startMs, len: c.lengthMs };
   };
 
+  // Export of the scene shown, as from the scene's menu in the script.
+  const [exporting, setExporting] = useState(false);
+  const runExport = (format: ExportFormat) => {
+    setExporting(true);
+    exportScene(format, scene, sceneIndex, { projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }, characters)
+      .catch((e) => onError(errorText(e)))
+      .finally(() => setExporting(false));
+  };
+  const noAudio = !scene.cues.some((c) => c.clipId && !c.muted);
+  const exportItems: MenuItem[] = [
+    { label: 'Text', hint: 'MD', onClick: () => runExport('md') },
+    { label: 'Audio', hint: 'WAV', disabled: noAudio, onClick: () => runExport('wav') },
+    { label: 'Audio', hint: 'MP3', disabled: noAudio, onClick: () => runExport('mp3') },
+  ];
+
   return (
     <section className="timeline" ref={sectionRef} style={{ height }} data-testid="timeline" onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { over.current = false; }}>
       <div className="tl-divider" onPointerDown={startResize} title="Drag to resize" />
       <div className="tl-head">
+        {exporting ? <span className="tl-export busy" title="Exporting…"><ExportIcon /></span>
+          : <MenuButton className="tl-export" items={exportItems} title="Export this scene"><ExportIcon /></MenuButton>}
         <b>Timeline</b>
         <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
         <span className="grow" />
