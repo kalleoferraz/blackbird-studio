@@ -35,12 +35,12 @@ interface Drag { cueId: string; kind: 'move' | 'resize'; startMs: number; length
 /** A resized speech cue waiting for the answer to "shift the later cues too?". */
 interface Ask { drag: Drag; later: number; x: number; y: number; clamped: boolean }
 
-export function Timeline({ content, readOnly, onContent, onError, audioEdit, onAudioEdit, centerPlayhead = true, characters = [] }: {
+export function Timeline({ content, readOnly, onContent, onError, audioEdit, onAudioEdit, windowFollows = true, characters = [] }: {
   /** The project's characters: the Narrator's lane comes first among the speech lanes. */
   characters?: Character[];
   /** The view scrolls along with the playhead (the Follow switch of the bar). */
-  /** While playing, the view scrolls to keep the playhead centred. */
-  centerPlayhead?: boolean;
+  /** The timeline window follows the playhead: it moves on when the playhead reaches its right end and to wherever the playhead is put. */
+  windowFollows?: boolean;
   content: SegmentContent; readOnly: boolean; onContent: (c: SegmentContent) => void; onError: (m: string) => void;
   /** The cue open for audio editing (taller, with its volume envelope and a panel of settings), and the way to open or close it. */
   audioEdit: AudioEdit | null; onAudioEdit: (e: AudioEdit | null) => void;
@@ -224,17 +224,18 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     return () => document.removeEventListener('keydown', key);
   }, [editId, onAudioEdit]);
 
-  // While playing, the playhead walks to the middle of the view, then the view scrolls to keep it there; at the end of the scene the playhead walks on alone.
-  // A hand on the timeline (press, wheel) leaves the view alone until a moment after it lets go.
+  // The timeline window follows the playhead (when switched on): the playhead runs from the left of the window to its right end, then the window
+  // moves on so that the playhead starts again at the left. If the playhead is put out of view (the navigation bar, another scene), the window
+  // moves to start at the playhead. A hand on the timeline (press, wheel) leaves the window alone while playing, until a moment after it lets go.
   const hold = useRef(0);
-  const glide = (ms: number) => {
+  const EDGE = 16;
+  const glide = (ms: number, playing: boolean) => {
     const el = scroller.current;
-    if (!el || !centerPlayhead || performance.now() < hold.current || drag) return;
-    // The playhead rests above the middle of the play button (the centre of the view when there is none).
-    const btn = document.querySelector('.nav-ctrls .play')?.getBoundingClientRect();
-    const cx = Math.max(labelW, btn ? btn.left + btn.width / 2 - el.getBoundingClientRect().left : labelW + vw / 2);
-    const target = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, labelW + x(ms) - cx));
-    if (Math.abs(el.scrollLeft - target) >= 0.5 && labelW + x(ms) - el.scrollLeft >= cx - 1) el.scrollLeft = target;
+    if (!el || !windowFollows || drag || (playing && performance.now() < hold.current)) return;
+    const px = x(ms), seen = el.clientWidth - labelW; // the playhead's place in the canvas; the width of the canvas as seen
+    if (px >= el.scrollLeft && px <= el.scrollLeft + seen - (playing ? EDGE : 0)) return;
+    const to = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, Math.round(px - EDGE)));
+    if (Math.abs(to - el.scrollLeft) >= 1) el.scrollLeft = to;
   };
   useEffect(() => {
     const el = scroller.current;
@@ -629,15 +630,15 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 }
 
 /** The playhead glides between the store's 100 ms steps; while playing it reports each frame so the view can follow it. */
-const Playhead = memo(function Playhead({ sceneId, x, onFrame }: { sceneId: string; x: (ms: number) => number; onFrame: (ms: number) => void }) {
+const Playhead = memo(function Playhead({ sceneId, x, onFrame }: { sceneId: string; x: (ms: number) => number; onFrame: (ms: number, playing: boolean) => void }) {
   const nav = useNav();
   const store = nav?.store;
   const el = useRef<HTMLDivElement>(null);
   const xr = useRef(x); xr.current = x;
   const fr = useRef(onFrame); fr.current = onFrame;
   const stamp = useRef({ ms: -1, at: 0 });
-  const draw = useRef<() => void>(() => {});
-  draw.current = () => {
+  const draw = useRef<(follow?: boolean) => void>(() => {});
+  draw.current = (follow = false) => {
     const d = el.current;
     if (!d || !store) return;
     const on = store.currentSceneId() === sceneId && store.pos;
@@ -645,15 +646,15 @@ const Playhead = memo(function Playhead({ sceneId, x, onFrame }: { sceneId: stri
     const ms = store.playing ? stamp.current.ms + Math.min(performance.now() - stamp.current.at, 150) : store.pos!.ms;
     d.style.display = '';
     d.style.left = xr.current(ms) + 'px';
-    if (store.playing) fr.current(ms);
+    if (follow) fr.current(ms, store.playing);
   };
   useEffect(() => {
     if (!store) return;
     let raf = 0;
-    const loop = () => { draw.current(); raf = store.playing ? requestAnimationFrame(loop) : 0; };
+    const loop = () => { draw.current(true); raf = store.playing ? requestAnimationFrame(loop) : 0; };
     const sync = () => {
       stamp.current = { ms: store.pos?.ms ?? -1, at: performance.now() };
-      if (store.playing && !raf) raf = requestAnimationFrame(loop); else if (!store.playing) draw.current();
+      if (store.playing && !raf) raf = requestAnimationFrame(loop); else if (!store.playing) draw.current(true);
     };
     sync();
     const off = store.subscribe(sync);

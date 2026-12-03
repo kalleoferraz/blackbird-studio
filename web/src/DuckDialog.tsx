@@ -15,11 +15,12 @@ const FIELDS: { key: keyof DuckSettings; name: string; unit: string; hint: strin
 ];
 
 export function DuckDialog({ lane, content, run, onClose }: { lane: Lane; content: SegmentContent; run: DuckRun; onClose: () => void }) {
-  // The lanes that can be listened to: the other lanes of the segment that have a take playing.
+  // The lanes that can be listened to: every other lane of the segment; those with no take playing yet are marked, since ducking only reacts to sound that is there.
   const cues = content.scenes.flatMap((s) => s.cues);
-  const others = content.lanes.filter((l) => l.id !== lane.id && cues.some((c) => c.laneId === l.id && c.clipId && !c.muted));
+  const others = content.lanes.filter((l) => l.id !== lane.id);
+  const sounds = (l: Lane) => cues.some((c) => c.laneId === l.id && c.clipId && !c.muted);
   const isMusic = (l: Lane) => cues.filter((c) => c.laneId === l.id).every((c) => c.type === 'music');
-  const [picked, setPicked] = useState<string[]>(() => others.filter((l) => !isMusic(l)).map((l) => l.id));
+  const [picked, setPicked] = useState<string[]>(() => others.filter((l) => !isMusic(l) && sounds(l)).map((l) => l.id));
   const [settings, setSettings] = useLocalState<DuckSettings>('duck-settings', DUCK_DEFAULTS);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<DuckResult | null>(null);
@@ -42,12 +43,12 @@ export function DuckDialog({ lane, content, run, onClose }: { lane: Lane; conten
   return (
     <Dialog title="Automate Compression" onClose={onClose}>
       <p className="muted small">{lane.title} gives way while the lanes below play. This replaces the level envelope of its takes.</p>
-      {others.length === 0 ? <p className="muted">No other lane has a take playing.</p> : (
+      {others.length === 0 ? <p className="muted">There is no other lane in this segment.</p> : (
         <div className="duck-lanes" role="group" aria-label="Lanes to listen to">
           {others.map((l) => (
             <label key={l.id} className="duck-lane">
               <input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((i) => i !== l.id))} />
-              <i style={{ background: l.colour }} />{l.title}
+              <i style={{ background: l.colour }} />{l.title}{!sounds(l) && <span className="muted small"> · no audio yet</span>}
             </label>
           ))}
         </div>

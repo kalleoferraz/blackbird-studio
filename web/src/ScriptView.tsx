@@ -392,7 +392,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   }, [playback, playbacks, lib]);
   const [follow, setFollow] = useLocalState('rs.follow', true);
   const [autoNext, setAutoNext] = useLocalState('rs.autoNext', true);
-  const [centerPlayhead, setCenterPlayhead] = useLocalState('rs.centerPlayhead', true);
+  const [windowFollows, setWindowFollows] = useLocalState('rs.timelineFollows', true);
   // Before the views' own effects, which move their playheads. Without "next scene", playback stops where the scene ends.
   useLayoutEffect(() => { playbacks.setHoldScene(!autoNext); }, [playbacks, autoNext]);
   const [editingN, setEditingN] = useState(0);
@@ -653,12 +653,12 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
           mobileTab={isMobile && (mview === 'characters' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>
-      {content && project.type !== 'textbook' && fullTimeline && transport && <Timeline key={views.lastScript} centerPlayhead={centerPlayhead} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
+      {content && project.type !== 'textbook' && fullTimeline && transport && <Timeline key={views.lastScript} windowFollows={windowFollows} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
       {libTrack && libInfo && <FileInfoPanel file={libTrack} notes={notes} onClose={() => setLibInfo(false)} onError={setError}
         onOpenCue={(c) => { lib.close(); showCue(c); }} onShowNote={() => notesInfo.show({ assetId: libTrack.id })} />}
       {content && !docId && isMobile && !landscape && tlOpen && !audioEdit && project.type !== 'textbook' && <MobileLanesPanel content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} onClose={() => setTlOpen(false)} />}
       {content && !docId && isMobile && audioEdit && !fullTimeline && <MobileAudioPanel content={content} edit={audioEdit} onEdit={setAudioEdit} onContent={onContent} onError={setError} onClose={() => setAudioEdit(null)} />}
-      {(transport || libTrack) && <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} autoNext={autoNext} onAutoNext={setAutoNext} centerPlayhead={centerPlayhead} onCenterPlayhead={setCenterPlayhead} editing={editing} mobile={isMobile}
+      {(transport || libTrack) && <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} autoNext={autoNext} onAutoNext={setAutoNext} windowFollows={windowFollows} onWindowFollows={setWindowFollows} editing={editing} mobile={isMobile}
         timeline={project.type !== 'textbook' ? { open: tlOpen, onToggle: () => setTlOpen(!tlOpen) } : undefined} />}
       {addNote && <AddNoteDialog projectId={projectId} target={addNote.target} label={addNote.label} onClose={() => setAddNote(null)}
         onSaved={() => { void loadNotes(); void loadProject(); }} />}

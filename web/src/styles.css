@@ -980,6 +980,8 @@ body.rg-playing .dialog:has(.rg-list) { max-height: calc(100% - 16px); }
 .tl-lane-pop .tl-bal-row { margin-top: 8px; }
 .tl-lane-pop .tl-bal-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .duck-lanes { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; max-height: 180px; overflow: auto; }
-.duck-lane { display: flex; align-items: center; gap: 8px; font-size: .85rem; cursor: pointer; }
+.duck-lane { display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px 0; font-size: .85rem; color: var(--text); cursor: pointer; white-space: nowrap; }
+.duck-lane input[type=checkbox] { width: auto; flex: none; margin: 0; padding: 0; }
+.duck-lane .muted { overflow: hidden; text-overflow: ellipsis; }
 .duck-lane i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .tl-bal-btn svg { flex: none; } .tl-bal-btn span { font-size: 10px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

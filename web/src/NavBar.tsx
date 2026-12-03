@@ -64,10 +64,10 @@ export function PathBar({ candidates, label }: { candidates: string[][]; label: 
 }
 
 /** The one navigation bar of the Script View: position at the left, controls in the centre, clock and Follow at the right. */
-export function NavBar({ store, lib, libInfo, story, follow, onFollow, autoNext, onAutoNext, centerPlayhead, onCenterPlayhead, editing, timeline, mobile }: {
+export function NavBar({ store, lib, libInfo, story, follow, onFollow, autoNext, onAutoNext, windowFollows, onWindowFollows, editing, timeline, mobile }: {
   store: PlaybackStore; story: Story; follow: boolean; onFollow: (v: boolean) => void; editing: boolean;
-  /** Playback menu: the script follows the playhead; playback moves on to the next scene when one ends; the timeline keeps the playhead centred while playing. */
-  autoNext: boolean; onAutoNext: (v: boolean) => void; centerPlayhead: boolean; onCenterPlayhead: (v: boolean) => void;
+  /** Playback menu: the script follows the playhead; playback moves on to the next scene when one ends; the timeline window follows the playhead. */
+  autoNext: boolean; onAutoNext: (v: boolean) => void; windowFollows: boolean; onWindowFollows: (v: boolean) => void;
   /** The library sound player: while it has a sound, the bar takes the library layout. */
   lib: LibraryPlayer;
   /** The (i) button of the library layout: the file info panel above the bar. */
@@ -143,8 +143,8 @@ export function NavBar({ store, lib, libInfo, story, follow, onFollow, autoNext,
           <MenuButton className="followbtn" title="Playback" items={[
             { heading: 'Playback' },
             { label: 'Script follows playback' + (editing ? ' (paused while you edit a cue)' : ''), checked: follow, onClick: () => onFollow(!follow) },
+            { label: 'Timeline window follows playhead', checked: windowFollows, onClick: () => onWindowFollows(!windowFollows) },
             { label: 'Move to the next scene when the current one ends', checked: autoNext, onClick: () => onAutoNext(!autoNext) },
-            { label: 'Keep the playhead centred in the timeline', checked: centerPlayhead, onClick: () => onCenterPlayhead(!centerPlayhead) },
           ]}>
             <svg viewBox="0 0 20 20" aria-label="Playback options"><path d="M3 5v10l7-5z" /><path d="M12.5 5h5M12.5 10h5M12.5 15h5" /></svg>
           </MenuButton>
