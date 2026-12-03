@@ -5,7 +5,7 @@ import { ContentSink } from './contentSink.ts';
 import { GenerateSpeechesDialog } from './GenerateSpeeches.tsx';
 import { ApiError, api, uploadFile } from './api.ts';
 import type { Character, LibFile, LibListing, SegmentContent, VoiceSettings } from './types.ts';
-import { Confirm, Dialog, errorText, useLocalState, Message } from './ui.tsx';
+import { Confirm, Dialog, errorText, useLocalState, Message, Slider } from './ui.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
 import { useNav, useStoreValue } from './playback.ts';
 import { ACCOUNT_FILTERS, PUBLIC_FILTERS, VOICE_LANGUAGES } from '../../src/shared/voice.ts';
@@ -219,7 +219,7 @@ export function VoiceSliders({ value, disabled, onChange }: { value: VoiceSettin
         return (
           <div key={s.k} className="vs-row" title={s.hint}>
             <span>{s.label}</span>
-            <input type="range" min={s.min} max={s.max} step={s.step} value={cur ?? s.def} disabled={disabled}
+            <Slider min={s.min} max={s.max} step={s.step} value={cur ?? s.def} disabled={disabled}
               onChange={(e) => onChange({ ...value, [s.k]: Number(e.target.value) })} />
             <span className="vs-val">{typeof cur === 'number' ? cur.toFixed(2) : <span className="muted small">voice default</span>}</span>
             <button type="button" className="vs-reset" disabled={disabled || typeof cur !== 'number'} title="Use the voice's own value" onClick={() => onChange({ ...value, [s.k]: null })}>↺</button>
@@ -733,10 +733,10 @@ function DesignDialog({ projectId, character, onClose, onSaved }: { projectId: s
         <label>Seed <span className="muted small">(optional: same seed, same voice)</span><input type="number" min={0} max={4294967295} value={seed} disabled={!!busy} onChange={(e) => setSeed(e.target.value)} /></label>
       </div>
       <div className="vs-row design-slider" title="From -1 (quietest) to 1 (loudest); 0 is about -24 LUFS">
-        <span>Loudness</span><input type="range" min={-1} max={1} step={0.05} value={loudness} disabled={!!busy} onChange={(e) => setLoudness(Number(e.target.value))} /><span className="vs-val">{loudness.toFixed(2)}</span>
+        <span>Loudness</span><Slider min={-1} max={1} step={0.05} value={loudness} disabled={!!busy} onChange={(e) => setLoudness(Number(e.target.value))} /><span className="vs-val">{loudness.toFixed(2)}</span>
       </div>
       <div className="vs-row design-slider" title="Higher follows the description more strictly but can sound robotic; detailed descriptions work better lower">
-        <span>Guidance</span><input type="range" min={0} max={10} step={0.5} value={guidance} disabled={!!busy} onChange={(e) => setGuidance(Number(e.target.value))} /><span className="vs-val">{guidance.toFixed(1)}</span>
+        <span>Guidance</span><Slider min={0} max={10} step={0.5} value={guidance} disabled={!!busy} onChange={(e) => setGuidance(Number(e.target.value))} /><span className="vs-val">{guidance.toFixed(1)}</span>
       </div>
       <label className="vs-check"><input type="checkbox" checked={enhance} disabled={!!busy} onChange={(e) => setEnhance(e.target.checked)} /> Let ElevenLabs expand the description with more detail</label>
       {model === 'eleven_ttv_v3' && (files.length
@@ -744,7 +744,7 @@ function DesignDialog({ projectId, character, onClose, onSaved }: { projectId: s
           <label>Reference recording <span className="muted small">(optional, from {character.name}'s library)</span><select value={refId} disabled={!!busy} onChange={(e) => setRefId(e.target.value)}>
             <option value="">None</option>{files.map((f) => <option key={f.id} value={f.id}>{f.path.replace(`Characters/${character.folder}/`, '')}</option>)}</select></label>
           {refId && <div className="vs-row design-slider" title="0: mostly the recording; 1: mostly the description">
-            <span>Prompt strength</span><input type="range" min={0} max={1} step={0.05} value={strength} disabled={!!busy} onChange={(e) => setStrength(Number(e.target.value))} /><span className="vs-val">{strength.toFixed(2)}</span>
+            <span>Prompt strength</span><Slider min={0} max={1} step={0.05} value={strength} disabled={!!busy} onChange={(e) => setStrength(Number(e.target.value))} /><span className="vs-val">{strength.toFixed(2)}</span>
           </div>}
         </>
         : <p className="muted small">No audio in {character.name}'s library yet to use as a reference.</p>)}

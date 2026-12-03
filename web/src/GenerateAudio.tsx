@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import type { Character, Cue, SegmentContent } from './types.ts';
-import { Dialog, errorText, useLocalState, Message } from './ui.tsx';
+import { Dialog, errorText, useLocalState, Message, Slider } from './ui.tsx';
 
 export type GeneratePreset = 'default' | 'custom' | 'take' | 'sfx';
 
@@ -151,7 +151,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
       </div>
       <div className="vs-row sfx-influence" title="Higher: follows the prompt closely, with less variety. Lower: more creative.">
         <span>Prompt influence</span>
-        <input type="range" min={0} max={1} step={0.05} value={s.promptInfluence} disabled={!!busy} onChange={(e) => set({ promptInfluence: Number(e.target.value) })} />
+        <Slider min={0} max={1} step={0.05} value={s.promptInfluence} disabled={!!busy} onChange={(e) => set({ promptInfluence: Number(e.target.value) })} />
         <span className="vs-val">{s.promptInfluence.toFixed(2)}</span><span className="muted small">{s.promptInfluence < 0.34 ? 'creative' : s.promptInfluence > 0.66 ? 'literal' : 'balanced'}</span>
       </div>
       <div className="row">

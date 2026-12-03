@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type RefObject, type InputHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { PALETTE } from '../../src/shared/palette.ts';
 
@@ -315,4 +315,69 @@ export function useKeepInView(ref: RefObject<HTMLElement | null>, margin = 8) {
     window.addEventListener('resize', fit);
     return () => { window.removeEventListener('resize', fit); watched.current.ro?.disconnect(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/**
+ * A range slider shaped like a hotdog: one long rounded body with a (−) at its left end and a (+) at its right end, and a round knob that
+ * travels the whole body, covering the (−) at the minimum and the (+) at the maximum. A tap on the (−) or (+) moves one step, holding repeats.
+ * The ends act through the input itself, so every handler written for the slider (onChange while moving, onPointerUp to save) works for them
+ * unchanged. Takes the props of a range input. On a desktop it is the plain slider (the shape is only applied on phones, see styles.css).
+ */
+const KNOB = 40;
+export function Slider(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const ref = useRef<HTMLInputElement>(null);
+  const timer = useRef<{ wait?: number; rep?: number }>({});
+  const [w, setW] = useState(0);
+  const stop = () => { clearTimeout(timer.current.wait); clearInterval(timer.current.rep); timer.current = {}; };
+  useEffect(() => stop, []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setW(el.getBoundingClientRect().width);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const min = Number(props.min ?? 0), max = Number(props.max ?? 100);
+  const frac = max > min ? Math.min(1, Math.max(0, (Number(props.value ?? min) - min) / (max - min))) : 0;
+  const knobLeft = frac * Math.max(0, w - KNOB);
+  const nudge = (dir: -1 | 1) => {
+    const el = ref.current;
+    if (!el || el.disabled) return false;
+    const step = Number(el.step) || 1;
+    const next = Math.min(max, Math.max(min, Math.round((Number(el.value) + dir * step) / step) * step));
+    if (next === Number(el.value)) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, String(+next.toFixed(6)));
+    el.dispatchEvent(new Event('input', { bubbles: true })); // React's onChange
+    return true;
+  };
+  const save = () => ref.current?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); // what the slider's own onPointerUp saves on
+  const press = (dir: -1 | 1) => (e: React.PointerEvent) => {
+    e.stopPropagation();
+    stop();
+    nudge(dir);
+    timer.current.wait = window.setTimeout(() => { timer.current.rep = window.setInterval(() => nudge(dir), 70); }, 400);
+  };
+  const release = () => { if (timer.current.wait !== undefined) { stop(); save(); } };
+  const ZONE = KNOB / 2;
+  // An end is only a button while the knob is not on it (there, the knob itself is grabbed).
+  const zone = (dir: -1 | 1) => {
+    const covered = dir < 0 ? knobLeft < ZONE : knobLeft > w - KNOB - ZONE;
+    return (
+      <span className={'rng-zone ' + (dir < 0 ? 'l' : 'r')} aria-hidden="true" style={{ pointerEvents: covered || props.disabled ? 'none' : 'auto' }}
+        onPointerDown={press(dir)} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onContextMenu={(e) => e.preventDefault()} />
+    );
+  };
+  const sign = (d: string, side: 'l' | 'r') => (
+    <svg className={'rng-ic ' + side} viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>
+  );
+  return (
+    <span className="rng" style={{ '--p': frac } as CSSProperties}>
+      {sign('M4 10h12', 'l')}{sign('M4 10h12M10 4v12', 'r')}
+      <input {...props} ref={ref} type="range" />
+      {zone(-1)}{zone(1)}
+    </span>
+  );
 }

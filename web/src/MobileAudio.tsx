@@ -8,7 +8,7 @@ import { useNav, useStoreValue } from './playback.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { errorText } from './ui.tsx';
 
-const ENV_H = 96;
+const ENV_H = 150;
 
 export function MobileAudioPanel({ content, edit, onEdit, onContent, onError, onClose }: {
   content: SegmentContent; edit: AudioEdit; onEdit: (e: AudioEdit) => void; onContent: (c: SegmentContent) => void; onError: (m: string) => void; onClose: () => void;

@@ -2,7 +2,7 @@
 // in the timeline's floating panel and in the phone's panel. Each has a button that shows its envelope on the cue (see Timeline.tsx).
 import { useEffect, useState } from 'react';
 import type { Clip } from './types.ts';
-import { Dialog } from './ui.tsx';
+import { Dialog, Slider } from './ui.tsx';
 import { LEVEL_MAX_DB, LEVEL_MIN_DB, PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, type EnvelopeKind } from '../../src/shared/audio-settings.ts';
 
 const EDIT = 'rs-edit-audio';
@@ -36,7 +36,7 @@ export function AudioSliders({ clip, run, env, onEnv }: { clip: Clip; run: Run; 
   const row = (kind: EnvelopeKind, hint: string, value: number, min: number, max: number, step: number, set: (v: number) => void, text: string, reset: number, commit: (v: number) => void) => (
     <div className="as-row" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <span className="as-name" title={hint}>{ENVELOPE_NAME[kind]}</span>
-      <input type="range" min={min} max={max} step={step} value={value} aria-label={ENVELOPE_NAME[kind]}
+      <Slider min={min} max={max} step={step} value={value} aria-label={ENVELOPE_NAME[kind]}
         onChange={(e) => set(Number(e.target.value))}
         onPointerUp={(e) => commit(Number(e.currentTarget.value))} onKeyUp={(e) => commit(Number(e.currentTarget.value))} />
       <output>{text}</output>

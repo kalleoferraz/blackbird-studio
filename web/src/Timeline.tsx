@@ -11,7 +11,7 @@ import type { Character, Clip, Cue, Lane, SegmentContent } from './types.ts';
 import { useNav, useStoreValue } from './playback.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
-import { InfoTip, Menu, useKeepInView, errorText, useLocalState } from './ui.tsx';
+import { InfoTip, Menu, useKeepInView, errorText, useLocalState, Slider } from './ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
 import { plainMd } from './md.tsx';
@@ -22,6 +22,8 @@ import { DuckDialog, type DuckResult, type DuckRun } from './DuckDialog.tsx';
 import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } from './BalanceDialog.tsx';
 
 const LANE_H = 54;
+/** A finger, not a mouse: the lane of the cue being edited is taller, so its envelope points are easier to reach. */
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const RULER_H = 22;
 const MIN_CUE_MS = 100;
 const MAX_MS = 99 * 60 * 1000;
@@ -200,7 +202,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   // The lane of the cue open for audio editing is half as tall again, so the volume envelope has room; the others move down with a transition.
   const editId = audioEdit?.cueId ?? null;
   const editCue = editId ? scene.cues.find((c) => c.id === editId) : undefined;
-  const laneH = lanes.map((l) => (editCue && l.id === editCue.laneId ? Math.round(LANE_H * 1.5) : LANE_H));
+  const laneH = lanes.map((l) => (editCue && l.id === editCue.laneId ? Math.round(LANE_H * (COARSE ? 2.6 : 1.5)) : LANE_H));
   const laneTop = laneH.map((_, i) => RULER_H + laneH.slice(0, i).reduce((a, b) => a + b, 0));
   const totalH = RULER_H + laneH.reduce((a, b) => a + b, 0);
   // Opened from the script's menu for a cue of another scene: the playhead goes there, which shows that scene.
@@ -722,7 +724,7 @@ export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: 
   return (
     <div className="as-row lane">
       <span className="as-name" title="The middle level of the lane's takes">{label}</span>
-      <input type="range" min={LEVEL_MIN_DB} max={LEVEL_MAX_DB} step={0.5} value={value} disabled={readOnly || median === null} aria-label={`Level of ${lane.title}`}
+      <Slider min={LEVEL_MIN_DB} max={LEVEL_MAX_DB} step={0.5} value={value} disabled={readOnly || median === null} aria-label={`Level of ${lane.title}`}
         onChange={(e) => setValue(Number(e.target.value))}
         onPointerUp={(e) => commit(Number(e.currentTarget.value))} onKeyUp={(e) => commit(Number(e.currentTarget.value))} />
       <output>{median === null ? '—' : levelText(value)}</output>
