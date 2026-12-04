@@ -240,6 +240,40 @@ export function registerEditionRoutes(app: FastifyInstance): void {
     });
   });
 
+  // A voice actor's speeches still without a take in an edition, in story order, with their length.
+  app.get('/api/editions/:id/to-record', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const me = request.account!.id;
+    return withDb(async (db) => {
+      const ed = (await db.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
+      if (!ed) throw notFound();
+      await editionAccess(db, me, ed.projectId, ed.id);
+      const mine = (await db.select({ c: editionMemberCharacter.characterId }).from(editionMemberCharacter)
+        .where(and(eq(editionMemberCharacter.userId, me), eq(editionMemberCharacter.editionId, ed.id)))).map((r) => r.c);
+      if (!mine.length) return { cues: [], playing: [] };
+      const playing = await db.select({ id: character.id, baseName: character.name, editionName: characterEdition.name, colour: character.defaultColour })
+        .from(character).leftJoin(characterEdition, and(eq(characterEdition.characterId, character.id), eq(characterEdition.editionId, ed.id)))
+        .where(inArray(character.id, mine)).orderBy(character.name);
+      const rows = await db
+        .select({ id: cue.id, text: cue.textMd, lengthMs: cue.lengthMs, startMs: cue.startMs, characterId: cue.characterId,
+          baseName: character.name, editionName: characterEdition.name, colour: character.defaultColour,
+          chapterTitle: chapter.title, segmentId: segment.id, segmentTitle: segment.title, scenePos: scene.position })
+        .from(cue)
+        .innerJoin(scene, eq(scene.id, cue.sceneId))
+        .innerJoin(segment, eq(segment.id, scene.segmentId))
+        .innerJoin(chapter, eq(chapter.id, segment.chapterId))
+        .innerJoin(character, eq(character.id, cue.characterId))
+        .leftJoin(characterEdition, and(eq(characterEdition.characterId, cue.characterId), eq(characterEdition.editionId, ed.id)))
+        .where(and(eq(chapter.editionId, ed.id), eq(cue.type, 'speech'), inArray(cue.characterId, mine), sql`${cue.clipId} is null`))
+        .orderBy(chapter.position, segment.position, scene.position, cue.startMs);
+      return {
+        cues: rows.map((r) => ({ id: r.id, segmentId: r.segmentId, chapter: r.chapterTitle, segment: r.segmentTitle, scene: r.scenePos, startMs: r.startMs,
+          lengthMs: r.lengthMs, text: r.text, character: r.editionName ?? r.baseName, colour: r.colour })),
+        playing: playing.map((c) => ({ id: c.id, name: c.editionName ?? c.baseName, colour: c.colour })),
+      };
+    });
+  });
+
   app.get('/api/editions/:id/removal', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => {

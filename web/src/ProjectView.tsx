@@ -74,7 +74,9 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
         </div>
       </section>
       <EditionsPanel projectId={p.id} editions={editions} author={author} langs={langs} onChange={load} setError={setError} coverId={p.coverAssetId} />
-      {editions.filter((e) => e.myRole === 'translator').map((e) => <TranslatePanel key={e.id} projectId={p.id} edition={e} />)}
+      {editions.filter((e) => e.myRole === 'translator').map((e) => <WorkPanel key={e.id} projectId={p.id} edition={e} mode="translate" />)}
+      {editions.some((e) => e.myRole === 'voice_actor') && <section className="card"><h2>To record</h2>
+        {editions.filter((e) => e.myRole === 'voice_actor').map((e) => <WorkPanel key={'r' + e.id} projectId={p.id} edition={e} mode="record" embedded />)}</section>}
       {(author || p.permissions.includes('members.view')) && <MembersPanel projectId={p.id} members={members} me={me} author={author} editions={editions} onChange={load} setError={setError} />}
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
@@ -241,11 +243,27 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
   );
 }
 
-/** For a translator: everything still to translate in their edition, each with its place, the original's text and a way there. */
-function TranslatePanel({ projectId, edition }: { projectId: string; edition: Edition }) {
-  type Item = { id: string; type: string; segmentId: string; chapter: string; segment: string; scene: number; startMs: number; original: string };
-  const [list, setList] = useState<{ cues: Item[]; characters: { id: string; name: string }[] } | null>(null);
-  useEffect(() => { void api<{ cues: Item[]; characters: { id: string; name: string }[] }>('GET', `/api/editions/${edition.id}/to-translate`).then(setList).catch(() => setList(null)); }, [edition.id]);
+/** A duration as "1 hour 32 min 12 s", leaving out the units that are zero. */
+function spokenTime(ms: number): string {
+  const t = Math.round(ms / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+  const parts = [h ? `${h} hour${h === 1 ? '' : 's'}` : '', m ? `${m} min` : '', sec ? `${sec} s` : ''].filter(Boolean);
+  return parts.join(' ') || '0 s';
+}
+
+/**
+ * A member's work list in one edition, grouped by chapter and segment, each item with a way there.
+ * translate (a translator): what is still to translate, with the original's text and the words left.
+ * record (a voice actor): the speeches of their characters still without a take, with the seconds left.
+ */
+function WorkPanel({ projectId, edition, mode, embedded }: { projectId: string; edition: Edition; mode: 'translate' | 'record'; /** A section inside another card (To record: one per edition). */ embedded?: boolean }) {
+  type Item = { id: string; segmentId: string; chapter: string; segment: string; scene: number; startMs: number; original?: string; text?: string; lengthMs?: number; character?: string; colour?: string };
+  const [list, setList] = useState<{ cues: Item[]; characters: { id: string; name: string }[]; playing: { id: string; name: string; colour: string }[] } | null>(null);
+  useEffect(() => {
+    void api<{ cues: Item[]; characters?: { id: string; name: string }[]; playing?: { id: string; name: string; colour: string }[] }>('GET', `/api/editions/${edition.id}/${mode === 'translate' ? 'to-translate' : 'to-record'}`)
+      .then((r) => setList({ cues: r.cues, characters: r.characters ?? [], playing: r.playing ?? [] })).catch(() => setList(null));
+  }, [edition.id, mode]);
+  const textOf = (q: Item) => (mode === 'translate' ? q.original : q.text) ?? '';
+  const verb = mode === 'translate' ? 'to translate' : 'to record';
   const goTo = (target: { segmentId?: string; cueId?: string; characterId?: string }) => {
     try { sessionStorage.setItem('rs.goto', JSON.stringify({ projectId, ...target })); } catch { /* the script still opens */ }
     chooseEdition(projectId, edition.id);
@@ -263,20 +281,23 @@ function TranslatePanel({ projectId, edition }: { projectId: string; edition: Ed
     if (!ch || ch.title !== q.chapter) { ch = { key: 'c' + q.id, title: q.chapter, count: 0, words: 0, segments: [] }; chapters.push(ch); }
     let sg = ch.segments[ch.segments.length - 1];
     if (!sg || sg.key !== 's' + q.segmentId) { sg = { key: 's' + q.segmentId, title: q.segment, cues: [], words: 0 }; ch.segments.push(sg); }
-    const w = wordsIn(q.original);
+    const w = mode === 'translate' ? wordsIn(textOf(q)) : (q.lengthMs ?? 0);
     sg.cues.push(q); sg.words += w; ch.count++; ch.words += w;
   }
   const head = (key: string, cls: string, title: string, count: number, words?: number) => (
     <tr key={key} className={'xl-head ' + cls}><th colSpan={2}>
       <button type="button" className="xl-toggle" aria-expanded={opened.has(key)} onClick={() => toggle(key)}>
         <span className={'xl-caret' + (opened.has(key) ? ' open' : '')} aria-hidden="true">▸</span>{title}
-        <span className="xl-sum">{count} to translate{words !== undefined ? ` · ${words.toLocaleString()} word${words === 1 ? '' : 's'}` : ''}</span>
+        <span className="xl-sum">{count} {verb}{words === undefined ? '' : mode === 'translate' ? ` · ${words.toLocaleString()} word${words === 1 ? '' : 's'}` : ` · ${spokenTime(words)}`}</span>
       </button></th></tr>);
   const goIcon = <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>;
   return (
-    <section className="card translate-card">
-      <h2>To translate <span className="muted small">{edition.flag} {edition.title}{list ? ` · ${total} left` : ''}</span></h2>
-      {!list ? <p className="muted small">Loading…</p> : total === 0 ? <p className="muted">Nothing left to translate.</p> : (
+    <section className={embedded ? 'translate-card xl-edition' : 'card translate-card'}>
+      {embedded
+        ? <h3 className="xl-ed-head">{edition.flag} {edition.title}{list && list.playing.length > 0 && <span className="xl-playing"> as {list.playing.map((c, i) => <span key={c.id}>{i > 0 && (i === list.playing.length - 1 ? ' and ' : ', ')}<b style={{ color: c.colour }}>{c.name}</b></span>)}</span>}
+            <span className="muted small">{list ? ` · ${total} left` : ''}</span></h3>
+        : <h2>{mode === 'translate' ? 'To translate' : 'To record'} <span className="muted small">{edition.flag} {edition.title}{list ? ` · ${total} left` : ''}</span></h2>}
+      {!list ? <p className="muted small">Loading…</p> : total === 0 ? <p className="muted">{mode === 'translate' ? 'Nothing left to translate.' : 'Nothing left to record.'}</p> : (
         <div className="xl-scroll"><table className="table"><tbody>
           {list.characters.length > 0 && head('chars', 'xl-ch', 'Characters', list.characters.length)}
           {opened.has('chars') && list.characters.map((c) => (
@@ -287,7 +308,7 @@ function TranslatePanel({ projectId, edition }: { projectId: string; edition: Ed
             ...(!opened.has(ch.key) ? [] : ch.segments.flatMap((sg) => [
               head(sg.key, 'xl-seg', sg.title, sg.cues.length, sg.words),
               ...(!opened.has(sg.key) ? [] : sg.cues.map((q) => (
-                <tr key={q.id} className="xl-row" onClick={() => goTo({ segmentId: q.segmentId, cueId: q.id })}><td className="xl-text"><span className="xl-scene" title={`Scene ${q.scene}`}>{q.scene}</span>{excerpt(q.original)}</td>
+                <tr key={q.id} className="xl-row" onClick={() => goTo({ segmentId: q.segmentId, cueId: q.id })}><td className="xl-text"><span className="xl-scene" title={`Scene ${q.scene}`}>{q.scene}</span>{q.character && <b className="xl-who" style={{ color: q.colour }}>{q.character}</b>}{excerpt(textOf(q))}</td>
                   <td className="xl-go"><button className="icon-btn" title="Go to this cue in the script" aria-label="Go to this cue" onClick={(e) => { e.stopPropagation(); goTo({ segmentId: q.segmentId, cueId: q.id }); }}>{goIcon}</button></td></tr>))),
             ])),
           ])}

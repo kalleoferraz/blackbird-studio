@@ -42,6 +42,10 @@ button.primary { background: var(--primary); border-color: var(--primary); color
 .translate-card .xl-row:hover .xl-scene, .translate-card .xl-row:hover .icon-btn { color: var(--on-primary); }
 .translate-card .xl-row:hover .icon-btn { background: transparent; border-color: transparent; }
 .xl-text { padding-left: 40px !important; }
+.xl-edition + .xl-edition { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.xl-ed-head { font-size: 14px; margin: 4px 0 6px; } .xl-playing { font-weight: 400; color: var(--muted); }
+.xl-who { margin-right: 8px; font-weight: 600; }
+.translate-card .xl-row:hover .xl-who { color: var(--on-primary) !important; }
 .xl-scene { display: inline-block; min-width: 18px; margin-right: 8px; color: var(--muted); font-size: 10px; text-align: right; }
 .xl-text { width: 100%; } .xl-go { text-align: right; }
 button.icon-btn { padding: 5px 7px; display: inline-flex; align-items: center; justify-content: center; }
