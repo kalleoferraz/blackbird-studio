@@ -7,7 +7,14 @@ export function safeFileName(text: string): string {
   return clean || 'Untitled';
 }
 
-export interface MdCue { id: string; type: string; startMs: number; text: string | null | undefined; characterId: string | null | undefined }
+export interface MdCue {
+  id: string; type: string; startMs: number; text: string | null | undefined; characterId: string | null | undefined;
+  /** The cue's references, shown as `(REFKEY)` after its text, a link where `href` is given (2026-12-04). */
+  refs?: readonly { key: string; href?: string | null }[];
+}
+
+/** ` (KEY)` per reference, each a Markdown link when it has a target. */
+const refSuffix = (refs: MdCue['refs']) => (refs ?? []).map((r) => ` (${r.href ? `[${r.key}](${r.href})` : r.key})`).join('');
 
 /**
  * A scene's lines: its label as a heading of the given level (none without a label), then its cues in time order, each after an empty line. Sound effects and
@@ -20,11 +27,12 @@ export function sceneMarkdownLines(label: string | null | undefined, level: numb
   for (const q of [...cues].sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id))) {
     const text = String(q.text ?? '').trim();
     if (!text) continue;
-    if (q.type === 'sfx') out.push('', `[SFX: ${text.replace(/\s*\n\s*/g, ' ')}]`);
-    else if (q.type === 'music') out.push('', `[MUSIC: ${text.replace(/\s*\n\s*/g, ' ')}]`);
+    const refs = refSuffix(q.refs);
+    if (q.type === 'sfx') out.push('', `[SFX: ${text.replace(/\s*\n\s*/g, ' ')}]${refs}`);
+    else if (q.type === 'music') out.push('', `[MUSIC: ${text.replace(/\s*\n\s*/g, ' ')}]${refs}`);
     else {
       const name = q.characterId ? speaker(q.characterId) : undefined;
-      out.push('', name ? `**${name}:** — ${text}` : text);
+      out.push('', (name ? `**${name}:** — ${text}` : text) + refs);
     }
   }
   return out;

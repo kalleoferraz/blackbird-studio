@@ -1,7 +1,7 @@
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
 import { ExportIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, cutMsForText, splitBody } from './cueCut.ts';
-import { exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
+import { cueRefsOf, exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
@@ -152,7 +152,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
   const [exportFailed, setExportFailed] = useState('');
   const runExport = (format: ExportFormat) => {
     setExporting(true);
-    exportScene(format, seg, index, place, characters, [...lanes.values()])
+    exportScene(format, seg, index, place, characters, [...lanes.values()], cueRefsOf(notes.forTarget))
       .catch((e) => setExportFailed(errorText(e)))
       .finally(() => setExporting(false));
   };

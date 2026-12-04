@@ -5,7 +5,7 @@ import { createMp3Encoder } from 'wasm-media-encoders';
 import { assetUrl } from './api.ts';
 import { envelopeGain, envelopeValue } from '../../src/shared/audio-settings.ts';
 import { safeFileName, sceneMarkdownLines } from '../../src/shared/script-markdown.ts';
-import type { Character, Cue, Lane, Scene } from './types.ts';
+import type { Character, Cue, Lane, NoteItem, Scene } from './types.ts';
 import { heardCues } from './nav.ts';
 
 export type ExportFormat = 'md' | 'wav' | 'mp3';
@@ -33,9 +33,9 @@ function save(blob: Blob, name: string) {
 }
 
 /** The scene as the snapshot writes it (same standard), under a header naming the project, chapter and segment, with the scene as the title. */
-export function sceneMarkdown(scene: Scene, index: number, place: ScenePlace, characters: Character[]): string {
+export function sceneMarkdown(scene: Scene, index: number, place: ScenePlace, characters: Character[], refsOf?: (cueId: string) => { key: string; href?: string | null }[]): string {
   const speaker = (id: string) => { const c = characters.find((x) => x.id === id); return c && !c.isNarrator ? c.name : undefined; };
-  const cues = scene.cues.map((c) => ({ id: c.id, type: c.type, startMs: c.startMs, text: c.text, characterId: c.characterId }));
+  const cues = scene.cues.map((c) => ({ id: c.id, type: c.type, startMs: c.startMs, text: c.text, characterId: c.characterId, refs: refsOf?.(c.id) }));
   const segment = `${String(place.segment).padStart(2, '0')} · ${place.segmentTitle}`;
   return [`**${place.projectTitle}**`, '', `__${place.chapterIndex} · ${place.chapterTitle} > ${segment}__`, '', '--------------',
     ...sceneMarkdownLines(scene.label?.trim() || `Scene ${index + 1}`, 1, cues, speaker)].join('\n') + '\n';
@@ -147,11 +147,24 @@ async function mp3Blob(audio: AudioBuffer): Promise<Blob> {
   return new Blob(parts as BlobPart[], { type: 'audio/mpeg' });
 }
 
-export async function exportScene(format: ExportFormat, scene: Scene, index: number, place: ScenePlace, characters: Character[], lanes: readonly Lane[]): Promise<void> {
+export async function exportScene(format: ExportFormat, scene: Scene, index: number, place: ScenePlace, characters: Character[], lanes: readonly Lane[],
+  refsOf?: (cueId: string) => { key: string; href?: string | null }[]): Promise<void> {
   if (format === 'md') {
-    save(new Blob([sceneMarkdown(scene, index, place, characters)], { type: 'text/markdown;charset=utf-8' }), fileName(scene, index, place, 'md'));
+    save(new Blob([sceneMarkdown(scene, index, place, characters, refsOf)], { type: 'text/markdown;charset=utf-8' }), fileName(scene, index, place, 'md'));
     return;
   }
   const audio = await renderScene({ ...scene, cues: heardCues(scene.cues, lanes) }); // muted and solo lanes as in playback
   save(format === 'wav' ? wavBlob(audio) : await mp3Blob(audio), fileName(scene, index, place, format));
+}
+
+/** A cue's references for the export, `(REFKEY)` linking to the source's address where it has one. */
+export function cueRefsOf(forTarget: (kind: 'cue', id: string) => NoteItem[]) {
+  return (cueId: string) => {
+    const out: { key: string; href?: string | null }[] = [];
+    for (const n of forTarget('cue', cueId)) {
+      if (n.type !== 'reference' || n.deleted || !n.refKey || out.some((x) => x.key === n.refKey)) continue;
+      out.push({ key: n.refKey, href: n.link });
+    }
+    return out;
+  };
 }

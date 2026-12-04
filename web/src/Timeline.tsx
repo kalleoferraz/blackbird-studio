@@ -2,6 +2,7 @@
 // a playhead that follows playback, click to seek, drag to move a cue and drag its right edge to resize it.
 // After resizing a speech cue the author is asked whether the later cues move with it (ripple) or stay where they are;
 // sound effects and music never ripple: they only stop where the next cue of their lane begins.
+import { useNotes } from './notesContext.tsx';
 import { createPortal } from 'react-dom';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, useContext } from 'react';
 import { api, uploadFile } from './api.ts';
@@ -18,7 +19,7 @@ import { cutsFor, withCuts } from './compress-region.ts';
 import { Confirm, InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
 import { ExportIcon, MergeIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, mergeablePairs, splitBody } from './cueCut.ts';
-import { exportScene, type ExportFormat } from './sceneExport.ts';
+import { cueRefsOf, exportScene, type ExportFormat } from './sceneExport.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
 import { plainMd } from './md.tsx';
@@ -723,10 +724,11 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   };
 
   // Export of the scene shown, as from the scene's menu in the script.
+  const notesForTarget = useNotes().forTarget;
   const [exporting, setExporting] = useState(false);
   const runExport = (format: ExportFormat) => {
     setExporting(true);
-    exportScene(format, scene, sceneIndex, { projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }, characters, content.lanes)
+    exportScene(format, scene, sceneIndex, { projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }, characters, content.lanes, cueRefsOf(notesForTarget))
       .catch((e) => onError(errorText(e)))
       .finally(() => setExporting(false));
   };

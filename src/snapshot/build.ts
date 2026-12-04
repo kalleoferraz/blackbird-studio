@@ -147,7 +147,23 @@ export function buildProjectJson(rows: Rows): string {
   });
 }
 
-function chapterMarkdown(ch: Obj, index: string, rows: Rows, characterName: Map<string, string>, heading: number): string {
+/** Each cue's references as `(REFKEY)` links into References.md at that key; `toRefs` is the path from the file to it. */
+function cueRefs(rows: Rows, toRefs: string): (cueId: string) => { key: string; href: string }[] {
+  const keys = new Map(namedReferences(rows).map((r) => [r.id as string, String(r.refKey)]));
+  const byCue = new Map<string, { key: string; href: string }[]>();
+  for (const n of [...(rows.notes as Obj[])].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (n.type !== 'reference' || !n.cueId || n.deletedAt || !n.referenceId) continue;
+    const key = keys.get(n.referenceId);
+    if (!key) continue;
+    const list = byCue.get(n.cueId) ?? [];
+    if (!list.some((x) => x.key === key)) list.push({ key, href: `${toRefs}${anchor(key)}` });
+    byCue.set(n.cueId, list);
+  }
+  return (id) => byCue.get(id) ?? [];
+}
+
+function chapterMarkdown(ch: Obj, index: string, rows: Rows, characterName: Map<string, string>, heading: number, toRefs = 'References.md'): string {
+  const refsOf = cueRefs(rows, toRefs);
   const segments = (rows.segments as Obj[]).filter((s) => s.chapterId === ch.id).sort(byPosition);
   const h = (n: number) => '#'.repeat(n);
   const narrators = new Set((rows.characters as Obj[]).filter((c) => c.isNarrator).map((c) => c.id as string));
@@ -157,7 +173,7 @@ function chapterMarkdown(ch: Obj, index: string, rows: Rows, characterName: Map<
     const scenes = (rows.scenes as Obj[]).filter((s) => s.segmentId === sc.id).sort(byPosition);
     scenes.forEach((sg, i) => {
       if (i > 0) out.push('', '---');
-      const cues = (rows.cues as Obj[]).filter((q) => q.sceneId === sg.id).map((q) => ({ id: q.id, type: q.type, startMs: q.startMs, text: q.textMd, characterId: q.characterId }));
+      const cues = (rows.cues as Obj[]).filter((q) => q.sceneId === sg.id).map((q) => ({ id: q.id, type: q.type, startMs: q.startMs, text: q.textMd, characterId: q.characterId, refs: refsOf(q.id) }));
       out.push(...sceneMarkdownLines(sg.label, heading + 2, cues, (id) => (narrators.has(id) ? undefined : characterName.get(id))));
     });
   }
@@ -175,7 +191,7 @@ export function buildMarkdownFiles(rows: Rows): Record<string, string> {
     let name = `${index} - ${safeFileName(ch.title)}.md`;
     if (used.has(name.toLowerCase())) name = `${index} - ${safeFileName(ch.title)} (${ch.id.slice(-4)}).md`;
     used.add(name.toLowerCase());
-    files[`Chapters/${name}`] = chapterMarkdown(ch, index, rows, names, 1);
+    files[`Chapters/${name}`] = chapterMarkdown(ch, index, rows, names, 1, '../References.md');
   }
   const title = String(rows.project.title);
   const head = [`# ${title}`];
