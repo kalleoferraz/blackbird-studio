@@ -244,3 +244,8 @@ export function buildReferencesMarkdown(rows: Rows): string {
 export function buildSnapshotFiles(rows: Rows): Record<string, string> {
   return { 'Project.json': buildProjectJson(rows), 'References.md': buildReferencesMarkdown(rows), ...buildMarkdownFiles(rows), ...buildDocumentFiles(rows) };
 }
+
+/** The files of an edition other than the original, written under Editions/{lang} - {title}/ (Bible, section 5, Editions). */
+export function buildEditionFiles(rows: Rows): Record<string, string> {
+  return { 'References.md': buildReferencesMarkdown(rows), ...buildMarkdownFiles(rows) };
+}
