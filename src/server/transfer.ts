@@ -1,11 +1,12 @@
-import { createOriginalEdition, resolveEdition } from './editions.js';
+import { editionFolderName } from './edition-routes.js';
+import { characterTextsIn, createOriginalEdition, editionsOf, resolveEdition, voiceIn } from './editions.js';
 import type { FastifyInstance } from 'fastify';
 import { ZipArchive } from 'archiver';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
-import { asset, assetPeaks, chapter, character, clip, cue, cueSfx, generation, voiceExclusion, lane, membership, note, project, reference, scene, segment, document, documentGroup } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, cueSfx, generation, voiceExclusion, lane, membership, note, project, reference, scene, segment, document, documentGroup, edition, characterEdition } from '../db/schema.js';
 import { parseVoiceSettings } from '../voice/character-voice.js';
 import { isOutputFormat, type VoiceSettings } from '../shared/voice.js';
 import { readCoverCrop } from '../shared/cover.js';
@@ -53,49 +54,68 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
   const peaksOf = new Map(peaks.map((x) => [x.assetId, x]));
   const chars = await q.select().from(character).where(eq(character.projectId, projectId)).orderBy(asc(character.createdAt), asc(character.id));
   const charNo = new Map(chars.map((c, i) => [c.id, i]));
-  // The original edition's story (other editions are exported with it later; Bible, section 5, Editions).
-  const ed = await resolveEdition(q, projectId, undefined).catch(() => null);
-  const chapters = await q.select().from(chapter).where(ed ? eq(chapter.editionId, ed.id) : eq(chapter.projectId, projectId)).orderBy(asc(chapter.position));
+  // Editions (Bible, section 5, Editions): the original's story is `chapters`; every edition is listed in `editions`,
+  // the others with their own story. A part's `source` names the linked part in its source edition by its path there.
+  const allEditions = await editionsOf(q, projectId);
+  const ed = allEditions.find((e) => e.isOriginal) ?? allEditions[0] ?? null;
+  const editionList = ed ? [ed, ...allEditions.filter((e) => e.id !== ed.id).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())] : [];
+  const editionNo = new Map(editionList.map((e, i) => [e.id, i]));
+  const notes = await q.select().from(note).where(eq(note.projectId, projectId)).orderBy(asc(note.createdAt), asc(note.id));
+  // How generated takes were made (Bible, decision log 2026-11-20); a voice change names its source take by number.
+  const gens = await q.select().from(generation).where(eq(generation.projectId, projectId));
+  const genOf = new Map(gens.map((g) => [g.clipId, g]));
+  const excluded = await q.select().from(voiceExclusion).where(eq(voiceExclusion.projectId, projectId));
+
+  const iso = (d: Date | null) => (d ? d.toISOString() : null);
+  // entity id -> where it sits in the bundle (`edition`: the index in `editions`, for parts of an edition other than the original)
+  const targets = new Map<string, { kind: string; path: number[]; edition?: number }>();
+  const clipNumber = new Map<string, number>();
+
+  const storyOut = async (editionId: string | null, edNo: number) => {
+  const chapters = await q.select().from(chapter).where(editionId ? eq(chapter.editionId, editionId) : eq(chapter.projectId, projectId)).orderBy(asc(chapter.position));
   const segments = chapters.length ? await q.select().from(segment).where(inArray(segment.chapterId, chapters.map((c) => c.id))).orderBy(asc(segment.position)) : [];
   const segIds = segments.map((s) => s.id);
   const lanes = segIds.length ? await q.select().from(lane).where(inArray(lane.segmentId, segIds)).orderBy(asc(lane.position)) : [];
   const scenes = segIds.length ? await q.select().from(scene).where(inArray(scene.segmentId, segIds)).orderBy(asc(scene.position)) : [];
   const cues = scenes.length ? await q.select().from(cue).where(inArray(cue.sceneId, scenes.map((s) => s.id))) : [];
   const clips = cues.length ? await q.select().from(clip).where(inArray(clip.cueId, cues.map((c) => c.id))).orderBy(asc(clip.number)) : [];
-  const notes = await q.select().from(note).where(eq(note.projectId, projectId)).orderBy(asc(note.createdAt), asc(note.id));
-  // How generated takes were made (Bible, decision log 2026-11-20); a voice change names its source take by number.
-  const gens = await q.select().from(generation).where(eq(generation.projectId, projectId));
-  const genOf = new Map(gens.map((g) => [g.clipId, g]));
-  const clipNumber = new Map(clips.map((k) => [k.id, k.number]));
+  for (const k of clips) clipNumber.set(k.id, k.number);
   const sfxRows = cues.length ? await q.select().from(cueSfx).where(inArray(cueSfx.cueId, cues.map((c) => c.id))) : [];
   const sfxOf = new Map(sfxRows.map((x) => [x.cueId, x]));
-  const excluded = await q.select().from(voiceExclusion).where(eq(voiceExclusion.projectId, projectId));
-
-  const iso = (d: Date | null) => (d ? d.toISOString() : null);
-  const targets = new Map<string, { kind: string; path: number[] }>(); // entity id -> where it sits in the bundle
-
-  const chapterOut = chapters.map((ch, ci) => {
-    targets.set(ch.id, { kind: 'chapter', path: [ci] });
+  const at = (path: number[]) => (edNo > 0 ? { edition: edNo } : {});
+  /** The linked part in the source edition, by its path there (null when not linked, or removed). */
+  const src = (id: string | null) => (id ? targets.get(id)?.path ?? null : null);
+  const pointerOf = (sourceClipId: string | null) => {
+    if (!sourceClipId) return null;
+    const k = allClipCue.get(sourceClipId);
+    const t = k ? targets.get(k.cueId) : undefined;
+    return k && t ? { edition: t.edition ?? 0, cue: t.path, number: k.number } : null;
+  };
+  return chapters.map((ch, ci) => {
+    targets.set(ch.id, { kind: 'chapter', path: [ci], ...at([ci]) });
     return {
       title: ch.title,
       introductory: ch.introductory,
+      ...(edNo > 0 ? { source: src(ch.sourceId) } : {}),
       segments: segments.filter((s) => s.chapterId === ch.id).map((sg, si) => {
-        targets.set(sg.id, { kind: 'segment', path: [ci, si] });
+        targets.set(sg.id, { kind: 'segment', path: [ci, si], ...at([ci, si]) });
         const ls = lanes.filter((l) => l.segmentId === sg.id);
         const laneNo = new Map(ls.map((l, i) => [l.id, i]));
         return {
           title: sg.title,
+          ...(edNo > 0 ? { source: src(sg.sourceId) } : {}),
           lanes: ls.map((l) => ({ title: l.title, colour: l.colour, auto: l.auto, character: l.characterId === null ? null : charNo.get(l.characterId)! })),
           scenes: scenes.filter((s) => s.segmentId === sg.id).map((sc, sci) => {
-            targets.set(sc.id, { kind: 'scene', path: [ci, si, sci] });
+            targets.set(sc.id, { kind: 'scene', path: [ci, si, sci], ...at([ci, si, sci]) });
             // The editor's order: start, then lane position, then id.
             const inScene = cues
               .filter((c) => c.sceneId === sc.id)
               .sort((a, b) => a.startMs - b.startMs || laneNo.get(a.laneId)! - laneNo.get(b.laneId)! || a.id.localeCompare(b.id));
             return {
               label: sc.label,
+              ...(edNo > 0 ? { source: src(sc.sourceId) } : {}),
               cues: inScene.map((c, qi) => {
-                targets.set(c.id, { kind: 'cue', path: [ci, si, sci, qi] });
+                targets.set(c.id, { kind: 'cue', path: [ci, si, sci, qi], ...at([ci, si, sci, qi]) });
                 return {
                   lane: laneNo.get(c.laneId)!,
                   type: c.type,
@@ -105,6 +125,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
                   lengthAuto: c.lengthAuto,
                   muted: c.muted,
                   text: c.textMd,
+                  ...(edNo > 0 ? { source: src(c.sourceId), toTranslate: c.toTranslate } : {}),
                   sfx: (() => {
                     const x = sfxOf.get(c.id);
                     return x ? { prompt: x.prompt, durationMs: x.durationMs, loop: x.looped, promptInfluence: Number(x.promptInfluence), model: x.model } : null;
@@ -124,6 +145,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
                     speedPoints: k.speedPoints,
                     pitchPoints: k.pitchPoints,
                     origin: k.origin,
+                    ...(k.sourceClipId ? { pointer: pointerOf(k.sourceClipId) } : {}),
                     chosen: c.clipId === k.id,
                     createdAt: iso(k.createdAt),
                     generation: (() => {
@@ -143,6 +165,26 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
       }),
     };
   });
+  };
+  // Pointer takes name the take of an earlier edition they were picked from.
+  const allClipCue = new Map<string, { cueId: string; number: number }>();
+  for (const k of await q.select({ id: clip.id, cueId: clip.cueId, number: clip.number }).from(clip).innerJoin(asset, eq(asset.id, clip.assetId)).where(eq(asset.projectId, projectId))) allClipCue.set(k.id, k);
+  const chapterOut = await storyOut(ed?.id ?? null, 0);
+  const editionsOut = [];
+  for (const [i, e] of editionList.entries()) {
+    const texts = await characterTextsIn(q, e);
+    const voices = await Promise.all(chars.map((c) => voiceIn(q, c.id, e)));
+    editionsOut.push({
+      language: e.language, title: e.title, subtitle: e.subtitle, nickname: e.nickname, original: i === 0,
+      source: e.sourceEditionId === null ? null : editionNo.get(e.sourceEditionId) ?? null, folder: e.folder,
+      cover: e.coverAssetId === null ? null : assetNo.get(e.coverAssetId) ?? null, speechUnits: e.speechUnits, speechMs: e.speechMs, createdAt: iso(e.createdAt),
+      ...(i === 0 ? {} : {
+        characters: chars.map((c, ci) => ({ name: texts.get(c.id)?.name ?? c.name, description: texts.get(c.id)?.description ?? null, toTranslate: texts.get(c.id)?.toTranslate ?? true,
+          voice: voices[ci] ? { id: voices[ci]!.voiceId, name: voices[ci]!.voiceName, source: voices[ci]!.voiceSource } : null })),
+        chapters: await storyOut(e.id, i),
+      }),
+    });
+  }
   for (const [id, i] of assetNo) targets.set(id, { kind: 'asset', path: [i] });
   for (const [id, i] of charNo) targets.set(id, { kind: 'character', path: [i] });
   const noteNo = new Map(notes.map((n, i) => [n.id, i]));
@@ -177,6 +219,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
       voice: c.voiceId ? { id: c.voiceId, name: c.voiceName, source: c.voiceSource } : null, voiceDirection: c.voiceDirection, voiceSettings: c.voiceSettings ?? null,
     })),
     chapters: chapterOut,
+    editions: editionsOut,
     voiceExclusions: excluded.map((x) => ({ voiceId: x.voiceId, source: x.source, name: x.name, info: x.info, publicOwnerId: x.publicOwnerId, previewUrl: x.previewUrl })),
     documentGroups: groups.map((g) => ({
       name: g.name,
@@ -274,12 +317,12 @@ function parseGeneration(v: unknown, w: string): ParsedGeneration | null {
   };
 }
 
-interface ParsedClip { asset: number; number: number; offsetMs: number; lengthMs: number; gainDb: number; fadeInMs: number; fadeOutMs: number; loops: number; speed: number; pitchCents: number; volumePoints: VolumePoint[] | null; speedPoints: VolumePoint[] | null; pitchPoints: VolumePoint[] | null; origin: 'human-recorded' | 'generated' | 'voice-converted' | 'uploaded'; chosen: boolean; createdAt: Date | null; generation: ParsedGeneration | null }
+interface ParsedClip { asset: number; number: number; offsetMs: number; lengthMs: number; gainDb: number; fadeInMs: number; fadeOutMs: number; loops: number; speed: number; pitchCents: number; volumePoints: VolumePoint[] | null; speedPoints: VolumePoint[] | null; pitchPoints: VolumePoint[] | null; origin: 'human-recorded' | 'generated' | 'voice-converted' | 'uploaded'; chosen: boolean; createdAt: Date | null; generation: ParsedGeneration | null; pointer?: { edition: number; cue: number[]; number: number } | null }
 interface ParsedGeneration {
   kind: 'speech' | 'sfx' | 'music' | 'voice_change'; model: string; voiceId: string | null; textSent: string | null; direction: string | null; settings: unknown;
   sourceTake: number | null; sourceAsset: number | null; outputFormat: string; context: boolean; requestId: string | null; characterCost: number | null; createdAt: Date | null;
 }
-interface ParsedCue { lane: number; type: 'speech' | 'sfx' | 'music'; character: number | null; startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clips: ParsedClip[]; sfx: ParsedSfx | null }
+interface ParsedCue { lane: number; type: 'speech' | 'sfx' | 'music'; character: number | null; startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clips: ParsedClip[]; sfx: ParsedSfx | null; source?: number[] | null; toTranslate?: boolean }
 interface ParsedSfx { prompt: string; durationMs: number | null; loop: boolean; promptInfluence: number; model: string }
 function parseSfx(v: unknown, w: string): ParsedSfx | null {
   if (v === undefined || v === null) return null;
@@ -293,7 +336,7 @@ interface ParsedReference { refKey: string; link: string | null; document: numbe
 interface ParsedNote {
   type: 'comment' | 'reference' | 'task'; authorKind: 'user' | 'system' | 'llm'; text: string; reference: number | null; heading: string | null;
   doneAt: Date | null; createdAt: Date; editedAt: Date | null; deletedAt: Date | null;
-  target: { kind: 'chapter' | 'segment' | 'scene' | 'cue' | 'asset' | 'character' | 'document'; path: number[] } | null; root: number | null; replyTo: number | null;
+  target: { kind: 'chapter' | 'segment' | 'scene' | 'cue' | 'asset' | 'character' | 'document'; path: number[]; edition?: number } | null; root: number | null; replyTo: number | null;
 }
 
 export function parseBundle(raw: unknown) {
@@ -376,10 +419,13 @@ export function parseBundle(raw: unknown) {
   };
 
   let cueTotal = 0;
-  const chapters = arr(b.chapters, 'chapters', 125).map((c, ci) => {
-    const co = obj(c, `chapters[${ci}]`);
-    const segments = arr(co.segments, `chapters[${ci}].segments`, 99).map((s, si) => {
-      const where = `chapters[${ci}].segments[${si}]`;
+  /** A path in a story (chapter, segment, scene, cue), or null. */
+  const optPath = (v: unknown, where: string, len: number): number[] | null =>
+    v === null || v === undefined ? null : arr(v, where, len).map((x, k) => int(x, `${where}[${k}]`, 0, 1_000_000));
+  const parseStory = (list: unknown, w0: string) => { const story = arr(list, w0, 125).map((c, ci) => {
+    const co = obj(c, `${w0}[${ci}]`);
+    const segments = arr(co.segments, `${w0}[${ci}].segments`, 99).map((s, si) => {
+      const where = `${w0}[${ci}].segments[${si}]`;
       const so = obj(s, where);
       const lanes = arr(so.lanes, `${where}.lanes`, 99).map((l, li) => {
         const lo = obj(l, `${where}.lanes[${li}]`);
@@ -410,6 +456,8 @@ export function parseBundle(raw: unknown) {
               loops: int(ko.loops, `${wk}.loops`, -1, 1000), origin: oneOf(ko.origin, `${wk}.origin`, ['human-recorded', 'generated', 'voice-converted', 'uploaded'] as const),
               chosen: bool(ko.chosen ?? false, `${wk}.chosen`), createdAt: optDate(ko.createdAt, `${wk}.createdAt`),
               generation: parseGeneration(ko.generation, `${wk}.generation`),
+              pointer: ko.pointer === undefined || ko.pointer === null ? null : (() => { const po = obj(ko.pointer, `${wk}.pointer`);
+                return { edition: int(po.edition, `${wk}.pointer.edition`, 0, 999), cue: optPath(po.cue, `${wk}.pointer.cue`, 4) ?? fail(`${wk}.pointer.cue`, 'expected a path'), number: int(po.number, `${wk}.pointer.number`, 1, 65_535) }; })(),
             };
           });
           if (new Set(clips.map((k) => k.number)).size !== clips.length) fail(`${wq}.clips`, 'clip numbers must be unique');
@@ -418,6 +466,7 @@ export function parseBundle(raw: unknown) {
             lane: int(qo.lane, `${wq}.lane`, 0, Math.max(0, lanes.length - 1)), type: oneOf(qo.type, `${wq}.type`, ['speech', 'sfx', 'music'] as const),
             character: charRef(qo.character, `${wq}.character`), startMs: int(qo.startMs, `${wq}.startMs`, 0, MAX_SCENE_MS), lengthMs: int(qo.lengthMs, `${wq}.lengthMs`, 100, MAX_SCENE_MS),
             lengthAuto: bool(qo.lengthAuto, `${wq}.lengthAuto`), muted: qo.muted === undefined ? false : bool(qo.muted, `${wq}.muted`), text: str(qo.text, `${wq}.text`, 60_000, 0), clips, sfx: parseSfx(qo.sfx, `${wq}.sfx`),
+            source: optPath(qo.source, `${wq}.source`, 4), toTranslate: qo.toTranslate === undefined ? false : bool(qo.toTranslate, `${wq}.toTranslate`),
           };
         });
         cueTotal += cues.length;
@@ -429,17 +478,41 @@ export function parseBundle(raw: unknown) {
           const sorted = [...list].sort((x, y) => x.startMs - y.startMs);
           for (let i = 1; i < sorted.length; i++) if (sorted[i]!.startMs < sorted[i - 1]!.startMs + sorted[i - 1]!.lengthMs) fail(w, `cues overlap on lane ${laneNo}`);
         }
-        return { label: optStr(sco.label, `${w}.label`, 100), cues };
+        return { label: optStr(sco.label, `${w}.label`, 100), cues, source: optPath(sco.source, `${w}.source`, 3) };
       });
       if (scenes.length === 0) fail(where, 'a segment needs at least one scene');
-      return { title: str(so.title, `${where}.title`, 200), lanes, scenes };
+      return { title: str(so.title, `${where}.title`, 200), lanes, scenes, source: optPath(so.source, `${where}.source`, 2) };
     });
-    return { title: str(co.title, `chapters[${ci}].title`, 200), introductory: bool(co.introductory, `chapters[${ci}].introductory`), segments };
+    return { title: str(co.title, `${w0}[${ci}].title`, 200), introductory: bool(co.introductory, `${w0}[${ci}].introductory`), segments, source: optPath(co.source, `${w0}[${ci}].source`, 1) };
+  });
+  const intro = story.filter((c) => c.introductory).length;
+  if (intro > 26 || story.length - intro > 99) fail(w0, 'too many chapters');
+  if (story.some((c, i) => c.introductory && i >= intro)) fail(w0, 'introductory chapters must come first');
+  return story;
+  };
+  const chapters = parseStory(b.chapters, 'chapters');
+  // Editions (optional: older files have none). The first is the original, whose story is `chapters`.
+  const editions = (b.editions === undefined || b.editions === null ? [] : arr(b.editions, 'editions', 100)).map((e, i) => {
+    const w = `editions[${i}]`, o = obj(e, w);
+    const language = str(o.language, `${w}.language`, 16);
+    if (!languageProfile(language)) fail(`${w}.language`, 'unknown language');
+    const source = optInt(o.source, `${w}.source`, 0, 99);
+    if (i > 0 && (source === null || source >= i)) fail(`${w}.source`, 'an edition comes after its source');
+    return {
+      language, title: str(o.title, `${w}.title`, 200), subtitle: optStr(o.subtitle, `${w}.subtitle`, 200), nickname: optStr(o.nickname, `${w}.nickname`, 200),
+      source: i === 0 ? null : source, cover: assetRef(o.cover, `${w}.cover`),
+      folder: (() => { const f = optStr(o.folder, `${w}.folder`, 120); return f && !/[\\/]/.test(f) && f === f.trim() ? f : null; })(),
+      speechUnits: typeof o.speechUnits === 'number' && o.speechUnits >= 0 && o.speechUnits < 1e12 ? o.speechUnits : 0, speechMs: optInt(o.speechMs, `${w}.speechMs`, 0, Number.MAX_SAFE_INTEGER) ?? 0,
+      characters: i === 0 ? [] : arr(o.characters ?? [], `${w}.characters`, 500).map((c, ci) => {
+        const wc = `${w}.characters[${ci}]`, co = obj(c, wc);
+        const v = co.voice === null || co.voice === undefined ? null : obj(co.voice, `${wc}.voice`);
+        return { name: str(co.name, `${wc}.name`, 100), description: optStr(co.description, `${wc}.description`, 60_000), toTranslate: bool(co.toTranslate ?? true, `${wc}.toTranslate`),
+          voice: v ? { id: str(v.id, `${wc}.voice.id`, 64), name: optStr(v.name, `${wc}.voice.name`, 100), source: v.source === null || v.source === undefined ? null : oneOf(v.source, `${wc}.voice.source`, ['account', 'public', 'clone', 'designed'] as const) } : null };
+      }),
+      chapters: i === 0 ? chapters : parseStory(o.chapters ?? [], `${w}.chapters`),
+    };
   });
   if (cueTotal > 20_000) fail('chapters', 'too many cues (at most 20000)');
-  const intro = chapters.filter((c) => c.introductory).length;
-  if (intro > 26 || chapters.length - intro > 99) fail('chapters', 'too many chapters');
-  if (chapters.some((c, i) => c.introductory && i >= intro)) fail('chapters', 'introductory chapters must come first');
 
   // Optional (older files have none, and get the default groups).
   const seenGroup = new Set<string>();
@@ -458,12 +531,14 @@ export function parseBundle(raw: unknown) {
     return { name, documents };
   });
 
-  const exists = (kind: string, path: number[]): boolean => {
+  const exists = (kind: string, path: number[], edition = 0): boolean => {
     const [ci, si, sci, qi] = path;
     if (kind === 'asset') return path.length === 1 && ci! < assets.length;
     if (kind === 'character') return path.length === 1 && ci! < chars.length;
     if (kind === 'document') return path.length === 1 && ci! < docCount;
-    const ch = chapters[ci!];
+    const story = edition === 0 ? chapters : editions[edition]?.chapters;
+    if (!story) return false;
+    const ch = story[ci!];
     if (kind === 'chapter') return path.length === 1 && !!ch;
     const sg = ch?.segments[si!];
     if (kind === 'segment') return path.length === 2 && !!sg;
@@ -498,8 +573,9 @@ export function parseBundle(raw: unknown) {
       const t = obj(o.target, `${w}.target`);
       const kind = oneOf(t.kind, `${w}.target.kind`, ['chapter', 'segment', 'scene', 'cue', 'asset', 'character', 'document'] as const);
       const path = arr(t.path, `${w}.target.path`, 4).map((x, k) => int(x, `${w}.target.path[${k}]`, 0, 1_000_000));
-      if (!exists(kind, path)) fail(`${w}.target`, 'points at something that is not in the file');
-      target = { kind, path };
+      const edition = optInt(t.edition, `${w}.target.edition`, 0, 99) ?? 0;
+      if (!exists(kind, path, edition)) fail(`${w}.target`, 'points at something that is not in the file');
+      target = { kind, path, edition };
     }
     const type = oneOf(o.type, `${w}.type`, ['comment', 'reference', 'task'] as const);
     let text = str(o.text, `${w}.text`, 60_000, 0);
@@ -536,7 +612,7 @@ export function parseBundle(raw: unknown) {
     return { voiceId, source: oneOf(o.source, `${w}.source`, ['account', 'public'] as const), name: str(o.name, `${w}.name`, 100), info: optStr(o.info, `${w}.info`, 300),
       publicOwnerId: optStr(o.publicOwnerId, `${w}.publicOwnerId`, 100), previewUrl: preview && /^https:\/\//.test(preview) ? preview : null };
   });
-  return { proj, assets, chars, chapters, notes, references, documentGroups, cueTotal, voiceExclusions };
+  return { proj, assets, chars, chapters, editions, notes, references, documentGroups, cueTotal, voiceExclusions };
 }
 
 // ---- writing it ----------------------------------------------------------------------------
@@ -618,16 +694,23 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
     }
     const charId = (i: number | null) => (i === null ? null : charIds[i]!);
 
-    const chapterIds: string[] = [];
-    const segmentIds: string[][] = [];
-    const sceneIds: string[][][] = [];
-    const cueIds: string[][][][] = [];
+    // Each edition's story: the ids made for its parts, by their place in the file.
+    type StoryIds = { chapter: string[]; segment: string[][]; scene: string[][][]; cue: string[][][][] };
+    const storyIds: StoryIds[] = [];
     let cueSeq = 0; // cues are ordered by start, lane, then id: ids that rise with the file's order keep ties in that order
     const clipRows: (typeof clip.$inferInsert)[] = [];
     const chosen: { cueId: string; clipId: string }[] = [];
     const gens: { g: ParsedGeneration; clipId: string; cueId: string; cueClips: ParsedClip[] }[] = [];
     const sfxRows: (typeof cueSfx.$inferInsert)[] = [];
-    for (const [ci, ch] of chapters.entries()) {
+    const pointers: { clipId: string; p: NonNullable<ParsedClip['pointer']> }[] = [];
+    const clipKeys = new Map<string, string>(); // "edition/cue path#number" -> clip id
+    const insertStory = async (story: typeof chapters, editionId: string, edNo: number) => {
+    const chapterIds: string[] = [];
+    const segmentIds: string[][] = [];
+    const sceneIds: string[][][] = [];
+    const cueIds: string[][][][] = [];
+    storyIds[edNo] = { chapter: chapterIds, segment: segmentIds, scene: sceneIds, cue: cueIds };
+    for (const [ci, ch] of story.entries()) {
       const chapterId = newUlid();
       chapterIds.push(chapterId);
       segmentIds.push([]); sceneIds.push([]); cueIds.push([]);
@@ -651,7 +734,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
           if (sc.cues.length) {
             await tx.insert(cue).values(sc.cues.map((q, qi) => ({
               id: ids[qi]!, sceneId, laneId: laneIds[q.lane]!, type: q.type, characterId: charId(q.character), clipId: null,
-              startMs: q.startMs, lengthMs: q.lengthMs, lengthAuto: q.lengthAuto, muted: q.muted, textMd: q.text, createdAt: now, updatedAt: now,
+              startMs: q.startMs, lengthMs: q.lengthMs, lengthAuto: q.lengthAuto, muted: q.muted, textMd: q.text, toTranslate: q.toTranslate ?? false, createdAt: now, updatedAt: now,
             })));
           }
           for (const [qi, q] of sc.cues.entries()) {
@@ -662,12 +745,59 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
                 fadeInMs: k.fadeInMs, fadeOutMs: k.fadeOutMs, loops: k.loops, origin: k.origin, createdAt: k.createdAt ?? now,
               });
               if (k.chosen) chosen.push({ cueId: ids[qi]!, clipId });
+              clipKeys.set(`${edNo}/${[ci, si, sci, qi].join('.')}#${k.number}`, clipId);
+              if (k.pointer) pointers.push({ clipId, p: k.pointer });
               if (k.generation) gens.push({ g: k.generation, clipId, cueClips: q.clips, cueId: ids[qi]! });
             }
             if (q.sfx) sfxRows.push({ cueId: ids[qi]!, prompt: q.sfx.prompt, durationMs: q.sfx.durationMs, looped: q.sfx.loop, promptInfluence: q.sfx.promptInfluence.toFixed(2), model: q.sfx.model, updatedAt: now });
           }
         }
       }
+    }
+    };
+    await insertStory(chapters, editionId, 0);
+    const first = parsed.editions[0];
+    if (first) {
+      await tx.update(edition).set({ title: first.title, subtitle: first.subtitle, nickname: first.nickname, language: first.language, speechUnits: first.speechUnits, speechMs: first.speechMs,
+        coverAssetId: first.cover === null ? null : assetIds[first.cover]! }).where(eq(edition.id, editionId));
+    }
+    // The other editions, each after its source, with their parts linked to the source's parts by path.
+    const editionIds: string[] = [editionId];
+    for (const [i, e] of parsed.editions.entries()) {
+      if (i === 0) continue;
+      const eid = newUlid();
+      editionIds.push(eid);
+      await tx.insert(edition).values({
+        id: eid, projectId, language: e.language, title: e.title, subtitle: e.subtitle, nickname: e.nickname, sourceEditionId: editionIds[e.source!]!, isOriginal: false,
+        // The folder the file's library paths use (Editions/{folder}/...), when it is free; else a new one.
+        folder: e.folder && !(await tx.select({ id: edition.id }).from(edition).where(and(eq(edition.projectId, projectId), eq(edition.folder, e.folder))).limit(1)).length
+          ? e.folder : await editionFolderName(tx, projectId, e.language, e.title), coverAssetId: e.cover === null ? null : assetIds[e.cover]!,
+        speechUnits: e.speechUnits, speechMs: e.speechMs, createdByUserId: userId, createdAt: now, updatedAt: now,
+      });
+      for (const [ci, c] of e.characters.entries()) {
+        if (!charIds[ci]) continue;
+        await tx.insert(characterEdition).values({ characterId: charIds[ci]!, editionId: eid, name: c.name, description: c.description, toTranslate: c.toTranslate,
+          voiceId: c.voice?.id ?? null, voiceName: c.voice?.name ?? null, voiceSource: c.voice?.source ?? null, updatedAt: now });
+      }
+      await insertStory(e.chapters, eid, i);
+      const from = storyIds[e.source!]!, mine = storyIds[i]!;
+      const pick = (p: number[] | null | undefined, list: (p: number[]) => string | undefined) => (p ? list(p) ?? null : null);
+      for (const [ci, ch] of e.chapters.entries()) {
+        const set = async (table: typeof chapter | typeof segment | typeof scene | typeof cue, id: string, sourceId: string | null) => { if (sourceId) await tx.update(table).set({ sourceId }).where(eq(table.id, id)); };
+        await set(chapter, mine.chapter[ci]!, pick(ch.source, ([a]) => from.chapter[a!]));
+        for (const [si, sg] of ch.segments.entries()) {
+          await set(segment, mine.segment[ci]![si]!, pick(sg.source, ([a, b]) => from.segment[a!]?.[b!]));
+          for (const [sci, sc] of sg.scenes.entries()) {
+            await set(scene, mine.scene[ci]![si]![sci]!, pick(sc.source, ([a, b, c]) => from.scene[a!]?.[b!]?.[c!]));
+            for (const [qi, q] of sc.cues.entries()) await set(cue, mine.cue[ci]![si]![sci]![qi]!, pick(q.source, ([a, b, c, d]) => from.cue[a!]?.[b!]?.[c!]?.[d!]));
+          }
+        }
+      }
+    }
+    for (const p of pointers) {
+      const src = clipKeys.get(`${p.p.edition}/${p.p.cue.join('.')}#${p.p.number}`);
+      const row = clipRows.find((r) => r.id === p.clipId);
+      if (row && src) row.sourceClipId = src;
     }
     for (let i = 0; i < clipRows.length; i += 500) await tx.insert(clip).values(clipRows.slice(i, i + 500));
     for (let i = 0; i < sfxRows.length; i += 500) await tx.insert(cueSfx).values(sfxRows.slice(i, i + 500));
@@ -712,11 +842,12 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
     const noteIds = notes.map(() => newUlid());
     const targetId = (t: NonNullable<(typeof notes)[number]['target']>): string => {
       const [a, b, c, d] = t.path as [number, number, number, number];
+      const st = storyIds[t.edition ?? 0]!;
       switch (t.kind) {
-        case 'chapter': return chapterIds[a]!;
-        case 'segment': return segmentIds[a]![b]!;
-        case 'scene': return sceneIds[a]![b]![c]!;
-        case 'cue': return cueIds[a]![b]![c]![d]!;
+        case 'chapter': return st.chapter[a]!;
+        case 'segment': return st.segment[a]![b]!;
+        case 'scene': return st.scene[a]![b]![c]!;
+        case 'cue': return st.cue[a]![b]![c]![d]!;
         case 'character': return charIds[a]!;
         case 'document': return docIds[a]!;
         default: return assetIds[a]!;
