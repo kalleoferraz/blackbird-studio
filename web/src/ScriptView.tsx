@@ -674,7 +674,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           ))}
           {splitOn && groups.slice(1).map((_, i) => <ColumnDivider key={i} at={i + 1} onChange={setShares} />)}
         </div>
-        <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} readOnly={!!readOnly}
+        <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} readOnly={!!readOnly} edition={editions.find((e) => e.id === editionNow) ?? null}
           onCharacters={() => { void loadCharacters(); void loadNotes(); void loadProject(); }} onError={setError} openDialog={openEditor}
           editor={dialog} allCharacters={characters}
           onCloseEditor={() => closeEditor(!!dialog?.then)}

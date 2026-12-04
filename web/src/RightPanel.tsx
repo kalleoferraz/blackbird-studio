@@ -1,11 +1,11 @@
 import { ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { editionParam } from './edition.ts';
 import { LibraryPanel, type FileCue, type LibFocus } from './Library.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { CharacterNoteIcons, useNotes } from './notesContext.tsx';
-import type { Character, LibListing, NoteFocus, NoteItem, NoteRequest, Story } from './types.ts';
+import type { Edition, Character, LibListing, NoteFocus, NoteItem, NoteRequest, Story } from './types.ts';
 import { CHARACTER_DRAG, ColourPicker, Confirm, Dialog, errorText, useLocalState, Message } from './ui.tsx';
 import { nextColour } from '../../src/shared/palette.ts';
 import { Initials } from './characterArt.tsx';
@@ -163,8 +163,10 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   );
 }
 
-export function RightPanel({ projectId, meId, characters, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab, libFocus, onLibFocused, folded, onFold }: {
+export function RightPanel({ projectId, meId, characters, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab, libFocus, onLibFocused, folded, onFold, edition }: {
   projectId: string; meId: string; characters: Character[]; readOnly: boolean;
+  /** The edition shown (Bible, section 5, Editions): the Library's Edition section shows its own files. */
+  edition?: Edition | null;
   onCharacters: () => void; onError: (m: string) => void;
   openDialog: (s: CharacterDialogState) => void;
   /** The character being edited in the Characters tab (null: show the list). */
@@ -212,7 +214,8 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
       </div>
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}
         request={noteRequest} onChanged={onNotesChanged} onError={onError} />}
-      {tab === 'library' && <LibraryPanel focus={libFocus} onFocused={onLibFocused} projectId={projectId} readOnly={readOnly} onError={onError} onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />}
+      {tab === 'library' && <LibrarySections edition={edition ?? null} characters={allCharacters} placeholder={placeholder}
+        libProps={{ projectId, readOnly, onError, onAssetChanged, notes, onOpenCue }} focus={libFocus} onFocused={onLibFocused} />}
       {tab === 'characters' && editor && !readOnly && (
         <CharacterEditor key={editor.character?.id ?? 'new'} projectId={projectId} state={editor} characters={allCharacters} readOnly={readOnly}
           showBack={false} placeholder={placeholder} onRemove={setRemove} onClose={onCloseEditor} onSaved={onEditorSaved} onError={onError}
@@ -248,5 +251,42 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
           catch (e: any) { onError(e.code === 'in_use' ? `${remove.name} is still used: ${e.message}` : errorText(e)); }
         }} onClose={() => setRemove(null)} />}
     </aside>
+  );
+}
+
+type LibProps = Pick<Parameters<typeof LibraryPanel>[0], 'projectId' | 'readOnly' | 'onError' | 'onAssetChanged' | 'notes' | 'onOpenCue'>;
+
+/**
+ * The Library tab in three collapsible sections (Bible, section 5, Editions): Edition (the shown edition's own files:
+ * the root Storyline for the original, its folder under Editions for the others), Project (the shared files) and
+ * Characters (one node per character, with its picture and its name in this edition).
+ */
+function LibrarySections({ edition, characters, placeholder, libProps, focus, onFocused }: {
+  edition: Edition | null; characters: Character[]; placeholder: string | null; libProps: LibProps; focus: LibFocus | null; onFocused: () => void;
+}) {
+  const [shut, setShut] = useLocalState<string[]>(`rs.libSections.${libProps.projectId}`, []);
+  const sect = (id: string, title: ReactNode, body: ReactNode) => (
+    <section className={'lib-section' + (shut.includes(id) ? ' shut' : '')} key={id}>
+      <button type="button" className="lib-section-head" aria-expanded={!shut.includes(id)}
+        onClick={() => setShut(shut.includes(id) ? shut.filter((x) => x !== id) : [...shut, id])}>
+        <span className="caret" aria-hidden="true">{shut.includes(id) ? '▸' : '▾'}</span>{title}</button>
+      {!shut.includes(id) && <div className="lib-section-body">{body}</div>}
+    </section>);
+  const edRoot = !edition || edition.isOriginal ? { path: 'Storyline', name: 'Storyline' } : { path: edition.folder ?? 'Editions', name: edition.title };
+  return (
+    <div className="panel-body library-sections">
+      {sect('edition', <>Edition{edition ? <span className="muted small"> · {edition.flag} {edition.languageLabel} - {edition.title}</span> : null}</>,
+        <LibraryPanel key={edRoot.path} root={edRoot} hideRoot {...libProps} />)}
+      {sect('project', 'Project', <LibraryPanel {...libProps} focus={focus} onFocused={onFocused} hideTop={['Storyline', 'Editions', 'Characters']} />)}
+      {sect('characters', 'Characters', characters.length === 0 ? <p className="muted small">No characters.</p> : characters.map((c) => (
+        <details key={c.id} className="lib-character">
+          <summary>
+            {c.pictureAssetId ? <img className="lib-char-pic" src={assetUrl(c.pictureAssetId, true)} alt="" />
+              : placeholder ? <img className="lib-char-pic faded" src={placeholder} alt="" /> : <span className="lib-char-pic none" style={{ background: c.colour }} />}
+            <span className={c.toTranslate ? 'to-translate' : ''}>{c.name}</span>
+          </summary>
+          {c.folder && <LibraryPanel root={{ path: `Characters/${c.folder}`, name: c.folder }} hideRoot {...libProps} />}
+        </details>)))}
+    </div>
   );
 }

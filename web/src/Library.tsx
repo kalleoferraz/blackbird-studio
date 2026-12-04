@@ -28,7 +28,9 @@ export interface FileCue { cueId: string; sceneId: string; sceneNo: number; segm
 /** A file the panel is asked to show: its folders open, it scrolls into view and is marked. */
 export interface LibFocus { assetId: string; path: string; n: number }
 
-export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, onAssetChanged, notes: allNotes, onOpenCue, root, hideRoot, title, showAlso }: {
+export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, onAssetChanged, notes: allNotes, onOpenCue, root, hideRoot, title, showAlso, hideTop }: {
+  /** Folders at the top of the library not shown here (the Project section leaves out Storyline, Editions and Characters). */
+  hideTop?: string[];
   /** `root`: show only this folder (e.g. a character's) as the top of the tree, instead of the whole library. */
   root?: { path: string; name: string };
   /** With `root`: show what is inside it directly (no row for the folder itself), with Add Folder and Upload buttons below. */
@@ -258,7 +260,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
         {isOpen && (l ? (
           <>
             {hideRow && !l.folders.length && !l.files.length && <div className="muted small">Nothing here yet.</div>}
-            {l.folders.map((c) => renderFolder(c, depth + 1))}
+            {l.folders.filter((c) => !(f.path === '' && hideTop?.some((h) => h.toLowerCase() === c.name.toLowerCase()))).map((c) => renderFolder(c, depth + 1))}
             {l.files.map((file) => (
               <div key={file.id} className={'tree-row' + (marked === file.id ? ' marked' : '')} ref={marked === file.id ? showRow : undefined} style={{ paddingLeft: (depth + 1) * 14 }}
                 onPointerDown={() => setMarked(null)}

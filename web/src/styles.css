@@ -1129,3 +1129,13 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 @media (max-width: 600px) { .cue .xlate { position: absolute; right: 2px; top: 2px; width: 24px; height: 24px; margin: 0; } }
 .story-index .to-translate .title, .story-index .to-translate .idx { color: var(--alert-text, #F26A3D); }
 .char-name.to-translate, .char-view-name.to-translate { color: var(--alert-text, #F26A3D); }
+/* The Library tab's sections: Edition, Project, Characters */
+.library-sections { display: flex; flex-direction: column; gap: 6px; }
+.lib-section-head { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 6px 2px; font-weight: 600; text-align: left; cursor: pointer; color: var(--text); }
+.lib-section-head .caret { width: 12px; color: var(--muted); }
+.lib-section-body { padding: 4px 0 8px; }
+.lib-character > summary { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; list-style: none; }
+.lib-character > summary::-webkit-details-marker { display: none; }
+.lib-char-pic { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: none; } .lib-char-pic.faded { opacity: .45; } .lib-char-pic.none { display: inline-block; }
+.lib-character .to-translate { color: var(--alert-text, #F26A3D); }
+.lib-character .library { padding-left: 14px; }
