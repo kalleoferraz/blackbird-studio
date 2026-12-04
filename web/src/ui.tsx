@@ -160,6 +160,27 @@ export function MenuButton({ items, children, className, title }: { items: MenuI
   );
 }
 
+/**
+ * One button with two clickable areas: the label does the default action, the "v" beside it opens a menu.
+ * `disabled` turns off only the default action; the menu stays reachable.
+ */
+export function DropdownButton({ label, onClick, items, className, title, disabled, menuTitle = 'More options' }: {
+  label: ReactNode; onClick: () => void; items: MenuItem[]; className?: string; title?: string; disabled?: boolean; menuTitle?: string;
+}) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const group = useRef<HTMLSpanElement>(null);
+  return (
+    <span className={'dropdown-button' + (className ? ' ' + className : '')} ref={group}>
+      <button type="button" className={'dropdown-main ' + (className ?? '')} disabled={disabled} title={title} onClick={onClick}>{label}</button>
+      <button type="button" className={'dropdown-arrow ' + (className ?? '')} title={menuTitle} aria-label={menuTitle} aria-haspopup="menu" aria-expanded={!!anchor}
+        onClick={() => setAnchor(anchor ? null : group.current)}>
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {anchor && <Menu anchor={anchor} items={items} onClose={() => setAnchor(null)} />}
+    </span>
+  );
+}
+
 const openDialogs: object[] = [];
 
 export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {

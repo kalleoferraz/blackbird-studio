@@ -7,7 +7,7 @@ import { safeLink } from './docLinks.ts';
 import { CiteDialog, SourceSummary, citeStyle } from './Cite.tsx';
 import { CITATION, FONT_COLORS, HEADING_LINE, citedKeys, decodeHeading, documentLinksOf, documentTarget, foldKey, headingKey, headingsOf, outlineOf, plainHeading, type DocumentLink, type OutlineEntry } from '../../src/shared/documents.ts';
 import { useNotes } from './notesContext.tsx';
-import { Dialog, Message, errorText, useLocalState } from './ui.tsx';
+import { Dialog, DropdownButton, Message, errorText, useLocalState } from './ui.tsx';
 import { plainIndex } from './format.ts';
 import './documents.css';
 
@@ -100,6 +100,14 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
   };
   const saveRef = useRef(save); saveRef.current = save;
   const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
+  // Save automatically: every 30 seconds, whatever was written since the last save (not while a conflict waits).
+  const [autoSave, setAutoSave] = useLocalState('rs.docAutoSave', false);
+  const conflictRef = useRef(conflict); conflictRef.current = conflict;
+  useEffect(() => {
+    if (!autoSave || readOnly) return;
+    const t = window.setInterval(() => { if (dirtyRef.current && !conflictRef.current) void saveRef.current(); }, 30_000);
+    return () => window.clearInterval(t);
+  }, [autoSave, readOnly]);
   useEffect(() => { if (!active) { setPopup(null); setSource(null); } }, [active]);
   useEffect(() => {
     if (!hotkeys) return;
@@ -244,7 +252,9 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
           <div className="doc-mode" role="tablist">
             {(['formatted', 'markdown'] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} aria-label={m === 'formatted' ? 'Formatted' : 'Markdown'} title={m === 'formatted' ? 'Formatted' : 'Markdown'} className={mode === m ? 'on' : ''} onClick={() => { setPopup(null); setSource(null); setMode(m); }}>{MODE_ICONS[m]}</button>)}
           </div>
-          {!readOnly && <button className="primary" disabled={!dirty || !!busy} onClick={() => void save()} title="Save (Ctrl/Cmd+S)">{dirty ? 'Save' : 'Saved'}</button>}
+          {!readOnly && <DropdownButton className="primary" disabled={!dirty || !!busy} onClick={() => void save()} title={autoSave ? 'Saves by itself every 30 seconds (Ctrl/Cmd+S saves now)' : 'Save (Ctrl/Cmd+S)'}
+            label={dirty ? 'Save' : 'Saved'} menuTitle="Save options"
+            items={[{ label: 'Save manually', checked: !autoSave, onClick: () => setAutoSave(false) }, { label: 'Save automatically', checked: autoSave, hint: 'every 30 s', onClick: () => setAutoSave(true) }]} />}
         </div>
         {outline.length > 0 && <nav className="doc-outline" aria-label="Contents"><OutlineItems outline={outline} onPick={jump} /></nav>}
         <div className="doc-bar">
