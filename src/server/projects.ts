@@ -1,4 +1,4 @@
-import { createOriginalEdition } from './editions.js';
+import { createOriginalEdition, editionRolesOf, originalEdition } from './editions.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, desc, eq, inArray, isNull, like, max, ne, notInArray, sql, sum } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
@@ -6,7 +6,7 @@ import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
 import { isAdminEmail, normalizeEmail } from '../auth/accounts.js';
 import { createDefaultGroups } from './documents.js';
-import { asset, chapter, character, clip, cue, document, documentGroup, lane, membership, note, reference, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
+import { asset, chapter, character, clip, cue, document, documentGroup, lane, membership, edition, editionMember, note, reference, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
 import { NARRATOR_COLOUR } from '../shared/palette.js';
 import { LANGUAGES, languageProfile } from '../shared/languages.js';
 import { readCoverCrop } from '../shared/cover.js';
@@ -271,7 +271,14 @@ export function registerProjectRoutes(app: FastifyInstance): void {
         .innerJoin(user, eq(user.id, membership.userId))
         .where(eq(membership.projectId, id))
         .orderBy(asc(membership.createdAt), asc(user.email));
-      return { members: rows.map((r) => ({ userId: r.userId, name: r.name, email: r.email, role: levelName(r.role), addedAt: r.addedAt.toISOString() })) };
+      const roles = await db.select({ userId: editionMember.userId, editionId: editionMember.editionId, role: editionMember.role })
+        .from(editionMember).where(eq(editionMember.projectId, id));
+      return {
+        members: rows.map((r) => ({
+          userId: r.userId, name: r.name, email: r.email, role: levelName(r.role), addedAt: r.addedAt.toISOString(),
+          editions: roles.filter((x) => x.userId === r.userId).map((x) => ({ editionId: x.editionId, role: x.role })),
+        })),
+      };
     });
   });
 
@@ -317,10 +324,24 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     const params = request.params as { id: string; userId: string };
     const id = checkId(params.id);
     const userId = checkId(params.userId);
-    const role = asBody(request.body).role;
+    const body = asBody(request.body);
+    const role = body.role;
     if (role !== 'author' && role !== 'viewer') throw badRequest('invalid_role');
+    const wantedEdition = body.edition === undefined ? undefined : checkId(body.edition);
     return inTransaction(async (tx) => {
       await accessTo(tx, request.account!.id, id, { edit: true });
+      // A role other than author is given in one edition (the original unless another is named).
+      const editionId = wantedEdition ?? (await originalEdition(tx, id))?.id;
+      if (role !== 'author') {
+        if (!editionId) throw new HttpError(400, 'no_edition', 'Name the edition this member works on.');
+        const ok = await tx.select({ id: edition.id }).from(edition).where(and(eq(edition.id, editionId), eq(edition.projectId, id))).limit(1);
+        if (!ok.length) throw new HttpError(404, 'not_found');
+      }
+      const setEditionRole = async () => {
+        if (role === 'author') await tx.delete(editionMember).where(and(eq(editionMember.projectId, id), eq(editionMember.userId, userId)));
+        else await tx.insert(editionMember).values({ userId, editionId: editionId!, projectId: id, role: 'reader', createdAt: new Date() })
+          .onDuplicateKeyUpdate({ set: { role: 'reader' } });
+      };
       const existing = (await tx
         .select()
         .from(membership)
@@ -334,6 +355,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
           .update(membership)
           .set({ role: role === 'author' ? 'author' : 'reader' })
           .where(and(eq(membership.userId, userId), eq(membership.projectId, id)));
+        await setEditionRole();
         return { ok: true };
       }
       // Adding: only a user the author can find (shares a team), enabled, not the admin.
@@ -351,6 +373,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
         .limit(1);
       if (shared.length === 0) throw new HttpError(404, 'not_found');
       await tx.insert(membership).values({ userId, projectId: id, role: role === 'author' ? 'author' : 'reader', createdAt: new Date() });
+      await setEditionRole();
       return { ok: true };
     });
   });
@@ -359,8 +382,18 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     const params = request.params as { id: string; userId: string };
     const id = checkId(params.id);
     const userId = checkId(params.userId);
+    const fromEdition = (request.query as { edition?: string }).edition;
+    const editionId = fromEdition === undefined ? undefined : checkId(fromEdition);
     return inTransaction(async (tx) => {
       await accessTo(tx, request.account!.id, id, { edit: true });
+      if (editionId) {
+        // Only this edition: the member keeps the others, and loses the media project with the last one.
+        await tx.delete(editionMember).where(and(eq(editionMember.editionId, editionId), eq(editionMember.userId, userId), eq(editionMember.projectId, id)));
+        const left = await editionRolesOf(tx, id, userId);
+        const m = (await tx.select().from(membership).where(and(eq(membership.userId, userId), eq(membership.projectId, id))).limit(1))[0];
+        if (m && levelOf(m.role) !== 'author' && left.length === 0) await tx.delete(membership).where(and(eq(membership.userId, userId), eq(membership.projectId, id)));
+        return { ok: true };
+      }
       const existing = (await tx
         .select()
         .from(membership)
@@ -370,6 +403,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
       if (levelOf(existing.role) === 'author' && (await authorCount(tx, id)) <= 1) {
         throw new HttpError(409, 'last_author', 'The last author cannot be removed.');
       }
+      await tx.delete(editionMember).where(and(eq(editionMember.projectId, id), eq(editionMember.userId, userId)));
       await tx.delete(membership).where(and(eq(membership.userId, userId), eq(membership.projectId, id)));
       return { ok: true };
     });

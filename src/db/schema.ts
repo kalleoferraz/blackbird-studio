@@ -192,6 +192,33 @@ export const membership = mysqlTable(
   ],
 );
 
+/**
+ * A member's role in one edition (Bible, section 5, Editions: every role except author is given per edition).
+ * The project-level membership still says who belongs to the media project and who is an author; an author's
+ * role covers every edition and needs no row here. A non-author with no edition left loses the membership.
+ */
+export const editionMember = mysqlTable(
+  'edition_member',
+  {
+    userId: ulid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    editionId: ulid('edition_id')
+      .notNull()
+      .references(() => edition.id, { onDelete: 'cascade' }),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    role: mysqlEnum('role', ['editor', 'voice_actor', 'translator', 'reviewer', 'reader']).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.editionId] }),
+    index('edition_member_edition_idx').on(t.editionId),
+    index('edition_member_project_user_idx').on(t.projectId, t.userId),
+  ],
+);
+
 // ---- library ----------------------------------------------------------------
 
 export const asset = mysqlTable(

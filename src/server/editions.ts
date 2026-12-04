@@ -5,7 +5,7 @@
 import { and, asc, eq, notInArray, sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { edition, project } from '../db/schema.js';
+import { edition, editionMember, project } from '../db/schema.js';
 
 export type EditionRow = typeof edition.$inferSelect;
 
@@ -46,8 +46,21 @@ export async function ensureOriginalEditions(log?: { info(o: unknown, m?: string
     for (const p of missing) await createOriginalEdition(db, p.id, p);
     // Chapters made before editions belong to their project's original edition.
     await db.execute(sql`UPDATE chapter c JOIN edition e ON e.project_id = c.project_id AND e.is_original = true SET c.edition_id = e.id WHERE c.edition_id IS NULL`);
+    // Members other than authors are given their role in the original edition, once (they had no edition yet).
+    await db.execute(sql`INSERT IGNORE INTO edition_member (user_id, edition_id, project_id, role, created_at)
+      SELECT m.user_id, e.id, m.project_id, CASE m.role WHEN 'narrator' THEN 'voice_actor' WHEN 'translator' THEN 'translator' ELSE 'reader' END, m.created_at
+      FROM membership m JOIN edition e ON e.project_id = m.project_id AND e.is_original = true
+      WHERE m.role <> 'author' AND NOT EXISTS (SELECT 1 FROM edition_member x WHERE x.project_id = m.project_id AND x.user_id = m.user_id)`);
     return missing.length;
   });
   if (made) log?.info({ projects: made }, 'Original editions created');
 }
 
+
+export type EditionRole = (typeof editionMember.$inferSelect)['role'];
+
+/** The member's editions and roles in one media project (empty for authors, whose role covers every edition). */
+export async function editionRolesOf(q: Q, projectId: string, userId: string): Promise<{ editionId: string; role: EditionRole }[]> {
+  return q.select({ editionId: editionMember.editionId, role: editionMember.role }).from(editionMember)
+    .where(and(eq(editionMember.projectId, projectId), eq(editionMember.userId, userId)));
+}
