@@ -5,7 +5,7 @@ import { createMp3Encoder } from 'wasm-media-encoders';
 import { assetUrl } from './api.ts';
 import { envelopeGain, envelopeValue } from '../../src/shared/audio-settings.ts';
 import { safeFileName, sceneMarkdownLines } from '../../src/shared/script-markdown.ts';
-import type { Character, Lane, Scene } from './types.ts';
+import type { Character, Cue, Lane, Scene } from './types.ts';
 import { heardCues } from './nav.ts';
 
 export type ExportFormat = 'md' | 'wav' | 'mp3';
@@ -42,9 +42,21 @@ export function sceneMarkdown(scene: Scene, index: number, place: ScenePlace, ch
 }
 
 /** Mixes the scene down as it plays: each unmuted cue's chosen take, with its level, fades, envelopes, speed and pitch. */
-export async function renderScene(scene: Scene): Promise<AudioBuffer> {
+export async function renderScene(scene: Scene, groups?: { of: (c: Cue) => number; count: number }): Promise<AudioBuffer> {
   const frames = Math.max(1, Math.ceil((scene.lengthMs / 1000) * RATE));
-  const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: frames, sampleRate: RATE });
+  // With `groups` the result has a stereo pair of channels for each group (the lane of each cue, say) instead of the mix: [group 0 left, group 0 right, group 1 left, ...].
+  const ctx = new OfflineAudioContext({ numberOfChannels: 2 * (groups?.count ?? 1), length: frames, sampleRate: RATE });
+  const buses: AudioNode[] = [];
+  if (groups) {
+    const merger = ctx.createChannelMerger(2 * groups.count);
+    merger.connect(ctx.destination);
+    for (let g = 0; g < groups.count; g++) {
+      const bus = ctx.createGain(), split = ctx.createChannelSplitter(2);
+      bus.channelCount = 2; bus.channelCountMode = 'explicit'; bus.channelInterpretation = 'speakers';
+      bus.connect(split); split.connect(merger, 0, 2 * g); split.connect(merger, 1, 2 * g + 1);
+      buses.push(bus);
+    }
+  }
   const files = new Map<string, Promise<AudioBuffer>>();
   const load = (url: string) => {
     let p = files.get(url);
@@ -77,7 +89,7 @@ export async function renderScene(scene: Scene): Promise<AudioBuffer> {
       node = new SoundTouchNode({ context: ctx });
       src.connect(node); node.connect(gain);
     } else src.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(groups ? buses[groups.of(c)] ?? ctx.destination : ctx.destination);
     const ms = lenS * 1000;
     const steps = Math.max(1, Math.ceil(lenS / STEP_S));
     for (let i = 0; i <= steps; i++) {

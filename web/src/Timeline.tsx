@@ -12,7 +12,9 @@ import { useNav, useStoreValue } from './playback.ts';
 import { heardCues, silentLanes } from './nav.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
-import { mixRegions, type ClipRegion } from './clip-regions.ts';
+import { measureMix, type ClipRegion, type MixAnalysis } from './clip-regions.ts';
+import { CompressRegionDialog } from './CompressRegionDialog.tsx';
+import { cutsFor, withCuts } from './compress-region.ts';
 import { Confirm, InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
 import { ExportIcon, MergeIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, mergeablePairs, splitBody } from './cueCut.ts';
@@ -65,18 +67,21 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const [showClips, setShowClips] = useLocalState('rs.timelineClips', false);
   const justOn = useRef(false);
   const [clipNote, setClipNote] = useState<string | null>(null);
-  const [clipping, setClipping] = useState<ClipRegion[]>([]);
+  const [analysis, setAnalysis] = useState<MixAnalysis | null>(null);
+  const clipping: ClipRegion[] = showClips && analysis ? analysis.regions : [];
+  const [compressing, setCompressing] = useState<ClipRegion | null>(null);
   // Cues on muted lanes, or on lanes left out by a solo, are not heard: they count as muted.
   const silent = useMemo(() => silentLanes(content.lanes), [content.lanes]);
   const heard = useMemo(() => heardCues(scene.cues, content.lanes), [scene.cues, content.lanes]);
   // The scene is mixed down offline and its loudest sample read (a moment after the last change, as mixing takes a little).
   useEffect(() => {
-    if (!showClips) { setClipping([]); return; }
+    if (!showClips) { setAnalysis(null); return; }
     let alive = true;
     const timer = window.setTimeout(() => {
-      mixRegions(scene, heard).then((r) => {
+      measureMix(scene, heard).then((a) => {
         if (!alive) return;
-        setClipping(r);
+        const r = a.regions;
+        setAnalysis(a);
         if (justOn.current) { // the switch was just turned on: say so when nothing was found
           justOn.current = false;
           if (r.length === 0) { setClipNote('No region found: the lanes together stay out of the red zone.'); window.setTimeout(() => setClipNote(null), 3500); }
@@ -400,6 +405,23 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       onContent(next);
       return next;
     } catch (e) { onError(errorText(e)); return null; }
+  };
+  // Compress lanes at a clipping region: the selected lanes get the cuts added to their level automation, in proportion to their signal there.
+  const applyCompression = async (laneIds: string[]): Promise<string | null> => {
+    const region = compressing;
+    if (!region || !analysis) return null;
+    const cuts = cutsFor(analysis, laneIds, region.startMs, region.endMs);
+    try {
+      let content2: SegmentContent | null = null;
+      for (const c of heard) {
+        const clip = c.clips.find((k) => k.id === c.clipId);
+        if (!clip || !laneIds.includes(c.laneId)) continue;
+        const pts = withCuts(clip.volumePoints, c.startMs, Math.min(c.lengthMs, clip.lengthMs), cuts, region.startMs);
+        if (pts) content2 = await api<SegmentContent>('PATCH', `/api/clips/${clip.id}`, { volumePoints: pts });
+      }
+      if (content2) onContent(content2);
+      return content2 ? null : 'Nothing could be lowered: the selected lanes have no take there.';
+    } catch (e) { return errorText(e); }
   };
   const [balance, setBalance] = useState<null | { laneIds: string[] | null; scope: string }>(null);
   const runBalance = async (targets: BalanceTargets) => {
@@ -755,6 +777,11 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
             onPointerDown={onCanvasDown}>
             <div className="tl-ruler" style={{ height: RULER_H }}>
               {ticks.map((t) => <span key={t} style={{ left: x(t) }}>{clock(t)}</span>)}
+              {!readOnly && clipping.map((r) => (
+                <button key={'fix' + r.startMs} type="button" className="tl-clip-fix" style={{ left: x((r.startMs + r.endMs) / 2) - 9 }}
+                  title="Compress lanes to avoid signal clipping" aria-label="Compress lanes to avoid signal clipping" onPointerDown={(e) => e.stopPropagation()} onClick={() => setCompressing(r)}>
+                  <svg viewBox="0 0 24 14" width="12" height="7" aria-hidden="true"><path d="M1 7h3l2-4 3 8 3-10 3 12 2-6h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </button>))}
             </div>
             <div className="tl-grid" style={{ top: RULER_H, '--s': `${pps}px`, '--t': `${pps * 10}px`, '--sec': pps >= 6 ? 1 : 0 } as React.CSSProperties} />
             {lanes.map((l, i) => <div key={l.id} className={'tl-lane' + (silent.has(l.id) ? ' silent' : '')} style={{ top: laneTop[i], height: laneH[i] }} />)}
@@ -810,6 +837,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
       {deleting && <Confirm title={deleting.length === 1 ? 'Delete cue' : 'Delete cues'} confirmLabel="Delete" danger
         message={deleting.length === 1 ? 'Delete this cue?' : `Delete these ${deleting.length} cues?`} onConfirm={() => deleteCues(deleting)} onClose={() => setDeleting(null)} />}
+      {compressing && analysis && <CompressRegionDialog region={compressing} analysis={analysis} lanes={content.lanes} onClose={() => setCompressing(null)} onApply={applyCompression} />}
       {ducking && <DuckDialog lane={ducking} content={content} run={runDuck} onClose={() => setDucking(null)} />}
       {balance && <BalanceDialog scope={balance.scope} run={runBalance} automate={runAutomate} onClose={() => setBalance(null)} />}
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}

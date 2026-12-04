@@ -1092,3 +1092,8 @@ label.bal-lift { display: flex; gap: 8px; align-items: flex-start; margin: 10px 
 .tl-lane-grip i { width: 36px; height: 4px; border-radius: 2px; background: var(--faint); opacity: .7; }
 .tl-lane-grip:hover i { background: var(--primary); opacity: 1; }
 body.resizing-v, body.resizing-v * { cursor: ns-resize !important; user-select: none; }
+
+/* The icon on a clipping region: opens the compression of the lanes there */
+.tl-clip-fix { position: absolute; top: 2px; z-index: 2; width: 18px; height: 18px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid #F0503C; background: var(--panel2); color: #F0503C; cursor: pointer; }
+.tl-clip-fix:hover { background: #F0503C; color: var(--on-primary); }
+.tl-clip-fix svg { display: block; }
