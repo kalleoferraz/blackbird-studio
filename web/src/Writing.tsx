@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useRef, useState, type CSSPropert
 import { api, uploadFile } from './api.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
 import { formatClock, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
-import { CHARACTER_DRAG, Confirm, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
+import { CHARACTER_DRAG, Confirm, Dialog, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
 import { useNav, useStoreValue } from './playback.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
@@ -352,6 +352,33 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     return call('PATCH', `/api/cues/${cue.id}`, body);
   };
   const cancel = () => { if (drafting) { drafting.cancel(); return; } setText(cue.text); setEditing(false); };
+  // Text is saved only with the Save button (or Ctrl/Cmd+Enter). Leaving a cue whose text changed asks first:
+  // a press anywhere outside the cue (another cue, a tab, the index, the edition) is held back until the author chooses.
+  const root = useRef<HTMLDivElement>(null);
+  const dirty = editing && (drafting ? text.trim() !== '' : text !== cue.text);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!dirty) return;
+    let swallowClick = false;
+    const outside = (t: EventTarget | null) => {
+      const el = t instanceof Element ? t : null;
+      return !!el && !root.current?.contains(el) && !el.closest('.backdrop, .dialog, .menu, .popover');
+    };
+    const down = (e: PointerEvent) => {
+      if (!outside(e.target)) return;
+      e.preventDefault(); e.stopPropagation(); swallowClick = true; setLeaving(true);
+    };
+    const click = (e: MouseEvent) => { if (swallowClick && outside(e.target)) { e.preventDefault(); e.stopPropagation(); } swallowClick = false; };
+    const unload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('click', click, true);
+    window.addEventListener('beforeunload', unload);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('click', click, true);
+      window.removeEventListener('beforeunload', unload);
+    };
+  }, [dirty]);
   // Split at the text cursor: the place in the text is estimated in the audio, then the cue is split as on the timeline.
   const [cutFailed, setCutFailed] = useState('');
   const splitHere = async () => {
@@ -415,7 +442,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const [dropHere, setDropHere] = useState(false);
   const canDrop = (e: RDragEvent) => !readOnly && e.dataTransfer.types.includes(CHARACTER_DRAG);
   return (
-    <div draggable={!readOnly && !editing && !drafting}
+    <div ref={root} draggable={!readOnly && !editing && !drafting}
       onDragStart={(e) => { if ((e.target as HTMLElement).closest('textarea, input')) return; dragCue.id = cue.id; e.dataTransfer.setData(CUE_DRAG, cue.id); e.dataTransfer.effectAllowed = 'move'; }}
       onDragEnd={() => { dragCue.id = null; }}
       onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHere(true); } }}
@@ -430,6 +457,15 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
       style={isNarr ? ({ '--lane': colour } as CSSProperties) : undefined}
       className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '')} data-cue-id={cue.id} onClick={onCueClick}>
       <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
+      {leaving && (
+        <Dialog title="Unsaved text" onClose={() => setLeaving(false)}>
+          <p>The text of this cue has changed and is not saved yet.</p>
+          <div className="row end">
+            <button onClick={() => { setLeaving(false); area.current?.focus(); }}>Keep editing</button>
+            <button className="danger" onClick={() => { setLeaving(false); cancel(); }}>Discard</button>
+            <button className="primary" onClick={() => { setLeaving(false); void save(false); }}>Save</button>
+          </div>
+        </Dialog>)}
       <Message title="Split cue" text={cutFailed} onClose={() => setCutFailed('')} />
       {isNow && <span className="progress" style={{ height: `${shown / 10}%` }} />}
       <span className={'strip' + (black ? ' black' : '') + (isNarr ? ' dotted' : '')} style={isNarr ? { borderColor: colour } : { background: colour }} />
