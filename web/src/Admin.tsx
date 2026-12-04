@@ -1,5 +1,5 @@
 import { formatDateTime } from './format.ts';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { Brand } from './Brand.tsx';
@@ -13,6 +13,7 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const [teams, setTeams] = useState<AdminTeam[]>([]);
   const [message, setMessage] = useState<string>('');
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
+  const [removingUser, setRemovingUser] = useState<AdminUser | null>(null);
   const [newUser, setNewUser] = useState({ email: '', displayName: '' });
   const [newTeam, setNewTeam] = useState('');
   const [confirmTeam, setConfirmTeam] = useState<AdminTeam | null>(null);
@@ -27,7 +28,7 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const act = (fn: () => Promise<unknown>) => async () => {
     setMessage('');
     try { await fn(); await load(); } catch (e: any) {
-      if (e.code === 'last_author') setMessage(`Cannot disable: sole author of ${e.body.projects.map((p: any) => `"${p.title}"`).join(', ')}.`);
+      if (e.code === 'last_author') setMessage(`Cannot disable or remove: sole author of ${e.body.projects.map((p: any) => `"${p.title}"`).join(', ')}.`);
       else setMessage(errorText(e));
     }
   };
@@ -40,15 +41,16 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
       <section className="card">
         <h2>Accounts</h2>
         <table className="table">
-          <thead><tr><th>Name</th><th>Email</th><th>Projects</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Teams</th><th /></tr></thead>
           <tbody>{users.filter((u) => !u.isAdmin).map((u) => (
             <tr key={u.id} className={u.disabled ? 'dim' : ''}>
-              <td>{u.displayName}{u.disabled && ' (disabled)'}{u.mustChangePassword && ' (temporary password)'}</td>
+              <td>{u.displayName}{u.disabled && ' (disabled)'}{u.mustChangePassword && <span className="temp-pass" title="Temporary password: must be changed at the next sign-in" aria-label="Temporary password"><TempPassIcon /></span>}</td>
               <td>{u.email}</td>
-              <td>{u.memberships.map((m) => `${m.title} (${m.role === 'reader' ? 'viewer' : 'author'})`).join(', ') || '—'}</td>
+              <td>{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
               <td className="row end">
-                <button onClick={act(async () => { const r = await api<{ temporaryPassword: string }>('POST', `/api/admin/users/${u.id}/reset-password`); setSecret({ email: u.email, password: r.temporaryPassword }); })}>Reset password</button>
-                <button onClick={act(() => api('POST', `/api/admin/users/${u.id}/disabled`, { disabled: !u.disabled }))}>{u.disabled ? 'Enable' : 'Disable'}</button>
+                <button className="icon-btn" title="Reset password" aria-label="Reset password" onClick={act(async () => { const r = await api<{ temporaryPassword: string }>('POST', `/api/admin/users/${u.id}/reset-password`); setSecret({ email: u.email, password: r.temporaryPassword }); })}><KeyIcon /></button>
+                <button className="icon-btn" title={u.disabled ? 'Enable' : 'Disable'} aria-label={u.disabled ? 'Enable' : 'Disable'} onClick={act(() => api('POST', `/api/admin/users/${u.id}/disabled`, { disabled: !u.disabled }))}>{u.disabled ? <EnableIcon /> : <DisableIcon />}</button>
+                <button className="icon-btn danger" title="Remove" aria-label="Remove" onClick={() => setRemovingUser(u)}><TrashIcon /></button>
               </td>
             </tr>))}</tbody>
         </table>
@@ -95,6 +97,8 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
           <div className="copy-row"><code className="secret">{secret.password}</code><CopyButton text={secret.password} /></div>
           <div className="row end"><button className="primary" onClick={() => setSecret(null)}>Done</button></div>
         </Dialog>)}
+      {removingUser && <Confirm title="Remove account" danger confirmLabel="Remove" message={`Remove the account of ${removingUser.displayName} (${removingUser.email}) for good? They lose every project and team; their notes stay, without an author. This cannot be undone.`}
+        onConfirm={act(() => api('DELETE', `/api/admin/users/${removingUser.id}`))} onClose={() => setRemovingUser(null)} />}
       {confirmTeam && <Confirm title="Delete team" danger confirmLabel="Delete" message={`Delete "${confirmTeam.name}"? Existing project members keep their access.`}
         onConfirm={act(() => api('DELETE', `/api/admin/teams/${confirmTeam.id}`))} onClose={() => setConfirmTeam(null)} />}
       {rename && <RenameTeam team={rename} onClose={() => setRename(null)} onSave={(n) => act(() => api('PATCH', `/api/admin/teams/${rename.id}`, { name: n }))()} />}
@@ -250,3 +254,10 @@ function RenameTeam({ team, onSave, onClose }: { team: AdminTeam; onSave: (n: st
     </Dialog>
   );
 }
+
+const svg = (d: ReactNode) => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
+const KeyIcon = () => svg(<><circle cx="7.5" cy="15.5" r="4.5" /><path d="M10.7 12.3 20 3M16 7l3 3M14 9l2 2" /></>);
+const DisableIcon = () => svg(<><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></>);
+const EnableIcon = () => svg(<><circle cx="12" cy="12" r="9" /><path d="M8 12.5l3 3 5-6" /></>);
+const TrashIcon = () => svg(<><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>);
+const TempPassIcon = () => svg(<><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></>);

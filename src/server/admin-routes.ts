@@ -77,6 +77,22 @@ export function registerAdminRoutes(app: FastifyInstance): void {
     return found ? { ok: true } : reply.code(404).send({ error: 'not_found' });
   });
 
+  // Removes an account for good: its memberships, team places and sessions go with it; its notes stay, without an author.
+  app.delete('/api/admin/users/:id', { preHandler: adminOnly }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!ULID_PATTERN.test(id)) return reply.code(400).send({ error: 'invalid_request' });
+    if (id === request.account!.id) return reply.code(400).send({ error: 'cannot_remove_yourself' });
+    const found = await withDb(async (db) => {
+      if (!(await findUserById(db, id))) return false;
+      const blocking = await soleAuthorProjects(db, id);
+      if (blocking.length > 0) return blocking;
+      await db.delete(user).where(eq(user.id, id));
+      return true;
+    });
+    if (Array.isArray(found)) return reply.code(409).send({ error: 'last_author', projects: found });
+    return found ? { ok: true } : reply.code(404).send({ error: 'not_found' });
+  });
+
   // ---- teams: who may find whom when adding project members -------------------------------
 
   app.get('/api/admin/teams', { preHandler: adminOnly }, async () =>

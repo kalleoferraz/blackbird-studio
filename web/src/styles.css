@@ -23,6 +23,9 @@ button.primary { background: var(--primary); border-color: var(--primary); color
 .dropdown-button > .dropdown-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .dropdown-button > .dropdown-main:disabled + .dropdown-arrow:not(:hover) { opacity: .45; }
 .dropdown-button > .dropdown-arrow { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid rgba(0,0,0,.25); padding: 0 6px; display: inline-flex; align-items: center; }
+.temp-pass { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--muted); }
+.member-faces { margin-left: 6px; display: inline-flex; gap: 2px; vertical-align: middle; }
+button.icon-btn { padding: 5px 7px; display: inline-flex; align-items: center; justify-content: center; }
 button.danger { color: var(--danger); } button.danger.solid { background: var(--danger); color: var(--on-primary); border-color: var(--danger); }
 input, select, textarea { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; width: 100%; }
 select { width: auto; } textarea { resize: vertical; }
@@ -1126,11 +1129,13 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .burger-badge { position: absolute; left: -4px; bottom: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--alert); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 /* Editions: a cue to translate shows an orange circle with "!" at its right; once done it fades into a check. */
 .cue { position: relative; }
-.cue .xlate { align-self: center; flex: none; width: 30px; height: 30px; margin-left: 4px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; transition: opacity .25s, color .25s; }
+.cue.xlated { grid-template-columns: minmax(0, 1fr) 124px 30px; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .cue.xlated { grid-template-columns: minmax(0, 1fr) 108px 30px; } }
+.cue .xlate { grid-column: 3; grid-row: 1; align-self: center; flex: none; width: 30px; height: 30px; margin-left: -4px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; transition: opacity .25s, color .25s; }
 .cue .xlate.todo { color: var(--alert-text, #F26A3D); }
 .cue .xlate.done { color: var(--muted); opacity: .35; } .cue .xlate.done:hover { opacity: .8; }
 .cue .xlate:disabled { cursor: default; }
-@media (max-width: 600px) { .cue .xlate { position: absolute; right: 2px; top: 2px; width: 24px; height: 24px; margin: 0; } }
+@media (max-width: 600px) { .cue.xlated { grid-template-columns: minmax(0, 1fr) 108px; } .cue .xlate { position: absolute; right: 2px; top: 2px; width: 24px; height: 24px; margin: 0; } }
 .story-index .to-translate .title, .story-index .to-translate .idx { color: var(--alert-text, #F26A3D); }
 .char-name.to-translate, .char-view-name.to-translate { color: var(--alert-text, #F26A3D); }
 /* The Library tab's sections: Edition, Project, Characters */
