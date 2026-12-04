@@ -264,12 +264,13 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
             {l.files.map((file) => (
               <div key={file.id} className={'tree-row' + (marked === file.id ? ' marked' : '')} ref={marked === file.id ? showRow : undefined} style={{ paddingLeft: (depth + 1) * 14 }}
                 onPointerDown={() => setMarked(null)}
-                draggable={!readOnly && l.writable}
+                draggable={!readOnly && l.writable && !file.pointer}
                 onDragStart={(e) => { e.dataTransfer.setData(MOVE_TYPE, JSON.stringify({ id: file.id, folder: l.folder })); e.dataTransfer.effectAllowed = 'move'; }}>
                 {file.fileState === 'missing' && <span className="lib-missing" role="img" aria-label="File missing" title="The file is missing: it is listed in the project but its bytes are not here. Re-upload it from the menu.">!</span>}
                 <span className="note-icons"><AssetNoteIcons assetId={file.id} /></span>
-                <button className="tree-main" onClick={() => (file.kind === 'audio' ? playFile(file) : setPreview(file))} title={file.usage?.length ? `Used by ${file.usage.join(', ')}` : file.name}>
-                  <span className="tree-icon">{file.kind === 'image' ? <img src={assetUrl(file.id, file.hasLightweight)} alt="" loading="lazy" /> : fileIcon(file)}</span>
+                <button className="tree-main" onClick={() => (file.kind === 'audio' ? playFile(file) : setPreview(file))} title={file.pointer ? `A take of an earlier edition: the file is ${file.path}` : file.usage?.length ? `Used by ${file.usage.join(', ')}` : file.name}>
+                  <span className={'tree-icon' + (file.pointer ? ' pointer' : '')}>{file.kind === 'image' ? <img src={assetUrl(file.id, file.hasLightweight)} alt="" loading="lazy" /> : fileIcon(file)}
+                    {file.pointer && <svg className="pointer-mark" viewBox="0 0 12 12" width="11" height="11" aria-label="Points to a file of an earlier edition"><path d="M3 9.5 9 3.5M5 3.5h4v4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>}</span>
                   <span className="grow"><span className="lib-name">{file.name}</span>
                     <span className="muted small lib-meta">{formatBytes(file.size)}{file.width ? ` · ${file.width}×${file.height}` : ''}{file.durationMs ? ` · ${formatDuration(file.durationMs)}` : ''}{file.usage?.length ? ` · ${file.usage.join(', ')}` : ''}
                     {(file.status === 'pending' || file.status === 'processing') && <span className="lib-status working"> · <span className="spinner" aria-hidden /> {file.format === 'wav' ? 'making the MP3…' : 'preparing…'}</span>}

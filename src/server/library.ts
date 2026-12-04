@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, count, eq, inArray, like, ne, or } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, like, ne, or } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
-import { asset, assetPeaks, chapter, character, clip, cue, document, documentGroup, note, project, scene, segment } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, document, documentGroup, edition, note, project, scene, segment } from '../db/schema.js';
 import { clearCover, uploadCover, useEarlierCover, EARLIER_COVER } from '../library/covers.js';
 import {
   MAX_PICTURE, MAX_UPLOAD, assetsUnder, checkFolder, cleanFileName, findByHash, extensionOf, freeName, join, moveAsset, removeFiles, renameDerived, replaceFile, sha256, splitName, storeFile,
@@ -11,6 +11,7 @@ import { kickAudioJobs, retryAudio } from '../audio/jobs.js';
 import { blobStore, cleanPath, PATH_MAX } from '../storage/blob-store.js';
 import { CHARACTERS, DOCUMENTS, MANAGED_ROOTS, VOICE_SAMPLES, documentFolder, isCharactersRoot, isDocumentsRoot, isStoryline, pictureFolder } from '../library/managed.js';
 import { fileIdsIn } from '../shared/documents.js';
+import { storylineName, takeKind } from '../library/storyline.js';
 import { touchProject } from '../db/touch.js';
 import { readCoverCrop } from '../shared/cover.js';
 import { addFitTasks } from './replaced.js';
@@ -109,6 +110,30 @@ function lockedForDelete(folder: string, managed: { characters: string[]; docume
   if (parts[0] !== lower(CHARACTERS) || !characterDirs.some((c) => lower(c) === parts[1])) return false;
   // A character's folder, and its Voice Samples folder.
   return parts.length === 2 || (parts.length === 3 && parts[2] === lower(VOICE_SAMPLES));
+}
+
+/**
+ * The pointer takes of an edition shown in a folder of its Storyline: their files (kept by earlier editions) where
+ * the take would be, and the folders that lead there.
+ */
+async function pointerTakesIn(q: Q, projectId: string, folder: string): Promise<{ files: AssetRow[]; folders: string[] }> {
+  const m = /^Editions\/([^/]+)\/Storyline(\/|$)/i.exec(folder);
+  if (!m) return { files: [], folders: [] };
+  const ed = (await q.select({ id: edition.id }).from(edition).where(and(eq(edition.projectId, projectId), eq(edition.folder, m[1]!))).limit(1))[0];
+  if (!ed) return { files: [], folders: [] };
+  const rows = await q.select({ clipId: clip.id, cueId: clip.cueId, origin: clip.origin, a: asset }).from(clip)
+    .innerJoin(asset, eq(asset.id, clip.assetId)).innerJoin(cue, eq(cue.id, clip.cueId)).innerJoin(scene, eq(scene.id, cue.sceneId))
+    .innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId))
+    .where(and(eq(chapter.editionId, ed.id), isNotNull(clip.sourceClipId)));
+  const files: AssetRow[] = [];
+  const folders = new Set<string>();
+  const want = lower(folder);
+  for (const r of rows) {
+    const where = (await storylineName(q, r.cueId, takeKind(r.origin))).folder;
+    if (lower(where) === want) files.push(r.a);
+    else if (lower(where).startsWith(want + '/')) folders.add(where.slice(folder.length + 1).split('/')[0]!);
+  }
+  return { files, folders: [...folders] };
 }
 
 function rawBody(request: FastifyRequest): Buffer {
@@ -214,9 +239,18 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
           const path = join(folder, name);
           return { name, path, managed: lockedForDelete(path, managed), writable: access.canEdit && !lockedForWrite(path) };
         });
-      const files = here
+      const files: (ReturnType<typeof assetView> & { pointer?: boolean })[] = here
         .sort((a, b) => a.path.localeCompare(b.path, undefined, { sensitivity: 'base' }))
         .map((a) => assetView(a, usage.get(a.id)));
+      // In an edition's Storyline, a take picked from an earlier edition shows where the take would be, as a pointer
+      // to the file the earlier edition keeps (Bible, section 5, Editions).
+      const pointers = await pointerTakesIn(db, projectId, folder);
+      for (const p of pointers.files) if (!files.some((f) => f.id === p.id)) files.push({ ...assetView(p), pointer: true });
+      for (const n of pointers.folders) if (!folders.some((f) => lower(f.name) === lower(n))) {
+        const path = join(folder, n);
+        folders.push({ name: n, path, managed: true, writable: false });
+      }
+      folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
       return { folder, canEdit: access.canEdit, writable: access.canEdit && !lockedForWrite(folder), folders, files };
     });
   });

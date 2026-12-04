@@ -96,6 +96,8 @@ export interface LibFile {
   status: 'pending' | 'processing' | 'ready' | 'failed'; hasPeaks: boolean; error: string | null;
   format: string | null; durationMs: number | null; sampleRate: number | null; channels: number | null;
   fileState: 'ok' | 'missing' | 'changed'; earlierCover: boolean; createdAt: string; usage?: string[];
+  /** Editions: a take picked from an earlier edition, shown where the take would be; the file lives where that edition keeps it. */
+  pointer?: boolean;
 }
 export interface LibListing { folder: string; canEdit: boolean; writable: boolean; folders: LibFolder[]; files: LibFile[] }
 

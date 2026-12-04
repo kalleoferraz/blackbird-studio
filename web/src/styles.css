@@ -1140,3 +1140,4 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .lib-character .to-translate { color: var(--alert-text, #F26A3D); }
 .lib-character .library { padding-left: 14px; }
 .char-files-group { margin: 4px 0 8px; } .char-files-group > .muted { margin: 2px 0; }
+.tree-icon.pointer { position: relative; opacity: .75; } .tree-icon .pointer-mark { position: absolute; right: -4px; bottom: -3px; background: var(--panel); border-radius: 50%; color: var(--primary); }
