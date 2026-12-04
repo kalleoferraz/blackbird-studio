@@ -319,6 +319,22 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     if (c.segmentId !== segmentId || docId) openSegment(c.segmentId);
   };
 
+  // A place picked elsewhere (the To translate list in Project Overview): a cue, or a character to open.
+  useEffect(() => {
+    let g: { projectId: string; segmentId?: string; cueId?: string; characterId?: string } | null = null;
+    try { g = JSON.parse(sessionStorage.getItem('rs.goto') ?? 'null'); } catch { g = null; }
+    if (!g || g.projectId !== projectId) return;
+    if (g.characterId) {
+      if (!characters.length) return;
+      sessionStorage.removeItem('rs.goto');
+      const c = characters.find((x) => x.id === g!.characterId);
+      if (c) openEditor({ character: c });
+    } else if (g.segmentId && g.cueId) {
+      sessionStorage.removeItem('rs.goto');
+      showCue({ segmentId: g.segmentId, cueId: g.cueId });
+    }
+  }, [characters, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // A scene picked in a view's tab.
   const [jumping, setJumping] = useState<{ tabId: string; sceneId: string } | null>(null);
 

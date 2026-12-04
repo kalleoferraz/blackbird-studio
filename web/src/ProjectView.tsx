@@ -74,6 +74,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
         </div>
       </section>
       <EditionsPanel projectId={p.id} editions={editions} author={author} langs={langs} onChange={load} setError={setError} coverId={p.coverAssetId} />
+      {editions.filter((e) => e.myRole === 'translator').map((e) => <TranslatePanel key={e.id} projectId={p.id} edition={e} />)}
       {(author || p.permissions.includes('members.view')) && <MembersPanel projectId={p.id} members={members} me={me} author={author} editions={editions} onChange={load} setError={setError} />}
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
@@ -236,6 +237,61 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
           <button className="primary" disabled={voicing.picked.length === 0} onClick={() => { const v = voicing; setVoicing(null);
             void run(() => api('PUT', `/api/projects/${projectId}/members/${v.userId}`, { role: 'voice_actor', edition: v.editionId, characterIds: v.picked })); }}>Save</button></div>
       </Dialog>}
+    </section>
+  );
+}
+
+/** For a translator: everything still to translate in their edition, each with its place, the original's text and a way there. */
+function TranslatePanel({ projectId, edition }: { projectId: string; edition: Edition }) {
+  type Item = { id: string; type: string; segmentId: string; chapter: string; segment: string; scene: number; startMs: number; original: string };
+  const [list, setList] = useState<{ cues: Item[]; characters: { id: string; name: string }[] } | null>(null);
+  useEffect(() => { void api<{ cues: Item[]; characters: { id: string; name: string }[] }>('GET', `/api/editions/${edition.id}/to-translate`).then(setList).catch(() => setList(null)); }, [edition.id]);
+  const goTo = (target: { segmentId?: string; cueId?: string; characterId?: string }) => {
+    try { sessionStorage.setItem('rs.goto', JSON.stringify({ projectId, ...target })); } catch { /* the script still opens */ }
+    chooseEdition(projectId, edition.id);
+    go(`/p/${projectId}/s`);
+  };
+  const excerpt = (t: string) => { const x = t.replace(/[*_#>`\[\]]/g, '').replace(/\s+/g, ' ').trim(); return x.length > 90 ? x.slice(0, 90) + '…' : x || '(empty)'; };
+  const total = list ? list.cues.length + list.characters.length : 0;
+  // Groups start closed, each with a count: Characters, then each chapter, and each chapter's segments.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (k: string) => setOpened((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const wordsIn = (t: string) => t.replace(/[*_#>`\[\]]/g, ' ').split(/\s+/).filter(Boolean).length;
+  const chapters: { key: string; title: string; count: number; words: number; segments: { key: string; title: string; cues: Item[]; words: number }[] }[] = [];
+  for (const q of list?.cues ?? []) {
+    let ch = chapters[chapters.length - 1];
+    if (!ch || ch.title !== q.chapter) { ch = { key: 'c' + q.id, title: q.chapter, count: 0, words: 0, segments: [] }; chapters.push(ch); }
+    let sg = ch.segments[ch.segments.length - 1];
+    if (!sg || sg.key !== 's' + q.segmentId) { sg = { key: 's' + q.segmentId, title: q.segment, cues: [], words: 0 }; ch.segments.push(sg); }
+    const w = wordsIn(q.original);
+    sg.cues.push(q); sg.words += w; ch.count++; ch.words += w;
+  }
+  const head = (key: string, cls: string, title: string, count: number, words?: number) => (
+    <tr key={key} className={'xl-head ' + cls}><th colSpan={2}>
+      <button type="button" className="xl-toggle" aria-expanded={opened.has(key)} onClick={() => toggle(key)}>
+        <span className={'xl-caret' + (opened.has(key) ? ' open' : '')} aria-hidden="true">▸</span>{title}
+        <span className="xl-sum">{count} to translate{words !== undefined ? ` · ${words.toLocaleString()} word${words === 1 ? '' : 's'}` : ''}</span>
+      </button></th></tr>);
+  const goIcon = <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>;
+  return (
+    <section className="card translate-card">
+      <h2>To translate <span className="muted small">{edition.flag} {edition.title}{list ? ` · ${total} left` : ''}</span></h2>
+      {!list ? <p className="muted small">Loading…</p> : total === 0 ? <p className="muted">Nothing left to translate.</p> : (
+        <div className="xl-scroll"><table className="table"><tbody>
+          {list.characters.length > 0 && head('chars', 'xl-ch', 'Characters', list.characters.length)}
+          {opened.has('chars') && list.characters.map((c) => (
+            <tr key={c.id} className="xl-row" onClick={() => goTo({ characterId: c.id })}><td className="xl-text">{c.name}</td>
+              <td className="xl-go"><button className="icon-btn" title="Open this character" aria-label={`Open ${c.name}`} onClick={(e) => { e.stopPropagation(); goTo({ characterId: c.id }); }}>{goIcon}</button></td></tr>))}
+          {chapters.flatMap((ch) => [
+            head(ch.key, 'xl-ch', ch.title, ch.count, ch.words),
+            ...(!opened.has(ch.key) ? [] : ch.segments.flatMap((sg) => [
+              head(sg.key, 'xl-seg', sg.title, sg.cues.length, sg.words),
+              ...(!opened.has(sg.key) ? [] : sg.cues.map((q) => (
+                <tr key={q.id} className="xl-row" onClick={() => goTo({ segmentId: q.segmentId, cueId: q.id })}><td className="xl-text"><span className="xl-scene" title={`Scene ${q.scene}`}>{q.scene}</span>{excerpt(q.original)}</td>
+                  <td className="xl-go"><button className="icon-btn" title="Go to this cue in the script" aria-label="Go to this cue" onClick={(e) => { e.stopPropagation(); goTo({ segmentId: q.segmentId, cueId: q.id }); }}>{goIcon}</button></td></tr>))),
+            ])),
+          ])}
+        </tbody></table></div>)}
     </section>
   );
 }

@@ -10,10 +10,10 @@ import { sanitizePart } from '../library/storyline.js';
 import { MAX_PICTURE, assetsUnder, detect, dirOf, findByHash, freeName, moveAsset, removeFiles, renameDerived, sha256, splitName, storeFile, type AssetRow } from '../library/files.js';
 import { coverStamp } from '../library/covers.js';
 import { blobStore } from '../storage/blob-store.js';
-import { asset, chapter, clip, cue, edition, editionMemberCharacter, membership, note, project, scene, segment, user } from '../db/schema.js';
+import { asset, chapter, character, characterEdition, clip, cue, edition, editionMemberCharacter, membership, note, project, scene, segment, user } from '../db/schema.js';
 import { languageProfile } from '../shared/languages.js';
 import { STORYLINE } from '../library/managed.js';
-import { accessTo, checkId } from './access.js';
+import { accessTo, checkId, editionAccess } from './access.js';
 import { notFound } from './http.js';
 import { HttpError, asBody, badRequest, optString, reqString } from './http.js';
 import { authenticate } from './auth-routes.js';
@@ -207,6 +207,39 @@ export function registerEditionRoutes(app: FastifyInstance): void {
   });
 
   /** What removing an edition would touch: the files of it that other editions use. */
+  // Everything still to translate in an edition, in story order: cues (with place and the source's text) and characters.
+  app.get('/api/editions/:id/to-translate', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const ed = (await db.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
+      if (!ed) throw notFound();
+      await editionAccess(db, request.account!.id, ed.projectId, ed.id);
+      const rows = await db
+        .select({ id: cue.id, sourceId: cue.sourceId, text: cue.textMd, type: cue.type, startMs: cue.startMs,
+          chapterTitle: chapter.title, chapterPos: chapter.position, segmentId: segment.id, segmentTitle: segment.title, segmentPos: segment.position, scenePos: scene.position })
+        .from(cue)
+        .innerJoin(scene, eq(scene.id, cue.sceneId))
+        .innerJoin(segment, eq(segment.id, scene.segmentId))
+        .innerJoin(chapter, eq(chapter.id, segment.chapterId))
+        .where(and(eq(chapter.editionId, ed.id), eq(cue.toTranslate, true)))
+        .orderBy(chapter.position, segment.position, scene.position, cue.startMs);
+      const sourceIds = rows.map((r) => r.sourceId).filter((x): x is string => !!x);
+      const sources = new Map<string, string>();
+      for (let i = 0; i < sourceIds.length; i += 500) {
+        for (const r of await db.select({ id: cue.id, text: cue.textMd }).from(cue).where(inArray(cue.id, sourceIds.slice(i, i + 500)))) sources.set(r.id, r.text);
+      }
+      const chars = await db.select({ id: character.id, name: character.name })
+        .from(characterEdition).innerJoin(character, eq(character.id, characterEdition.characterId))
+        .where(and(eq(characterEdition.editionId, ed.id), eq(characterEdition.toTranslate, true)))
+        .orderBy(character.name);
+      return {
+        cues: rows.map((r) => ({ id: r.id, type: r.type, segmentId: r.segmentId, chapter: r.chapterTitle, segment: r.segmentTitle, scene: r.scenePos, startMs: r.startMs,
+          original: (r.sourceId ? sources.get(r.sourceId) : undefined) ?? r.text })),
+        characters: chars,
+      };
+    });
+  });
+
   app.get('/api/editions/:id/removal', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => {
