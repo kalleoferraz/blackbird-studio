@@ -6,7 +6,7 @@ import { touchProject } from '../db/touch.js';
 import { chapter, character, characterEdition, cue, lane, scene, segment } from '../db/schema.js';
 import { characterTextsIn, resolveEdition } from './editions.js';
 import { COLOUR_PATTERN, nextColour } from '../shared/palette.js';
-import { accessTo, accessToEntity, checkId } from './access.js';
+import { accessTo, accessToEntity, checkId, editionAccess } from './access.js';
 import { deleteTargetNotes } from './notes.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, badRequest, optBool, optString, reqString } from './http.js';
@@ -100,6 +100,7 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
     return withDb(async (db) => {
       await accessTo(db, request.account!.id, projectId);
       const ed = await resolveEdition(db, projectId, wanted);
+      await editionAccess(db, request.account!.id, projectId, ed.id);
       const texts = await characterTextsIn(db, ed);
       const rows = await db
         .select()

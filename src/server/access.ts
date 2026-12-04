@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
 import { ULID_PATTERN } from '../db/ids.js';
-import { chapter, cue, membership, segment, scene, character, document, documentGroup } from '../db/schema.js';
+import { chapter, cue, editionMember, membership, segment, scene, character, document, documentGroup } from '../db/schema.js';
 import { HttpError, notFound } from './http.js';
 
 /** In v1 only authors edit; every other role is a viewer (Bible, section 5, Membership rules). */
@@ -88,8 +88,46 @@ export async function projectOf(q: Q, kind: EntityKind, id: string): Promise<str
   return row.projectId;
 }
 
-/** Resolves an entity to its project and checks the user's access in one step. */
+/** The edition of a part of the script (null for chapters made before editions, and for other kinds). */
+export async function editionOfPart(q: Q, kind: EntityKind, id: string): Promise<string | null> {
+  const base = q.select({ e: chapter.editionId });
+  let rows: { e: string | null }[] = [];
+  if (kind === 'chapter') rows = await base.from(chapter).where(eq(chapter.id, id)).limit(1);
+  else if (kind === 'segment') rows = await base.from(segment).innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(segment.id, id)).limit(1);
+  else if (kind === 'scene') rows = await base.from(scene).innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(scene.id, id)).limit(1);
+  else if (kind === 'cue') rows = await base.from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
+    .innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(cue.id, id)).limit(1);
+  return rows[0]?.e ?? null;
+}
+
+/** Roles that write in the script of their own edition (Bible, section 5, Editions: roles per edition). */
+const EDITION_WRITERS = new Set(['editor', 'translator']);
+
+/**
+ * A member's access to one edition: authors reach every edition; anyone else only the editions with a role of
+ * theirs (a 404 otherwise), and writes there when that role is editor or translator.
+ */
+export async function editionAccess(q: Q, userId: string, projectId: string, editionId: string, opts: { edit?: boolean } = {}): Promise<Access> {
+  const access = await accessTo(q, userId, projectId);
+  if (access.level === 'author') return access;
+  const r = (await q.select({ role: editionMember.role }).from(editionMember)
+    .where(and(eq(editionMember.userId, userId), eq(editionMember.editionId, editionId))).limit(1))[0];
+  if (!r) throw notFound();
+  const canEdit = EDITION_WRITERS.has(r.role);
+  if (opts.edit && !canEdit) throw new HttpError(403, 'read_only', 'Your role in this edition does not allow changes.');
+  return { ...access, role: r.role, canEdit };
+}
+
+/** Resolves an entity to its project and checks the user's access in one step (per edition for parts of the script). */
 export async function accessToEntity(q: Q, userId: string, kind: EntityKind, id: string, opts: { edit?: boolean } = {}): Promise<Access> {
   checkId(id);
-  return accessTo(q, userId, await projectOf(q, kind, id), opts);
+  const projectId = await projectOf(q, kind, id);
+  if (kind === 'chapter' || kind === 'segment' || kind === 'scene' || kind === 'cue') {
+    const editionId = await editionOfPart(q, kind, id);
+    if (editionId) {
+      const member = await accessTo(q, userId, projectId);
+      if (member.level !== 'author') return editionAccess(q, userId, projectId, editionId, opts);
+    }
+  }
+  return accessTo(q, userId, projectId, opts);
 }

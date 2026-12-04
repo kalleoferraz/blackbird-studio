@@ -18,7 +18,7 @@ import { usageOf } from './library.js';
 import { chapterIndexLabel } from '../library/managed.js';
 import { storylineName, takeKind } from '../library/storyline.js';
 import { placeStorylineTakes, renameStorylineFolders, storylineState } from '../library/storyline-sync.js';
-import { accessTo, accessToEntity, checkId } from './access.js';
+import { accessTo, accessToEntity, editionAccess, checkId } from './access.js';
 import { limitEnvelope, takeBars } from '../shared/balance-bars.js';
 import { BALANCE_DEFAULTS, BALANCE_TARGET_MAX, BALANCE_TARGET_MIN, planBalance, assetLoudness, autoLevel, measureBytes, saveLoudness, type BalanceTargets } from './levels.js';
 import { authenticate } from './auth-routes.js';
@@ -203,8 +203,8 @@ export function registerStoryRoutes(app: FastifyInstance): void {
         let projectId = id;
         let editionId: string;
         if (kind === 'project') {
-          await accessTo(tx, userId(request), id, { edit: true });
           editionId = (await resolveEdition(tx, id, wantedEdition)).id;
+          await editionAccess(tx, userId(request), id, editionId, { edit: true });
         } else {
           projectId = (await accessToEntity(tx, userId(request), kind, id, { edit: true })).projectId;
           editionId = await editionOfEntity(tx, kind, id, projectId);
@@ -230,7 +230,9 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const wanted = (request.query as { edition?: string }).edition;
     return withDb(async (db) => {
       await accessTo(db, userId(request), id);
-      return storyOf(db, (await resolveEdition(db, id, wanted)).id);
+      const ed = await resolveEdition(db, id, wanted);
+      await editionAccess(db, userId(request), id, ed.id);
+      return storyOf(db, ed.id);
     });
   });
 
