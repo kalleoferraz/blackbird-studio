@@ -4,6 +4,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentSink } from './contentSink.ts';
 import { GenerateSpeechesDialog } from './GenerateSpeeches.tsx';
 import { ApiError, api, uploadFile } from './api.ts';
+import { editionParam } from './edition.ts';
 import type { Character, LibFile, LibListing, SegmentContent, VoiceSettings } from './types.ts';
 import { Confirm, Dialog, errorText, useLocalState, Message, Slider } from './ui.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
@@ -162,6 +163,7 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
       <div className="voice-current">
         {v ? <><b>{v.name}</b> <span className="muted small">{v.source ? SOURCE_LABEL[v.source] : ''}</span></> : <span className="muted">No voice chosen.</span>}
       </div>
+      <EditionVoice projectId={projectId} character={character} readOnly={readOnly || !canEdit} onChosen={(voice) => onSaved({ ...character, voice })} />
       {!readOnly && v && <div className="row voice-actions">
         {(v.source === 'clone' || v.source === 'designed') && <button type="button" disabled={!canEdit || busy} onClick={() => setManage(true)}>Manage voice…</button>}
         <button type="button" disabled={!canEdit || busy} onClick={() => void run(() => api<Character>('DELETE', `/api/characters/${character.id}/voice`))}>Remove voice</button>
@@ -776,4 +778,37 @@ function DesignDialog({ projectId, character, onClose, onSaved }: { projectId: s
         <button type="button" className="primary" disabled={!!busy || !chosen} onClick={() => void save()}>{busy === 'save' ? 'Saving…' : `Use for ${character.name}`}</button>
       </div>
     </Dialog>);
+}
+
+/**
+ * The voice this edition uses for the character, picked from every voice the character has had (Bible, section 5,
+ * Editions: each edition chooses its voice; a new edition starts with its source's).
+ */
+function EditionVoice({ projectId, character, readOnly, onChosen }: {
+  projectId: string; character: Character; readOnly: boolean; onChosen: (v: Character['voice']) => void;
+}) {
+  type V = { voiceId: string; voiceName: string | null; voiceSource: 'account' | 'public' | 'clone' | 'designed' | null };
+  const [list, setList] = useState<{ voices: V[]; chosen: string | null } | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    void api<{ voices: V[]; chosen: string | null }>('GET', `/api/characters/${character.id}/voices${editionParam(projectId)}`).then(setList).catch(() => setList(null));
+  }, [character.id, character.voice?.id, projectId]);
+  if (!list || list.voices.length < 1) return null;
+  const choose = async (id: string) => {
+    try {
+      await api('PUT', `/api/characters/${character.id}/edition-voice${editionParam(projectId)}`, { voiceId: id || null });
+      const v = list.voices.find((x) => x.voiceId === id);
+      setList({ ...list, chosen: id || null });
+      onChosen(v ? { id: v.voiceId, name: v.voiceName ?? v.voiceId, source: v.voiceSource } : null);
+    } catch (e) { setError(errorText(e)); }
+  };
+  return (
+    <label className="edition-voice">Voice in this edition
+      <select value={list.chosen ?? ''} disabled={readOnly} onChange={(e) => void choose(e.target.value)}>
+        <option value="">No voice</option>
+        {list.voices.map((x) => <option key={x.voiceId} value={x.voiceId}>{x.voiceName ?? x.voiceId}</option>)}
+      </select>
+      {error && <span className="error small">{error}</span>}
+    </label>
+  );
 }

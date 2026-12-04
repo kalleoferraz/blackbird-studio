@@ -4,7 +4,7 @@ import { inTransaction, withDb, type Tx, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
 import { chapter, character, characterEdition, cue, lane, scene, segment } from '../db/schema.js';
-import { characterTextsIn, resolveEdition } from './editions.js';
+import { characterTextsIn, resolveEdition, voiceIn, voicesOfCharacter } from './editions.js';
 import { COLOUR_PATTERN, nextColour } from '../shared/palette.js';
 import { accessTo, accessToEntity, checkId, editionAccess } from './access.js';
 import { deleteTargetNotes } from './notes.js';
@@ -116,13 +116,54 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
         .where(and(eq(chapter.projectId, projectId), eq(chapter.editionId, ed.id)))
         .groupBy(cue.characterId);
       const cueCount = new Map(counts.map((c) => [c.characterId, Number(c.cues)]));
+      // Each edition chooses its own voice per character (the original's is on the character row).
+      const voices = new Map<string, { id: string; name: string; source: string | null } | null>();
+      if (!ed.isOriginal) for (const r of rows) { const v = await voiceIn(db, r.id, ed); voices.set(r.id, v ? { id: v.voiceId, name: v.voiceName ?? v.voiceId, source: v.voiceSource } : null); }
       return {
         edition: ed.id,
+        editionIsOriginal: ed.isOriginal,
         characters: rows.map((r) => {
           const t = texts.get(r.id);
-          return { ...characterView(r), ...(t ? { name: t.name, description: t.description, toTranslate: t.toTranslate } : {}), cueCount: cueCount.get(r.id) ?? 0 };
+          return {
+            ...characterView(r), ...(t ? { name: t.name, description: t.description, toTranslate: t.toTranslate } : {}),
+            ...(ed.isOriginal ? {} : { voice: voices.get(r.id) ?? null }),
+            cueCount: cueCount.get(r.id) ?? 0,
+          };
         }),
       };
+    });
+  });
+
+  /** The character's voice list, and the voice an edition uses. */
+  app.get('/api/characters/:id/voices', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const access = await accessToEntity(db, request.account!.id, 'character', id);
+      const ed = await resolveEdition(db, access.projectId, (request.query as { edition?: string }).edition);
+      const chosen = await voiceIn(db, id, ed);
+      return { voices: await voicesOfCharacter(db, id), chosen: chosen?.voiceId ?? null, editionIsOriginal: ed.isOriginal };
+    });
+  });
+
+  /** Chooses, for one edition, a voice from the character's list (null: none). A later change in the source is not passed down. */
+  app.put('/api/characters/:id/edition-voice', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    const voiceId = body.voiceId === null ? null : reqString(body, 'voiceId', 64);
+    return inTransaction(async (tx) => {
+      const access = await accessToEntity(tx, request.account!.id, 'character', id, { edit: true });
+      const ed = await resolveEdition(tx, access.projectId, body.edition ?? (request.query as { edition?: string }).edition);
+      const v = voiceId ? (await voicesOfCharacter(tx, id)).find((x) => x.voiceId === voiceId) : null;
+      if (voiceId && !v) throw new HttpError(404, 'not_found', 'That voice is not in the character\'s list.');
+      const set = { voiceId: v?.voiceId ?? null, voiceName: v?.voiceName ?? null, voiceSource: v?.voiceSource ?? null };
+      if (ed.isOriginal) await tx.update(character).set({ ...set, updatedAt: new Date() }).where(eq(character.id, id));
+      else {
+        const texts = (await characterTextsIn(tx, ed)).get(id)!;
+        await tx.insert(characterEdition).values({ characterId: id, editionId: ed.id, name: texts.name, description: texts.description, toTranslate: texts.toTranslate, ...set, updatedAt: new Date() })
+          .onDuplicateKeyUpdate({ set: { ...set, updatedAt: new Date() } });
+      }
+      await touchProject(tx, access.projectId, request.account!.id);
+      return { chosen: set.voiceId };
     });
   });
 

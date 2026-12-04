@@ -3,6 +3,7 @@
  * a sound effect or music from the cue's text; "from take": the voice changer on one of the cue's takes.
  * This module builds and sends the request; the route stores the result as the cue's next take.
  */
+import { voiceIn } from '../server/editions.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
 import { asset, chapter, character, clip, cue, edition, lane, project, scene, segment } from '../db/schema.js';
@@ -73,14 +74,17 @@ async function neighbours(q: Q, cueId: string, segmentId: string): Promise<{ pre
 export async function generateForCue(q: Q, cueId: string, input: GenerateInput): Promise<Generated> {
   const row = (await q
     // The edition's language (an edition is in one language); the project's before editions.
-    .select({ c: cue, segmentId: scene.segmentId, language: sql<string>`COALESCE(${edition.language}, ${project.language})`, projectId: project.id })
+    .select({ c: cue, segmentId: scene.segmentId, language: sql<string>`COALESCE(${edition.language}, ${project.language})`, projectId: project.id, ed: edition })
     .from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
     .innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(project, eq(project.id, chapter.projectId))
     .leftJoin(edition, eq(edition.id, chapter.editionId))
     .where(eq(cue.id, cueId)).limit(1))[0];
   if (!row) throw new HttpError(404, 'not_found');
   const c = row.c;
-  const ch = c.characterId ? (await q.select().from(character).where(eq(character.id, c.characterId)).limit(1))[0] ?? null : null;
+  const ch0 = c.characterId ? (await q.select().from(character).where(eq(character.id, c.characterId)).limit(1))[0] ?? null : null;
+  // An edition speaks with the voice it chose for the character (Bible, section 5, Editions).
+  const edVoice = ch0 && row.ed && !row.ed.isOriginal ? await voiceIn(q, ch0.id, row.ed) : undefined;
+  const ch = ch0 && edVoice !== undefined ? { ...ch0, voiceId: edVoice?.voiceId ?? null } : ch0;
   const { client, outputFormat, model } = await elevenLabs(row.projectId);
   const settings = input.override ? input.override.settings : (ch?.voiceSettings ?? null) as VoiceSettings | null;
   const needVoice = () => {
