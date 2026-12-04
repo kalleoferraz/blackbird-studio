@@ -76,6 +76,8 @@ export interface SegmentContent {
 export interface Character {
   id: string; name: string; isNarrator: boolean; colour: string; description: string | null;
   folder: string | null; pictureAssetId: string | null; cueCount?: number;
+  /** Editions: name and description are not translated in this edition yet (the source's text shows, in orange). */
+  toTranslate?: boolean;
   /** The ElevenLabs voice (Bible, decision log 2026-11-20). */
   voice?: { id: string; name: string; source: 'account' | 'public' | 'clone' | 'designed' | null } | null;
   /** "Voice Settings": directions added to every generation as audio tags. */

@@ -128,7 +128,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
           <div className="char-view">
             <div className="picture-side">{pictureButton}</div>
             <div className="char-view-text">
-              <div className="char-view-name">{current.name}</div>
+              <div className={'char-view-name' + (current.toTranslate ? ' to-translate' : '')} title={current.toTranslate ? 'Not translated in this edition yet' : undefined}>{current.name}</div>
               {current.description && <div className="char-view-desc">{current.description}</div>}
             </div>
           </div>
@@ -231,7 +231,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
                   {c.pictureAssetId ? <img src={assetUrl(c.pictureAssetId, true)} alt="" />
                     : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={c.name} colour={c.colour} /></>}
                 </span>
-                <div className="char-name">{c.name}</div>
+                <div className={'char-name' + (c.toTranslate ? ' to-translate' : '')} title={c.toTranslate ? 'Not translated in this edition yet' : undefined}>{c.name}</div>
                 <div className="char-notes"><CharacterNoteIcons characterId={c.id} /></div>
               </div>))}
             {!readOnly && (
