@@ -59,7 +59,7 @@ export function MasterMeterView({ store, showRegions, onShowRegions, note }: { s
       <canvas ref={cv} />
       {note && <div className="tl-meter-note" role="status">{note}</div>}
       <button type="button" role="switch" aria-checked={showRegions} className={'tl-meter-regions' + (showRegions ? ' on' : '')} aria-label="Show where the lanes together may clip"
-        title={showRegions ? 'Hide the regions where the sum may pass 0 dBFS' : 'Show on the timeline the regions where the sum of the lanes may pass 0 dBFS (an estimate from the waveforms, with levels, automation and fades)'}
+        title={showRegions ? 'Hide the regions where the sum may reach the red zone' : 'Show on the timeline the regions where the sum of the lanes may reach the red zone (-1 dBFS) (an estimate from the waveforms, with levels, automation and fades)'}
         onClick={() => onShowRegions(!showRegions)}>
         <svg viewBox="0 0 24 14" width="24" height="14" aria-hidden="true"><path d="M1 7h3l2-4 3 8 3-10 3 12 2-6h6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>

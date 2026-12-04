@@ -12,7 +12,7 @@ import { useNav, useStoreValue } from './playback.ts';
 import { heardCues, silentLanes } from './nav.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
-import { clipRegions, playedClip } from './clip-regions.ts';
+import { mixRegions, type ClipRegion } from './clip-regions.ts';
 import { Confirm, InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
 import { ExportIcon, MergeIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, mergeablePairs, splitBody } from './cueCut.ts';
@@ -61,30 +61,30 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const scene = content.scenes[sceneIndex]!;
 
   const [height, setHeight] = useLocalState('rs.timelineH', 240);
-  // The regions where the sum of the lanes may pass 0 dBFS (the switch above the master meter): worked out again whenever the cues, their levels, automation or fades change.
+  // The regions where the sum of the lanes may reach the red zone (the switch above the master meter): worked out again whenever the cues, their levels, automation or fades change.
   const [showClips, setShowClips] = useLocalState('rs.timelineClips', false);
-  const [loaded, setLoaded] = useState<Map<string, Peaks>>(new Map());
   const justOn = useRef(false);
   const [clipNote, setClipNote] = useState<string | null>(null);
+  const [clipping, setClipping] = useState<ClipRegion[]>([]);
   // Cues on muted lanes, or on lanes left out by a solo, are not heard: they count as muted.
   const silent = useMemo(() => silentLanes(content.lanes), [content.lanes]);
   const heard = useMemo(() => heardCues(scene.cues, content.lanes), [scene.cues, content.lanes]);
+  // The scene is mixed down offline and its loudest sample read (a moment after the last change, as mixing takes a little).
   useEffect(() => {
-    if (!showClips) return;
+    if (!showClips) { setClipping([]); return; }
     let alive = true;
-    const ids = [...new Set(heard.map((c) => playedClip(c)?.assetId).filter((a): a is string => !!a))];
-    void Promise.all(ids.map(async (id) => [id, await loadPeaks(id)] as const)).then((r) => {
-      if (!alive) return;
-      const map = new Map(r.filter((e): e is readonly [string, Peaks] => !!e[1]));
-      setLoaded(map);
-      if (justOn.current) { // the switch was just turned on: say so when nothing was found
-        justOn.current = false;
-        if (clipRegions(heard, (id) => map.get(id)).length === 0) { setClipNote('No region found: the lanes together stay under 0 dBFS.'); window.setTimeout(() => setClipNote(null), 3500); }
-      }
-    });
-    return () => { alive = false; };
-  }, [showClips, heard]);
-  const clipping = useMemo(() => (showClips ? clipRegions(heard, (id) => loaded.get(id)) : []), [showClips, heard, loaded]);
+    const timer = window.setTimeout(() => {
+      mixRegions(scene, heard).then((r) => {
+        if (!alive) return;
+        setClipping(r);
+        if (justOn.current) { // the switch was just turned on: say so when nothing was found
+          justOn.current = false;
+          if (r.length === 0) { setClipNote('No region found: the lanes together stay out of the red zone.'); window.setTimeout(() => setClipNote(null), 3500); }
+        }
+      }).catch(() => { if (alive && justOn.current) { justOn.current = false; setClipNote('The mix could not be measured.'); window.setTimeout(() => setClipNote(null), 3500); } });
+    }, justOn.current ? 0 : 500);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [showClips, scene, heard]);
   const [zoom, setZoom] = useState<number | null>(DEFAULT_PPS); // pixels per second; null fits the scene to the width
   const [drag, setDrag] = useState<Drag | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -744,7 +744,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
             </div>
             <div className="tl-grid" style={{ top: RULER_H, '--s': `${pps}px`, '--t': `${pps * 10}px`, '--sec': pps >= 6 ? 1 : 0 } as React.CSSProperties} />
             {lanes.map((l, i) => <div key={l.id} className={'tl-lane' + (silent.has(l.id) ? ' silent' : '')} style={{ top: laneTop[i], height: laneH[i] }} />)}
-            {clipping.map((r) => <div key={r.startMs} className="tl-clip-region" title="The lanes together may pass 0 dBFS here" style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)), top: RULER_H, bottom: 0 }} />)}
+            {clipping.map((r) => <div key={r.startMs} className="tl-clip-region" title="The lanes together may reach the red zone here" style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)), top: RULER_H, bottom: 0 }} />)}
             {scene.cues.map((c) => {
               const li = lanes.findIndex((l) => l.id === c.laneId);
               if (li < 0) return null;

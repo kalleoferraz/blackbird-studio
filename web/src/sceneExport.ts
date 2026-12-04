@@ -42,7 +42,7 @@ export function sceneMarkdown(scene: Scene, index: number, place: ScenePlace, ch
 }
 
 /** Mixes the scene down as it plays: each unmuted cue's chosen take, with its level, fades, envelopes, speed and pitch. */
-async function renderScene(scene: Scene): Promise<AudioBuffer> {
+export async function renderScene(scene: Scene): Promise<AudioBuffer> {
   const frames = Math.max(1, Math.ceil((scene.lengthMs / 1000) * RATE));
   const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: frames, sampleRate: RATE });
   const files = new Map<string, Promise<AudioBuffer>>();
