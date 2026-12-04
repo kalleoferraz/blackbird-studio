@@ -556,7 +556,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         {project.subtitle && <span className="topbar-sub" title={project.subtitle}>{project.subtitle}</span>}<span className="grow" />
         <span className="muted small">{project.dirtySince ? 'Unsaved changes' : `Snapshot ${ago(project.lastSnapshotAt)}`}{readOnly && ' · view only'}</span>
         <MenuButton className="m-menu" title="Menu" items={[
-          { label: 'Project properties', onClick: () => go(`/p/${projectId}`) },
+          { label: 'Project Overview', onClick: () => go(`/p/${projectId}`) },
           { label: 'All projects', onClick: () => go('/') },
           'sep',
           ...(readOnly ? [] : [{ label: saving ? 'Saving…' : 'Save snapshot', hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving, onClick: () => void saveSnapshot() } as MenuItem]),
@@ -688,7 +688,7 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
   return [
     ...MOBILE_VIEWS.map((v): MenuItem => ({ label: v.label, checked: v.id === current, onClick: () => show(v.id) })),
     'sep',
-    { label: 'Project properties', onClick: o.onProject },
+    { label: 'Project Overview', onClick: o.onProject },
     { label: 'All projects', onClick: o.onProjects },
     'sep',
     ...(o.readOnly ? [] : [{ label: o.saving ? 'Saving…' : 'Save snapshot', hint: o.status, disabled: o.saving, onClick: o.onSnapshot } as MenuItem]),
