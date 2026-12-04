@@ -18,7 +18,7 @@ import { ShowFileContext, type FileRef } from './TakeInfo.tsx';
 import type { LibFocus } from './Library.tsx';
 import { ago, cueCountOrder, inOrder } from './format.ts';
 import { BlackbirdIcon } from './Brand.tsx';
-import { ChangeCount, MenuButton, Message, errorText, useIsLandscape, useIsMobile, useLocalState, type MenuItem } from './ui.tsx';
+import { ChangeCount, Menu, MenuButton, Message, errorText, useIsLandscape, useIsMobile, useLocalState, type MenuItem } from './ui.tsx';
 import { NavBar } from './NavBar.tsx';
 import { MobileAudioPanel } from './MobileAudio.tsx';
 import { accountItems } from './AccountMenu.tsx';
@@ -174,13 +174,24 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     void api('PUT', `/api/projects/${projectId}/edition-choice`, { edition: id }).catch(() => undefined);
     chooseEdition(projectId, id);
   };
-  const editionPicker = editions.length > 0 && (
-    <label className="edition-pick" title="The edition shown">
-      <span className="edition-label">Edition:</span>
-      <select value={editionNow ?? ''} onChange={(e) => switchEdition(e.target.value)}>
-        {editions.map((e) => <option key={e.id} value={e.id}>{e.flag} {e.languageLabel} - {e.title}{e.nickname ? ` (${e.nickname})` : ''}</option>)}
-      </select>
-    </label>);
+  const [edMenu, setEdMenu] = useState<HTMLElement | null>(null);
+  const shown = editions.find((e) => e.id === editionNow) ?? editions[0];
+  const editionPicker = shown && (
+    <span className="edition-pick">
+      <button type="button" className="edition-btn" title={`${shown.languageLabel} · ${shown.title}${shown.nickname ? ` (${shown.nickname})` : ''}`} aria-haspopup="menu" aria-expanded={!!edMenu}
+        onClick={(e) => setEdMenu(edMenu ? null : e.currentTarget)}>
+        <span className="ed-flag" aria-hidden="true">{shown.flag}</span>
+        <span className="ed-name">{shown.title}{shown.nickname && <span className="ed-nick">{shown.nickname}</span>}</span>
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {edMenu && <Menu anchor={edMenu} items={[]} className="edition-menu" onClose={() => setEdMenu(null)}>
+        {editions.map((e) => <button key={e.id} type="button" role="menuitem" className={'edition-item' + (e.id === shown.id ? ' on' : '')} title={e.languageLabel}
+          onClick={() => { setEdMenu(null); switchEdition(e.id); }}>
+          <span className="ed-flag" aria-hidden="true">{e.flag}</span>
+          <span className="ed-text"><span className="ed-title">{e.title}</span>{e.nickname && <span className="ed-nick">{e.nickname}</span>}</span>
+        </button>)}
+      </Menu>}
+    </span>);
 
   // A new chapter or segment title or order renames the Storyline folders: the Library reads them again.
   const folderKey = story ? JSON.stringify(story.chapters.map((c) => [c.index, c.title, c.segments.map((s) => [s.id, s.title])])) : '';

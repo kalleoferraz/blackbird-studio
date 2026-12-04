@@ -25,6 +25,8 @@ button.primary { background: var(--primary); border-color: var(--primary); color
 .dropdown-button > .dropdown-arrow { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid rgba(0,0,0,.25); padding: 0 6px; display: inline-flex; align-items: center; }
 .temp-pass { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--muted); }
 .member-faces { margin-left: 6px; display: inline-flex; gap: 2px; vertical-align: middle; }
+.char-card.not-mine { opacity: .25; transition: opacity .2s; } .char-card.not-mine:hover { opacity: .5; }
+.lib-empty { font-size: 12px; font-style: italic; color: var(--muted); opacity: .7; padding: 4px 0 2px 12px; }
 button.icon-btn { padding: 5px 7px; display: inline-flex; align-items: center; justify-content: center; }
 button.danger { color: var(--danger); } button.danger.solid { background: var(--danger); color: var(--on-primary); border-color: var(--danger); }
 input, select, textarea { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; width: 100%; }
@@ -1119,11 +1121,21 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .used-files { max-height: 240px; overflow: auto; margin: 6px 0 10px; padding-left: 18px; } .used-files code { overflow-wrap: anywhere; }
 .ed-name { display: flex; gap: 10px; align-items: center; } .ed-cover { width: 34px; height: 44px; object-fit: cover; border-radius: 4px; flex: none; } .ed-cover.none { display: inline-block; border: 1px dashed var(--line); }
 /* The edition drop-down, left of the burger menu; its label goes first when space is short. */
-.edition-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0 8px; }
-.edition-pick select { max-width: min(42vw, 360px); min-width: 0; text-overflow: ellipsis; }
-.edition-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
-@media (max-width: 900px) { .edition-label { display: none; } }
-@media (max-width: 600px) { .edition-pick { margin: 0 4px; } .edition-pick select { max-width: 38vw; font-size: 14px; } }
+.edition-pick { display: inline-flex; min-width: 0; margin: 0 8px; }
+.edition-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: min(42vw, 360px); background: none; border-color: transparent; padding: 3px 8px; }
+.edition-btn:hover { background: var(--panel2); }
+.edition-btn .ed-flag, .edition-item .ed-flag { font-size: 18px; line-height: 1; flex: none; }
+.edition-btn .ed-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.edition-btn .ed-nick { margin-left: 6px; font-weight: 400; color: var(--muted); font-size: 12px; }
+.edition-btn svg { flex: none; color: var(--muted); }
+.edition-menu { min-width: 240px; }
+.edition-item { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 6px; }
+.edition-item:hover { background: #33282a; } .edition-item.on { background: #2b2224; }
+.edition-item .ed-flag { font-size: 24px; }
+.edition-item .ed-text { display: flex; flex-direction: column; min-width: 0; }
+.edition-item .ed-title { font-size: 1.05rem; font-weight: 600; }
+.edition-item .ed-nick { color: var(--muted); font-size: 12px; }
+@media (max-width: 600px) { .edition-pick { margin: 0 4px; } .edition-btn { max-width: 38vw; } .edition-btn .ed-nick { display: none; } }
 /* Saves not in a snapshot yet: a small badge at the lower left of the burger menu. */
 .m-menu { position: relative; }
 .burger-badge { position: absolute; left: -4px; bottom: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--alert); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -1148,7 +1160,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .lib-char-pic { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: none; } .lib-char-pic.faded { opacity: .45; } .lib-char-pic.none { display: inline-block; }
 .lib-character .to-translate { color: var(--alert-text, #F26A3D); }
 .lib-character .library { padding-left: 14px; }
-.char-files-group { margin: 4px 0 8px; } .char-files-group > .muted { margin: 2px 0; }
+.char-files-group { margin: 4px 0 8px; } .char-files-group + .char-files-group { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; } .char-files-group > .muted { margin: 2px 0; }
 .tree-icon.pointer { position: relative; opacity: .75; } .tree-icon .pointer-mark { position: absolute; right: -4px; bottom: -3px; background: var(--panel); border-radius: 50%; color: var(--primary); }
 .library.drop { outline: 2px dashed var(--primary); outline-offset: 2px; border-radius: 6px; }
 

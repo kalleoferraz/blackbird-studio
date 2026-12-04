@@ -10,6 +10,7 @@ import { CHARACTER_DRAG, ColourPicker, Confirm, Dialog, errorText, useLocalState
 import { nextColour } from '../../src/shared/palette.ts';
 import { Initials } from './characterArt.tsx';
 import { CharacterVoice } from './CharacterVoice.tsx';
+import { usePerms } from './permissions.tsx';
 
 /** What the Characters tab is editing: null = the list; {} = a new character; {character} = that character. */
 export type CharacterDialogState = null | { character?: Character; then?: (c: Character) => void };
@@ -24,6 +25,9 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   onClose: () => void; onSaved: (c: Character) => void; onError: (m: string) => void;
   onAssetChanged: () => void; notes: NoteItem[]; onOpenCue: (c: FileCue) => void;
 }) {
+  // Removing a character: authors and editors only.
+  const role = usePerms().role;
+  const canRemove = role === 'author' || role === 'editor';
   // An existing character opens to look at (name, description, picture); Edit switches to the fields. A new one starts in the fields.
   const [current, setCurrent] = useState<Character | undefined>(state.character);
   const [mode, setMode] = useState<'view' | 'edit'>(state.character ? 'view' : 'edit');
@@ -154,7 +158,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
       {current?.folder
         ? <CharacterFiles folder={current.folder} title="Library files" showAlso={{ n: libShow, folder: '' }} libProps={{ projectId, readOnly, onError, onAssetChanged, notes, onOpenCue }} />
         : <div className="card lib-card"><h2 className="card-head">Library files</h2><p className="muted small">Save the character first, then its library folder is here.</p></div>}
-      {current && !readOnly && <div className="char-remove">
+      {current && !readOnly && canRemove && <div className="char-remove">
         <button type="button" className="danger solid" disabled={current.isNarrator} title={current.isNarrator ? 'The Narrator cannot be removed' : undefined}
           onClick={() => onRemove(current)}>Remove Character</button>
       </div>}
@@ -179,6 +183,13 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   folded?: boolean; onFold?: (folded: boolean) => void;
 }) {
   const [remove, setRemove] = useState<Character | null>(null);
+  // A voice actor's own characters come first and open; the others stay in order, faded and closed.
+  const perms = usePerms();
+  const voiceActor = perms.role === 'voice_actor';
+  const isMine = (id: string) => voiceActor && perms.characterIds.includes(id);
+  const orderedCharacters = voiceActor ? [...characters.filter((c) => isMine(c.id)), ...characters.filter((c) => !isMine(c.id))] : characters;
+  const ownEditor = !!editor?.character && isMine(editor.character.id);
+  const editorOpen = !readOnly || ownEditor;
   const removeNotes = remove ? notes.filter((n) => !n.rootNoteId && n.target?.kind === 'character' && n.target.id === remove.id).length : 0;
   // An image called profile_placeholder in the Characters folder stands in (faded) for characters without a picture.
   const [placeholder, setPlaceholder] = useState<string | null>(null);
@@ -215,27 +226,29 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
         request={noteRequest} onChanged={onNotesChanged} onError={onError} />}
       {tab === 'library' && <LibrarySections edition={edition ?? null} characters={allCharacters} placeholder={placeholder}
         libProps={{ projectId, readOnly, onError, onAssetChanged, notes, onOpenCue }} focus={libFocus} onFocused={onLibFocused} />}
-      {tab === 'characters' && editor && !readOnly && (
-        <CharacterEditor key={editor.character?.id ?? 'new'} projectId={projectId} state={editor} characters={allCharacters} readOnly={readOnly}
+      {tab === 'characters' && editor && editorOpen && (
+        <CharacterEditor key={editor.character?.id ?? 'new'} projectId={projectId} state={editor} characters={allCharacters} readOnly={readOnly && !ownEditor}
           showBack={false} placeholder={placeholder} onRemove={setRemove} onClose={onCloseEditor} onSaved={onEditorSaved} onError={onError}
           onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />)}
-      {tab === 'characters' && !(editor && !readOnly) && (
+      {tab === 'characters' && !(editor && editorOpen) && (
         <div className="panel-body">
           <div className="char-grid">
-            {characters.map((c) => (
-              <div key={c.id} className={'char-card' + (readOnly ? '' : ' clickable')} title={readOnly ? undefined : 'Edit character'}
-                role={readOnly ? undefined : 'button'} tabIndex={readOnly ? undefined : 0}
-                onClick={() => !readOnly && openDialog({ character: c })}
+            {orderedCharacters.map((c) => {
+              const open = !readOnly || isMine(c.id);
+              return (
+              <div key={c.id} className={'char-card' + (open ? ' clickable' : '') + (voiceActor && !isMine(c.id) ? ' not-mine' : '')} title={open ? 'Edit character' : undefined}
+                role={open ? 'button' : undefined} tabIndex={open ? 0 : undefined}
+                onClick={() => open && openDialog({ character: c })}
                 draggable={!readOnly}
                 onDragStart={(e) => { e.dataTransfer.setData(CHARACTER_DRAG, c.id); e.dataTransfer.effectAllowed = 'copy'; }}
-                onKeyDown={(e) => { if (!readOnly && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDialog({ character: c }); } }}>
+                onKeyDown={(e) => { if (open && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDialog({ character: c }); } }}>
                 <span className="avatar tile" style={{ borderColor: c.colour }}>
                   {c.pictureAssetId ? <img src={assetUrl(c.pictureAssetId, true)} alt="" />
                     : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={c.name} colour={c.colour} /></>}
                 </span>
                 <div className={'char-name' + (c.toTranslate ? ' to-translate' : '')} title={c.toTranslate ? 'Not translated in this edition yet' : undefined}>{c.name}</div>
                 <div className="char-notes"><CharacterNoteIcons characterId={c.id} /></div>
-              </div>))}
+              </div>); })}
             {!readOnly && (
               <div className="char-card clickable" role="button" tabIndex={0} title="Add character" onClick={() => openDialog({})}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDialog({}); } }}>

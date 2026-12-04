@@ -261,7 +261,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
         )}
         {isOpen && (l ? (
           <>
-            {hideRow && !l.folders.length && !l.files.length && <div className="muted small">Nothing here yet.</div>}
+            {hideRow && !l.folders.length && !l.files.length && <div className="lib-empty">Nothing here yet.</div>}
             {l.folders.filter((c) => !(f.path === '' && hideTop?.some((h) => h.toLowerCase() === c.name.toLowerCase()))).map((c) => renderFolder(c, depth + 1))}
             {l.files.map((file) => (
               <div key={file.id} className={'tree-row' + (marked === file.id ? ' marked' : '')} ref={marked === file.id ? showRow : undefined} style={{ paddingLeft: (depth + 1) * 14 }}
