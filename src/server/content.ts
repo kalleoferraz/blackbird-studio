@@ -652,6 +652,8 @@ export interface ClipView {
   createdAt: string;
   /** The level was set automatically from the lane (auto), or set so but held back by the limits (limited); null otherwise. */
   levelAuto: 'auto' | 'limited' | null;
+  /** Editions: a take picked from an earlier edition; its file belongs to that edition. */
+  pointer?: boolean;
   assetDurationMs: number | null;
   status: 'pending' | 'processing' | 'ready' | 'failed';
   hasPeaks: boolean;
@@ -691,6 +693,7 @@ export async function clipsOfCues(q: Q, cueIds: string[]): Promise<Map<string, C
       origin: clip.origin,
       createdAt: clip.createdAt,
       levelAuto: clip.levelAuto,
+      sourceClipId: clip.sourceClipId,
       peaks: assetPeaks.assetId,
     })
     .from(clip)
@@ -725,6 +728,7 @@ export async function clipsOfCues(q: Q, cueIds: string[]): Promise<Map<string, C
       hasPeaks: r.peaks !== null,
       light: r.lightweightPath !== null && r.sizeLightweight !== null,
       fileMissing: r.fileState === 'missing',
+      pointer: r.sourceClipId !== null,
     };
     (out.get(r.cueId) ?? out.set(r.cueId, []).get(r.cueId)!).push(view);
   }

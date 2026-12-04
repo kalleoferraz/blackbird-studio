@@ -1012,6 +1012,27 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   // Takes the clip off its cue. With `?deleteAsset=1` the file goes from the library and the disk too, unless
   // something else still uses it (another cue, a note, a picture): then it stays, and `assetKept` says why.
+  /** The editions other than the take's own that use its file, and whether the take is a pointer (its file belongs elsewhere). */
+  async function fileElsewhere(q: Q, clipId: string): Promise<{ pointer: boolean; editions: string[] }> {
+    const k = (await q.select({ assetId: clip.assetId, cueId: clip.cueId, src: clip.sourceClipId }).from(clip).where(eq(clip.id, clipId)).limit(1))[0];
+    if (!k) return { pointer: false, editions: [] };
+    const editionOf = (cueCol: typeof clip.cueId) => q.select({ e: chapter.editionId, lang: edition.language, title: edition.title, cueId: cue.id }).from(cue)
+      .innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId))
+      .leftJoin(edition, eq(edition.id, chapter.editionId)).where(inArray(cue.id, q.select({ c: cueCol }).from(clip).where(eq(clip.assetId, k.assetId))));
+    const uses = await editionOf(clip.cueId);
+    const mine = uses.find((u) => u.cueId === k.cueId)?.e ?? null;
+    const others = [...new Set(uses.filter((u) => u.e !== mine).map((u) => `${u.lang ?? ''} - ${u.title ?? ''}`))];
+    return { pointer: !!k.src, editions: others };
+  }
+
+  app.get('/api/clips/:id/elsewhere', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      await accessToEntity(db, userId(request), 'cue', await cueOfClip(id));
+      return fileElsewhere(db, id);
+    });
+  });
+
   app.delete('/api/clips/:id', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     const withAsset = (request.query as Record<string, unknown>).deleteAsset === '1';
@@ -1019,6 +1040,13 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     let gone: AssetRow | null = null;
     const result = await segmentWrite(request, 'cue', cueId, async (tx) => {
       const held = (await tx.select({ assetId: clip.assetId }).from(clip).where(eq(clip.id, id)).limit(1))[0];
+      // A file another edition uses, or one this take only points at, never leaves the library from here.
+      const elsewhere = withAsset ? await fileElsewhere(tx, id) : { pointer: false, editions: [] };
+      if (withAsset && (elsewhere.pointer || elsewhere.editions.length)) {
+        throw new HttpError(409, 'used_by_other_editions', elsewhere.pointer
+          ? 'This take uses a file of an earlier edition: it can only be removed from the cue.'
+          : `Other editions use this file (${elsewhere.editions.join(', ')}): it can only be removed from the cue.`);
+      }
       await removeClip(tx, id);
       if (!withAsset || !held) return;
       const a = (await tx.select().from(asset).where(eq(asset.id, held.assetId)).limit(1))[0];

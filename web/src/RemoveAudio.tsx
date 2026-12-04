@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from './api.ts';
 import { LIBRARY_CHANGED } from './Library.tsx';
 import type { Clip, Cue, SegmentContent } from './types.ts';
@@ -13,6 +13,10 @@ export function RemoveAudioDialog({ cue, onContent, onError, onClose }: {
 }) {
   const clip: Clip | undefined = cue.clips.find((k) => k.id === cue.clipId);
   const [busy, setBusy] = useState(false);
+  // Editions: a file used by other editions, or a take that only points at an earlier edition's file, stays in the library.
+  const [elsewhere, setElsewhere] = useState<{ pointer: boolean; editions: string[] } | null>(null);
+  useEffect(() => { if (clip) void api<{ pointer: boolean; editions: string[] }>('GET', `/api/clips/${clip.id}/elsewhere`).then(setElsewhere).catch(() => undefined); }, [clip?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kept = !!elsewhere && (elsewhere.pointer || elsewhere.editions.length > 0);
   if (!clip) return null;
   const go = async (fromLibrary: boolean) => {
     setBusy(true);
@@ -26,10 +30,13 @@ export function RemoveAudioDialog({ cue, onContent, onError, onClose }: {
   };
   return (
     <Dialog title="Remove take" onClose={onClose}>
-      <p>Remove <strong>{clip.name}</strong> from this cue? You can also delete the file from the library, which removes it from the disk too.</p>
+      <p>Remove <strong>{clip.name}</strong> from this cue?{kept ? '' : ' You can also delete the file from the library, which removes it from the disk too.'}</p>
+      {kept && <p className="muted small">{elsewhere!.pointer
+        ? 'This take uses a file of an earlier edition, so the file stays in the library: the take can only be removed from this cue.'
+        : `The file stays in the library because other editions use it (${elsewhere!.editions.join(', ')}): the take can only be removed from this cue.`}</p>}
       <div className="row end">
         <button disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="danger solid" disabled={busy} onClick={() => void go(true)}>Remove from cue and library</button>
+        <button className="danger solid" disabled={busy || kept} title={kept ? 'Other editions use this file' : undefined} onClick={() => void go(true)}>Remove from cue and library</button>
         <button className="primary" autoFocus disabled={busy} onClick={() => void go(false)}>Remove only from cue</button>
       </div>
     </Dialog>

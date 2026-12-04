@@ -52,6 +52,8 @@ export interface Clip {
   /** The level was set automatically to the target loudness (limited: held back to avoid clipping or too much boost); null once set by hand. */
   levelAuto: 'auto' | 'limited' | null;
   assetDurationMs: number | null; status: 'pending' | 'processing' | 'ready' | 'failed'; hasPeaks: boolean; light: boolean; fileMissing: boolean;
+  /** Editions: a take picked from an earlier edition; its file belongs to that edition. */
+  pointer?: boolean;
 }
 export interface Cue {
   id: string; laneId: string; type: CueType; characterId: string | null;
