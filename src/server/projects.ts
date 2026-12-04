@@ -1,3 +1,4 @@
+import { createOriginalEdition } from './editions.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, desc, eq, inArray, isNull, like, max, ne, notInArray, sql, sum } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
@@ -139,6 +140,7 @@ export async function createProject(
     updatedAt: now,
   });
   await tx.insert(membership).values({ userId, projectId: id, role: 'author', createdAt: now });
+  await createOriginalEdition(tx, id, input, userId);
   await createCharacter(tx, id, { name: 'Narrator', colour: NARRATOR_COLOUR, isNarrator: true });
   await createDefaultGroups(tx, id);
   const chapterId = newUlid();

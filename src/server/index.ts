@@ -1,3 +1,4 @@
+import { ensureOriginalEditions } from './editions.js';
 import { buildApp } from './app.js';
 import { bootstrapAccounts } from '../auth/accounts.js';
 import { sessionConfigured } from '../auth/session.js';
@@ -19,6 +20,8 @@ try {
     finishReset?.();
     app.log.info('Database migrations are up to date');
     await bootstrapAccounts(app.log);
+    // Media projects made before editions get their original edition (2026-12-04).
+    await ensureOriginalEditions(app.log);
     // Libraries made before the managed folders were spelled Characters and Storyline are renamed here.
     await normalizeAllManagedFolders(app.log);
     // Takes into their scene folders and under the current names (2026-12-01); later changes keep them there.

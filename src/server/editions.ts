@@ -1,0 +1,51 @@
+/**
+ * Editions (Bible, section 5, Editions): every media project has one original edition, and any number of
+ * editions copied from a source edition. This module holds the data rules; the routes come with the screens.
+ */
+import { and, asc, eq, notInArray } from 'drizzle-orm';
+import { withDb, type Q } from '../db/client.js';
+import { newUlid } from '../db/ids.js';
+import { edition, project } from '../db/schema.js';
+
+export type EditionRow = typeof edition.$inferSelect;
+
+/** Creates the original edition of a media project from the project's own title, subtitle and language. */
+export async function createOriginalEdition(
+  q: Q,
+  projectId: string,
+  fields: { title: string; subtitle: string | null; language: string },
+  userId: string | null = null,
+): Promise<string> {
+  const now = new Date();
+  const id = newUlid();
+  await q.insert(edition).values({
+    id, projectId, language: fields.language, title: fields.title, subtitle: fields.subtitle, nickname: null,
+    sourceEditionId: null, isOriginal: true, folder: null, coverAssetId: null, createdByUserId: userId, createdAt: now, updatedAt: now,
+  });
+  return id;
+}
+
+/** The project's original edition, or null when it was removed (Bible: removing the original leaves no root). */
+export async function originalEdition(q: Q, projectId: string): Promise<EditionRow | null> {
+  const rows = await q.select().from(edition).where(and(eq(edition.projectId, projectId), eq(edition.isOriginal, true))).limit(1);
+  return rows[0] ?? null;
+}
+
+/** The project's editions, the original first, then by creation. */
+export async function editionsOf(q: Q, projectId: string): Promise<EditionRow[]> {
+  const rows = await q.select().from(edition).where(eq(edition.projectId, projectId)).orderBy(asc(edition.createdAt));
+  return rows.sort((a, b) => Number(b.isOriginal) - Number(a.isOriginal));
+}
+
+/** Every media project made before editions gets its original edition (runs at startup; does nothing once done). */
+export async function ensureOriginalEditions(log?: { info(o: unknown, m?: string): void }): Promise<void> {
+  const made = await withDb(async (db) => {
+    const withEdition = db.select({ id: edition.projectId }).from(edition);
+    const missing = await db.select({ id: project.id, title: project.title, subtitle: project.subtitle, language: project.language })
+      .from(project).where(notInArray(project.id, withEdition));
+    for (const p of missing) await createOriginalEdition(db, p.id, p);
+    return missing.length;
+  });
+  if (made) log?.info({ projects: made }, 'Original editions created');
+}
+

@@ -145,6 +145,34 @@ export const project = mysqlTable('project', {
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('project_repo_folder_uq').on(t.repoFolder)]);
 
+/**
+ * An edition: one version of the media project's script (the original, a translation or another version), in a
+ * language and locale (one BCP 47 tag, such as pt-BR), with its own title, subtitle and nickname (Bible, section 5,
+ * Editions). The source never changes and is kept as an ID even after its edition is removed, so it has no foreign key.
+ */
+export const edition = mysqlTable(
+  'edition',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    language: varchar('language', { length: 16 }).notNull(), // BCP 47 with the region, such as pt-BR
+    title: varchar('title', { length: 200 }).notNull(),
+    subtitle: varchar('subtitle', { length: 200 }),
+    nickname: varchar('nickname', { length: 200 }), // free text, such as "2nd Edition in English"
+    sourceEditionId: ulid('source_edition_id'), // null for an original; no foreign key on purpose
+    isOriginal: boolean('is_original').notNull().default(false),
+    // The edition's library folder under Editions/ ("{lang} - {title}", sanitized); null for the original, whose files sit at the root.
+    folder: varchar('folder', { length: 120 }),
+    coverAssetId: ulid('cover_asset_id').references((): AnyMySqlColumn => asset.id, { onDelete: 'set null' }),
+    createdByUserId: ulid('created_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('edition_project_idx').on(t.projectId)],
+);
+
 export const membership = mysqlTable(
   'membership',
   {

@@ -1,3 +1,4 @@
+import { createOriginalEdition } from './editions.js';
 import type { FastifyInstance } from 'fastify';
 import { ZipArchive } from 'archiver';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
@@ -580,6 +581,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       revision: 0, repoFolder: wanted, documentsReady: true, createdAt: now, updatedAt: now,
     });
     await tx.insert(membership).values({ userId, projectId, role: 'author', createdAt: now });
+    await createOriginalEdition(tx, projectId, { title: proj.title, subtitle: proj.subtitle ?? null, language: proj.language }, userId);
 
     // The library's file list. The bytes are not in the file, so every asset is marked missing.
     const assetIds = assets.map(() => newUlid());
