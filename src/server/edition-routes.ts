@@ -13,6 +13,7 @@ import { STORYLINE } from '../library/managed.js';
 import { accessTo, checkId } from './access.js';
 import { HttpError, asBody, badRequest, optString, reqString } from './http.js';
 import { authenticate } from './auth-routes.js';
+import { copyEdition } from './edition-copy.js';
 import { editionRolesOf, editionsOf, resolveEdition, type EditionRow } from './editions.js';
 
 /** Where an edition keeps its own files: the root Storyline for the original, `Editions/<folder>/` for the others. */
@@ -118,6 +119,7 @@ export function registerEditionRoutes(app: FastifyInstance): void {
         throw new HttpError(403, 'read_only', 'Only the author or an editor of that edition can make an edition from it.');
       }
       const ed = await createEdition(tx, id, request.account!.id, { source, title, subtitle, nickname, language });
+      await copyEdition(tx, source, ed);
       await touchProject(tx, id, request.account!.id);
       return ed;
     });
