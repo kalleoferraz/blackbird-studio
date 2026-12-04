@@ -1,4 +1,4 @@
-import { createOriginalEdition } from './editions.js';
+import { createOriginalEdition, resolveEdition } from './editions.js';
 import type { FastifyInstance } from 'fastify';
 import { ZipArchive } from 'archiver';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
@@ -53,7 +53,9 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
   const peaksOf = new Map(peaks.map((x) => [x.assetId, x]));
   const chars = await q.select().from(character).where(eq(character.projectId, projectId)).orderBy(asc(character.createdAt), asc(character.id));
   const charNo = new Map(chars.map((c, i) => [c.id, i]));
-  const chapters = await q.select().from(chapter).where(eq(chapter.projectId, projectId)).orderBy(asc(chapter.position));
+  // The original edition's story (other editions are exported with it later; Bible, section 5, Editions).
+  const ed = await resolveEdition(q, projectId, undefined).catch(() => null);
+  const chapters = await q.select().from(chapter).where(ed ? eq(chapter.editionId, ed.id) : eq(chapter.projectId, projectId)).orderBy(asc(chapter.position));
   const segments = chapters.length ? await q.select().from(segment).where(inArray(segment.chapterId, chapters.map((c) => c.id))).orderBy(asc(segment.position)) : [];
   const segIds = segments.map((s) => s.id);
   const lanes = segIds.length ? await q.select().from(lane).where(inArray(lane.segmentId, segIds)).orderBy(asc(lane.position)) : [];

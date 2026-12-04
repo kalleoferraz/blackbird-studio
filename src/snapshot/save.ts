@@ -1,3 +1,4 @@
+import { resolveEdition } from '../server/editions.js';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { connect } from '../db/connection.js';
 import { drizzle } from 'drizzle-orm/mysql2';
@@ -27,7 +28,9 @@ export async function readProjectRows(projectId: string): Promise<{ rows: Rows; 
       return await (async () => {
         const p = (await tx.select().from(project).where(eq(project.id, projectId)).limit(1))[0];
         if (!p) return null;
-        const chapters = await tx.select().from(chapter).where(eq(chapter.projectId, projectId)).orderBy(asc(chapter.position));
+        // The original edition's script (the other editions are written beside it; Bible, section 5, Editions).
+        const ed = await resolveEdition(tx, projectId, undefined).catch(() => null);
+        const chapters = await tx.select().from(chapter).where(ed ? eq(chapter.editionId, ed.id) : eq(chapter.projectId, projectId)).orderBy(asc(chapter.position));
         const cIds = chapters.map((c) => c.id);
         const segments = cIds.length ? await tx.select().from(segment).where(inArray(segment.chapterId, cIds)) : [];
         const sIds = segments.map((s) => s.id);

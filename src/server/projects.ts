@@ -57,9 +57,11 @@ async function cards(q: Q, userId: string, onlyProjectId?: string) {
   if (mine.length === 0) return [];
   const ids = mine.map((m) => m.projectId);
   const projects = await q.select().from(project).where(inArray(project.id, ids));
+  // The chapters of each project's original edition.
   const chapterCounts = await q
     .select({ projectId: chapter.projectId, n: count() })
     .from(chapter)
+    .innerJoin(edition, and(eq(edition.id, chapter.editionId), eq(edition.isOriginal, true)))
     .where(inArray(chapter.projectId, ids))
     .groupBy(chapter.projectId);
   const lastSnaps = await q

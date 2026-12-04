@@ -1,6 +1,6 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
-import { asset, project } from '../db/schema.js';
+import { asset, chapter, project } from '../db/schema.js';
 import { blobStore } from '../storage/blob-store.js';
 import { cleanFileName } from './files.js';
 
@@ -81,4 +81,18 @@ export async function normalizeAllManagedFolders(log?: { info(o: unknown, m?: st
 export function chapterIndexLabel(position: number, introductory: boolean, introCount: number): string {
   if (introductory) return `00${String.fromCharCode(64 + position)}`;
   return String(position - introCount).padStart(2, '0');
+}
+
+/** How many introductory chapters an edition has (chapter indexes count within the chapter's edition). */
+export async function introCountOf(q: Q, editionId: string | null, projectId: string): Promise<number> {
+  const rows = await q.select({ n: sql<number>`COUNT(*)` }).from(chapter)
+    .where(and(editionId ? eq(chapter.editionId, editionId) : eq(chapter.projectId, projectId), eq(chapter.introductory, true)));
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** The number of introductory chapters of every edition of a project, by edition id. */
+export async function introCountsOf(q: Q, projectId: string): Promise<Map<string | null, number>> {
+  const rows = await q.select({ editionId: chapter.editionId, n: sql<number>`COUNT(*)` }).from(chapter)
+    .where(and(eq(chapter.projectId, projectId), eq(chapter.introductory, true))).groupBy(chapter.editionId);
+  return new Map(rows.map((r) => [r.editionId, Number(r.n)]));
 }

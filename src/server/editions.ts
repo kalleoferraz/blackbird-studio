@@ -5,7 +5,7 @@
 import { and, asc, eq, notInArray, sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { character, characterEdition, characterVoice, edition, editionMember, project } from '../db/schema.js';
+import { chapter, character, characterEdition, characterVoice, edition, editionMember, project, segment } from '../db/schema.js';
 import { HttpError } from './http.js';
 
 export type EditionRow = typeof edition.$inferSelect;
@@ -125,4 +125,14 @@ export async function voiceIn(q: Q, characterId: string, ed: EditionRow): Promis
   }
   const c = (await q.select({ voiceId: character.voiceId, voiceName: character.voiceName, voiceSource: character.voiceSource }).from(character).where(eq(character.id, characterId)).limit(1))[0];
   return c?.voiceId ? { voiceId: c.voiceId, voiceName: c.voiceName, voiceSource: c.voiceSource } : null;
+}
+
+/** The edition a chapter or segment belongs to (chapters made before editions fall back to the project's original). */
+export async function editionOfEntity(q: Q, kind: 'chapter' | 'segment', id: string, projectId: string): Promise<string> {
+  const rows = kind === 'chapter'
+    ? await q.select({ e: chapter.editionId }).from(chapter).where(eq(chapter.id, id)).limit(1)
+    : await q.select({ e: chapter.editionId }).from(segment).innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(segment.id, id)).limit(1);
+  const e = rows[0]?.e;
+  if (e) return e;
+  return (await resolveEdition(q, projectId, undefined)).id;
 }

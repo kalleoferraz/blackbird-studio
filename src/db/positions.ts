@@ -8,7 +8,7 @@ import type { Q } from './client.js';
 export type PositionTable = 'chapter' | 'segment' | 'scene' | 'lane';
 
 const PARENT_COLUMN: Record<PositionTable, string> = {
-  chapter: 'project_id',
+  chapter: 'edition_id', // chapters are ordered within their edition
   segment: 'chapter_id',
   scene: 'segment_id',
   lane: 'segment_id',

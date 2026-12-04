@@ -112,7 +112,7 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
         .innerJoin(scene, eq(scene.id, cue.sceneId))
         .innerJoin(segment, eq(segment.id, scene.segmentId))
         .innerJoin(chapter, eq(chapter.id, segment.chapterId))
-        .where(eq(chapter.projectId, projectId))
+        .where(and(eq(chapter.projectId, projectId), eq(chapter.editionId, ed.id)))
         .groupBy(cue.characterId);
       const cueCount = new Map(counts.map((c) => [c.characterId, Number(c.cues)]));
       return {

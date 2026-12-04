@@ -1,11 +1,12 @@
-import { originalEdition } from './editions.js';
+import { editionOfEntity, resolveEdition } from './editions.js';
+import { introCountOf } from '../library/managed.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, eq, inArray, sql, desc } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { closeGap, openGap, parkRow } from '../db/positions.js';
 import { touchProject } from '../db/touch.js';
-import { asset, assetPeaks, chapter, character, clip, cue, generation, lane, project, segment, scene, user } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, edition, generation, lane, project, segment, scene, user } from '../db/schema.js';
 import { elevenLabs } from '../voice/elevenlabs.js';
 import { assetAudio } from './voices.js';
 import { dropTake, generateForCue, holdTake, pendingTake, spokenText, type Generated } from '../voice/generate.js';
@@ -71,8 +72,9 @@ function captureOf(q: Record<string, unknown>): { device: string; sampleRate: nu
   return device ? { device, sampleRate: Number.isInteger(rate) && rate >= 8000 && rate <= 768_000 ? rate : null } : null;
 }
 
-export async function storyOf(q: Q, projectId: string) {
-  const chapters = await q.select().from(chapter).where(eq(chapter.projectId, projectId)).orderBy(asc(chapter.position));
+/** The story index of one edition: its chapters and their segments. */
+export async function storyOf(q: Q, editionId: string) {
+  const chapters = await q.select().from(chapter).where(eq(chapter.editionId, editionId)).orderBy(asc(chapter.position));
   const ids = chapters.map((c) => c.id);
   const segments = ids.length
     ? await q.select().from(segment).where(inArray(segment.chapterId, ids)).orderBy(asc(segment.chapterId), asc(segment.position))
@@ -89,6 +91,7 @@ export async function storyOf(q: Q, projectId: string) {
   const cueCount = new Map(counts.map((c) => [c.segmentId, Number(c.n)]));
   const introCount = chapters.filter((c) => c.introductory).length;
   return {
+    edition: editionId,
     chapters: chapters.map((c) => ({
       id: c.id,
       position: c.position,
@@ -107,8 +110,8 @@ async function segmentCount(q: Q, chapterId: string): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
-async function chapterCounts(q: Q, projectId: string, excludeId?: string) {
-  const rows = await q.select({ id: chapter.id, introductory: chapter.introductory }).from(chapter).where(eq(chapter.projectId, projectId));
+async function chapterCounts(q: Q, editionId: string, excludeId?: string) {
+  const rows = await q.select({ id: chapter.id, introductory: chapter.introductory }).from(chapter).where(eq(chapter.editionId, editionId));
   const others = rows.filter((r) => r.id !== excludeId);
   return { intro: others.filter((r) => r.introductory).length, numbered: others.filter((r) => !r.introductory).length };
 }
@@ -117,7 +120,7 @@ async function segmentContent(tx: Q, segmentId: string) {
   const sc = (await tx.select().from(segment).where(eq(segment.id, segmentId)).limit(1))[0]!;
   const ch = (await tx.select().from(chapter).where(eq(chapter.id, sc.chapterId)).limit(1))[0]!;
   const pr = (await tx.select().from(project).where(eq(project.id, ch.projectId)).limit(1))[0]!;
-  const introCount = Number((await tx.select({ n: count() }).from(chapter).where(and(eq(chapter.projectId, pr.id), eq(chapter.introductory, true))))[0]?.n ?? 0);
+  const introCount = await introCountOf(tx, ch.editionId, pr.id);
   const scenes = await tx.select().from(scene).where(eq(scene.segmentId, segmentId)).orderBy(asc(scene.position));
   const lanes = await tx.select().from(lane).where(eq(lane.segmentId, segmentId)).orderBy(asc(lane.position));
   let start = 0;
@@ -191,23 +194,30 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     request: { account?: { id: string } },
     kind: 'chapter' | 'segment' | 'project',
     id: string,
-    fn: (tx: Tx, projectId: string) => Promise<Record<string, unknown> | void>,
+    fn: (tx: Tx, projectId: string, editionId: string) => Promise<Record<string, unknown> | void>,
+    wantedEdition?: unknown,
   ) {
     let putBack: (() => Promise<void>) | undefined;
     try {
       return await inTransaction(async (tx) => {
         let projectId = id;
-        if (kind === 'project') await accessTo(tx, userId(request), id, { edit: true });
-        else projectId = (await accessToEntity(tx, userId(request), kind, id, { edit: true })).projectId;
+        let editionId: string;
+        if (kind === 'project') {
+          await accessTo(tx, userId(request), id, { edit: true });
+          editionId = (await resolveEdition(tx, id, wantedEdition)).id;
+        } else {
+          projectId = (await accessToEntity(tx, userId(request), kind, id, { edit: true })).projectId;
+          editionId = await editionOfEntity(tx, kind, id, projectId);
+        }
         const storyline = await storylineState(tx, projectId);
-        const extra = (await fn(tx, projectId)) ?? {};
+        const extra = (await fn(tx, projectId, editionId)) ?? {};
         // A new title or order renames the Storyline folders with it.
         const folders = await renameStorylineFolders(tx, projectId, storyline);
         putBack = folders;
         const takes = await placeStorylineTakes(tx, projectId);
         putBack = async () => { await takes.undo(); await folders(); };
         await touchProject(tx, projectId, userId(request));
-        return { ...(await storyOf(tx, projectId)), ...extra };
+        return { ...(await storyOf(tx, editionId)), ...extra };
       });
     } catch (e) {
       await putBack?.();
@@ -217,9 +227,10 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   app.get('/api/projects/:id/story', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
+    const wanted = (request.query as { edition?: string }).edition;
     return withDb(async (db) => {
       await accessTo(db, userId(request), id);
-      return storyOf(db, id);
+      return storyOf(db, (await resolveEdition(db, id, wanted)).id);
     });
   });
 
@@ -230,18 +241,17 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const body = asBody(request.body);
     const title = reqString(body, 'title', 200);
     const introductory = optBool(body, 'introductory') ?? false;
-    const result = await storyWrite(request, 'project', id, async (tx) => {
-      const counts = await chapterCounts(tx, id);
+    const result = await storyWrite(request, 'project', id, async (tx, _projectId, editionId) => {
+      const counts = await chapterCounts(tx, editionId);
       if (introductory && counts.intro >= MAX_INTRODUCTORY) throw new HttpError(400, 'too_many_chapters', 'At most 26 introductory chapters.');
       if (!introductory && counts.numbered >= MAX_NUMBERED) throw new HttpError(400, 'too_many_chapters', 'At most 99 numbered chapters.');
       const position = introductory ? counts.intro + 1 : counts.intro + counts.numbered + 1;
-      await openGap(tx, 'chapter', id, position);
+      await openGap(tx, 'chapter', editionId, position);
       const chapterId = newUlid();
       const now = new Date();
-      const editionId = (await originalEdition(tx, id))?.id ?? null;
       await tx.insert(chapter).values({ id: chapterId, projectId: id, editionId, position, title, introductory, createdAt: now, updatedAt: now });
       return { created: chapterId };
-    });
+    }, body.edition ?? (request.query as { edition?: string }).edition);
     return reply.code(201).send(result);
   });
 
@@ -250,17 +260,17 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const body = asBody(request.body);
     const title = 'title' in body ? reqString(body, 'title', 200) : undefined;
     const introductory = optBool(body, 'introductory');
-    return storyWrite(request, 'chapter', id, async (tx, projectId) => {
+    return storyWrite(request, 'chapter', id, async (tx, _projectId, editionId) => {
       const current = (await tx.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0]!;
       if (title !== undefined) await tx.update(chapter).set({ title, updatedAt: new Date() }).where(eq(chapter.id, id));
       if (introductory !== undefined && introductory !== current.introductory) {
-        const counts = await chapterCounts(tx, projectId, id);
+        const counts = await chapterCounts(tx, editionId, id);
         if (introductory && counts.intro >= MAX_INTRODUCTORY) throw new HttpError(400, 'too_many_chapters', 'At most 26 introductory chapters.');
         if (!introductory && counts.numbered >= MAX_NUMBERED) throw new HttpError(400, 'too_many_chapters', 'At most 99 numbered chapters.');
         await parkRow(tx, 'chapter', id);
-        await closeGap(tx, 'chapter', projectId, current.position);
+        await closeGap(tx, 'chapter', editionId, current.position);
         const position = counts.intro + 1; // the end of the introductory group, or the start of the numbered one
-        await openGap(tx, 'chapter', projectId, position);
+        await openGap(tx, 'chapter', editionId, position);
         await tx.update(chapter).set({ introductory, position, updatedAt: new Date() }).where(eq(chapter.id, id));
       }
     });
@@ -270,26 +280,26 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     const requested = optInt(asBody(request.body), 'position', 1, 1000);
     if (requested === undefined) throw badRequest('invalid_position');
-    return storyWrite(request, 'chapter', id, async (tx, projectId) => {
+    return storyWrite(request, 'chapter', id, async (tx, _projectId, editionId) => {
       const current = (await tx.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0]!;
-      const counts = await chapterCounts(tx, projectId, id);
+      const counts = await chapterCounts(tx, editionId, id);
       const lo = current.introductory ? 1 : counts.intro + 1;
       const hi = current.introductory ? counts.intro + 1 : counts.intro + counts.numbered + 1;
       const position = Math.min(hi, Math.max(lo, requested));
       if (position === current.position) return;
       await parkRow(tx, 'chapter', id);
-      await closeGap(tx, 'chapter', projectId, current.position);
-      await openGap(tx, 'chapter', projectId, position);
+      await closeGap(tx, 'chapter', editionId, current.position);
+      await openGap(tx, 'chapter', editionId, position);
       await tx.update(chapter).set({ position, updatedAt: new Date() }).where(eq(chapter.id, id));
     });
   });
 
   app.delete('/api/chapters/:id', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    return storyWrite(request, 'chapter', id, async (tx, projectId) => {
+    return storyWrite(request, 'chapter', id, async (tx, _projectId, editionId) => {
       const current = (await tx.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0]!;
       await tx.delete(chapter).where(eq(chapter.id, id)); // segments, scenes, lanes, cues, clips and notes cascade
-      await closeGap(tx, 'chapter', projectId, current.position);
+      await closeGap(tx, 'chapter', editionId, current.position);
     });
   });
 
@@ -320,9 +330,10 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const toChapter = checkId(body.chapterId);
     const requested = optInt(body, 'position', 1, 1000);
     if (requested === undefined) throw badRequest('invalid_position');
-    return storyWrite(request, 'segment', id, async (tx, projectId) => {
+    return storyWrite(request, 'segment', id, async (tx, projectId, editionId) => {
       const current = (await tx.select().from(segment).where(eq(segment.id, id)).limit(1))[0]!;
-      const target = (await tx.select().from(chapter).where(and(eq(chapter.id, toChapter), eq(chapter.projectId, projectId))).limit(1))[0];
+      // A segment moves only between chapters of its own edition.
+      const target = (await tx.select().from(chapter).where(and(eq(chapter.id, toChapter), eq(chapter.projectId, projectId), eq(chapter.editionId, editionId))).limit(1))[0];
       if (!target) throw new HttpError(404, 'not_found');
       const same = toChapter === current.chapterId;
       const n = await segmentCount(tx, toChapter);
@@ -657,7 +668,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const preview = (request.body as { preview?: unknown } | null)?.preview === true;
     const row = await withDb(async (db) => {
       await accessToEntity(db, userId(request), 'cue', id, { edit: true });
-      return (await db.select({ type: cue.type, text: cue.textMd, clipId: clip.id, origin: clip.origin, a: asset, language: project.language })
+      return (await db.select({ type: cue.type, text: cue.textMd, clipId: clip.id, origin: clip.origin, a: asset, language: sql<string>`COALESCE(${edition.language}, ${project.language})` })
         .from(cue)
         .leftJoin(clip, eq(clip.id, cue.clipId))
         .leftJoin(asset, eq(asset.id, clip.assetId))
@@ -665,6 +676,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
         .innerJoin(segment, eq(segment.id, scene.segmentId))
         .innerJoin(chapter, eq(chapter.id, segment.chapterId))
         .innerJoin(project, eq(project.id, chapter.projectId))
+        .leftJoin(edition, eq(edition.id, chapter.editionId))
         .where(eq(cue.id, id))
         .limit(1))[0]!;
     });
@@ -751,16 +763,17 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => {
       const access = await accessToEntity(db, userId(request), 'character', id, { edit: true });
+      const ed = await resolveEdition(db, access.projectId, (request.query as { edition?: string }).edition);
       const rows = await db
         .select({ cueId: cue.id, text: cue.textMd, clipId: cue.clipId, chapterPos: chapter.position, chapterTitle: chapter.title, intro: chapter.introductory,
           segmentPos: segment.position, segmentTitle: segment.title, scenePos: scene.position, sceneLabel: scene.label })
         .from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
         .innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(lane, eq(lane.id, cue.laneId))
-        .where(and(eq(chapter.projectId, access.projectId), eq(cue.characterId, id), eq(cue.type, 'speech')))
+        .where(and(eq(chapter.projectId, access.projectId), eq(chapter.editionId, ed.id), eq(cue.characterId, id), eq(cue.type, 'speech')))
         .orderBy(asc(chapter.position), asc(segment.position), asc(scene.position), asc(cue.startMs), asc(lane.position));
       const ids = rows.map((r) => r.cueId);
       const clips = ids.length ? await db.select({ cueId: clip.cueId, id: clip.id, origin: clip.origin, assetId: clip.assetId, createdAt: clip.createdAt }).from(clip).where(inArray(clip.cueId, ids)).orderBy(asc(clip.number)) : [];
-      const introCount = (await db.select({ n: count() }).from(chapter).where(and(eq(chapter.projectId, access.projectId), eq(chapter.introductory, true))))[0]?.n ?? 0;
+      const introCount = await introCountOf(db, ed.id, access.projectId);
       return {
         cues: rows.map((r) => {
           const mine = clips.filter((k) => k.cueId === r.cueId);

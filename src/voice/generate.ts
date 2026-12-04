@@ -3,9 +3,9 @@
  * a sound effect or music from the cue's text; "from take": the voice changer on one of the cue's takes.
  * This module builds and sends the request; the route stores the result as the cue's next take.
  */
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
-import { asset, chapter, character, clip, cue, lane, project, scene, segment } from '../db/schema.js';
+import { asset, chapter, character, clip, cue, edition, lane, project, scene, segment } from '../db/schema.js';
 import { HttpError, badRequest } from '../server/http.js';
 import { stripMarkdown } from '../shared/estimate.js';
 import { MUSIC_MAX_MS, MUSIC_MIN_MS, SFX_MAX_MS, SFX_MIN_MS, type VoiceSettings } from '../shared/voice.js';
@@ -72,9 +72,11 @@ async function neighbours(q: Q, cueId: string, segmentId: string): Promise<{ pre
 
 export async function generateForCue(q: Q, cueId: string, input: GenerateInput): Promise<Generated> {
   const row = (await q
-    .select({ c: cue, segmentId: scene.segmentId, language: project.language, projectId: project.id })
+    // The edition's language (an edition is in one language); the project's before editions.
+    .select({ c: cue, segmentId: scene.segmentId, language: sql<string>`COALESCE(${edition.language}, ${project.language})`, projectId: project.id })
     .from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
     .innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(project, eq(project.id, chapter.projectId))
+    .leftJoin(edition, eq(edition.id, chapter.editionId))
     .where(eq(cue.id, cueId)).limit(1))[0];
   if (!row) throw new HttpError(404, 'not_found');
   const c = row.c;

@@ -7,6 +7,7 @@
  * cue's takes of that kind (2026-11-20). Each scene has its own folder, and the kind and number follow the time,
  * before the lane (2026-12-01).
  */
+import { introCountOf } from './managed.js';
 import { and, count, eq, inArray, like } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
 import { asset, chapter, clip, cue, lane, scene, segment } from '../db/schema.js';
@@ -89,6 +90,7 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
         chapterTitle: chapter.title,
         intro: chapter.introductory,
         projectId: chapter.projectId,
+        editionId: chapter.editionId,
       })
       .from(cue)
       .innerJoin(lane, eq(lane.id, cue.laneId))
@@ -99,9 +101,7 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
       .limit(1)
   )[0];
   if (!row) throw notFound();
-  const introCount = Number(
-    (await q.select({ n: count() }).from(chapter).where(and(eq(chapter.projectId, row.projectId), eq(chapter.introductory, true))))[0]?.n ?? 0,
-  );
+  const introCount = await introCountOf(q, row.editionId, row.projectId);
   const sec = Math.floor(row.startMs / 1000);
   const mmss = two(Math.floor(sec / 60)) + two(sec % 60);
   const folder = `${storylineFolder(chapterIndexLabel(row.chapterPos, row.intro, introCount), row.chapterTitle, row.segPos, row.segTitle)}/${sceneFolder(row.scenePos, row.sceneLabel)}`;
