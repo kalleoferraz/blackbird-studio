@@ -19,6 +19,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 button:hover:not(:disabled) { border-color: #5a4a4c; } button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; }
+.dropdown-button { display: inline-flex; align-items: stretch; }
+.dropdown-button > .dropdown-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.dropdown-button > .dropdown-main:disabled + .dropdown-arrow:not(:hover) { opacity: .45; }
+.dropdown-button > .dropdown-arrow { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid rgba(0,0,0,.25); padding: 0 6px; display: inline-flex; align-items: center; }
 button.danger { color: var(--danger); } button.danger.solid { background: var(--danger); color: var(--on-primary); border-color: var(--danger); }
 input, select, textarea { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; width: 100%; }
 select { width: auto; } textarea { resize: vertical; }
