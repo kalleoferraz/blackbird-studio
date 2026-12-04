@@ -206,8 +206,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
       if (isCharactersRoot(folder)) charDirs.forEach(addFolder);
       if (!folder && names.has(lower(DOCUMENTS))) names.set(lower(DOCUMENTS), DOCUMENTS);
       const managed = await managedNames(db, projectId);
-      // Every character's folder shows its Voice Samples folder, even before a sample is in it.
-      { const p = lower(folder).split('/'); if (p.length === 2 && p[0] === lower(CHARACTERS) && charDirs.some((c) => lower(c) === p[1])) names.set(lower(VOICE_SAMPLES), VOICE_SAMPLES); }
+      // A character's Voice Samples folder shows once it exists: it is made with the first sample (2026-12-04).
       const usage = await usageOf(db, projectId, here.map((a) => a.id));
       const folders = [...names.values()]
         .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))

@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
-import { asset, chapter, project } from '../db/schema.js';
+import { asset, chapter, character, project } from '../db/schema.js';
 import { blobStore } from '../storage/blob-store.js';
 import { cleanFileName } from './files.js';
 
@@ -95,4 +95,21 @@ export async function introCountsOf(q: Q, projectId: string): Promise<Map<string
   const rows = await q.select({ editionId: chapter.editionId, n: sql<number>`COUNT(*)` }).from(chapter)
     .where(and(eq(chapter.projectId, projectId), eq(chapter.introductory, true))).groupBy(chapter.editionId);
   return new Map(rows.map((r) => [r.editionId, Number(r.n)]));
+}
+
+/**
+ * Removes the empty Voice Samples folders that were made with every character before 2026-12-04; the folder now
+ * comes with the first sample. Safe to repeat: a folder with anything in it stays.
+ */
+export async function removeEmptyVoiceSampleFolders(log?: { info(o: unknown, m?: string): void; error(o: unknown, m?: string): void }): Promise<void> {
+  const rows = await withDb((db) => db.select({ projectId: character.projectId, folder: character.folder }).from(character));
+  let removed = 0;
+  for (const r of rows) {
+    try {
+      if (await blobStore().removeEmptyDir(r.projectId, voiceSamplesFolder(r.folder))) removed++;
+    } catch (e) {
+      log?.error({ project: r.projectId, err: e }, 'Could not check a Voice Samples folder');
+    }
+  }
+  if (removed) log?.info({ removed }, 'Empty Voice Samples folders removed');
 }

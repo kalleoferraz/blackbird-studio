@@ -5,7 +5,7 @@ import { sessionConfigured } from '../auth/session.js';
 import { runMigrations } from '../db/migrate.js';
 import { resetIfRequested } from '../db/reset.js';
 import { startAudioJobs } from '../audio/jobs.js';
-import { normalizeAllManagedFolders } from '../library/managed.js';
+import { normalizeAllManagedFolders, removeEmptyVoiceSampleFolders } from '../library/managed.js';
 import { placeAllStorylineTakes } from '../library/storyline-sync.js';
 
 const app = buildApp();
@@ -24,6 +24,8 @@ try {
     await ensureOriginalEditions(app.log);
     // Libraries made before the managed folders were spelled Characters and Storyline are renamed here.
     await normalizeAllManagedFolders(app.log);
+    // Voice Samples folders are made with the first sample; the empty ones made with every character go (2026-12-04).
+    await removeEmptyVoiceSampleFolders(app.log);
     // Takes into their scene folders and under the current names (2026-12-01); later changes keep them there.
     await placeAllStorylineTakes(app.log);
     // MP3 playback copies: put back what a restart interrupted and run the queue.
