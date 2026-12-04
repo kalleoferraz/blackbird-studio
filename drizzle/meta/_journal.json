@@ -176,6 +176,13 @@
       "when": 1796407464686,
       "tag": "0024_edition_speech",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "5",
+      "when": 1796407495838,
+      "tag": "0025_pointer_takes",
+      "breakpoints": true
     }
   ]
 }

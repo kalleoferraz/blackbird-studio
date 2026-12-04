@@ -1,0 +1,1 @@
+ALTER TABLE `clip` ADD `source_clip_id` char(26) character set ascii collate ascii_bin;

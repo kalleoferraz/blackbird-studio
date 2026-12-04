@@ -489,6 +489,9 @@ export const clip = mysqlTable(
     levelAuto: mysqlEnum('level_auto', ['auto', 'limited']),
     // Who added the take: recorded, uploaded, chosen from the library or generated it (null: before 2026-12-03 and not known, or the account is gone).
     createdByUserId: ulid('created_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    // A pointer take (Bible, section 5, Editions): the take of an earlier edition it was picked from; its file stays where
+    // that edition keeps it. Null for a take of its own. No foreign key: the earlier take may be removed.
+    sourceClipId: ulid('source_clip_id'),
     createdAt: createdAt(),
   },
   (t) => [

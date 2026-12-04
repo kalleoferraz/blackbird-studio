@@ -7,7 +7,7 @@
  * one. Files no take uses stay where they are, except in a segment folder whose name changes (renameStorylineFolders:
  * a folder belongs to the segment whose takes use its files, or, when none do, the one its name agrees with).
  */
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, isNull, like } from 'drizzle-orm';
 import { inTransaction, withDb } from '../db/client.js';
 import type { Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
@@ -54,7 +54,7 @@ export async function storylineState(q: Q, projectId: string): Promise<Storyline
     .innerJoin(asset, eq(asset.id, clip.assetId))
     .innerJoin(cue, eq(cue.id, clip.cueId))
     .innerJoin(scene, eq(scene.id, cue.sceneId))
-    .where(and(eq(asset.projectId, projectId), like(asset.path, `${STORYLINE}/%`)));
+    .where(and(eq(asset.projectId, projectId), like(asset.path, `${STORYLINE}/%`), isNull(clip.sourceClipId)));
   const votes = new Map<string, Map<string, number>>();
   for (const u of uses) {
     const key = lower(dirOf(u.path));
@@ -185,7 +185,8 @@ export async function placeStorylineTakes(q: Q, projectId: string, segmentId?: s
     .innerJoin(scene, eq(scene.id, cue.sceneId))
     .innerJoin(segment, eq(segment.id, scene.segmentId))
     .innerJoin(chapter, eq(chapter.id, segment.chapterId))
-    .where(and(eq(asset.projectId, projectId), like(asset.path, `${STORYLINE}/%`), segmentId ? eq(segment.id, segmentId) : undefined));
+    // Pointer takes never move a file: it stays where the edition that made it keeps it.
+    .where(and(eq(asset.projectId, projectId), like(asset.path, `${STORYLINE}/%`), isNull(clip.sourceClipId), segmentId ? eq(segment.id, segmentId) : undefined));
   if (uses.length === 0) return { undo: async () => undefined, moved: 0 };
   const introCount = (await q.select({ id: chapter.id }).from(chapter).where(and(eq(chapter.projectId, projectId), eq(chapter.introductory, true)))).length;
   const byAsset = new Map<string, { folders: string[]; origin: string }>();
