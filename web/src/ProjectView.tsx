@@ -70,7 +70,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
           <button className="primary open-script" onClick={() => go(`/p/${p.id}/s`)}>Open script</button>
         </div>
       </section>
-      <EditionsPanel projectId={p.id} editions={editions} author={author} />
+      <EditionsPanel projectId={p.id} editions={editions} author={author} langs={langs} onChange={load} setError={setError} />
       <MembersPanel projectId={p.id} members={members} me={me} author={author} onChange={load} setError={setError} />
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
@@ -190,8 +190,11 @@ function DeleteProject({ p, onClose }: { p: ProjectCard; onClose: () => void }) 
 }
 
 /** The editions of the project: language, title, size and last edit, with a button that opens each one's script. */
-function EditionsPanel({ projectId, editions }: { projectId: string; editions: Edition[]; author: boolean }) {
+function EditionsPanel({ projectId, editions, author, langs, onChange, setError }: {
+  projectId: string; editions: Edition[]; author: boolean; langs: Language[]; onChange: () => Promise<void>; setError: (s: string) => void;
+}) {
   const open = (e: Edition) => { chooseEdition(projectId, e.id); go(`/p/${projectId}/s`); };
+  const [creating, setCreating] = useState(false);
   return (
     <section className="card editions-card">
       <h2>Editions</h2>
@@ -210,6 +213,54 @@ function EditionsPanel({ projectId, editions }: { projectId: string; editions: E
               </td>
             </tr>))}</tbody>
         </table>)}
+      {author && <div className="row"><button onClick={() => setCreating(true)}>New Edition</button></div>}
+      {creating && <NewEditionDialog projectId={projectId} editions={editions} langs={langs} setError={setError}
+        onClose={() => setCreating(false)} onCreated={async () => { setCreating(false); await onChange(); }} />}
     </section>
+  );
+}
+
+/** Makes an edition from a source edition: its title, subtitle, nickname and language (with locale). */
+function NewEditionDialog({ projectId, editions, langs, onClose, onCreated, setError }: {
+  projectId: string; editions: Edition[]; langs: Language[]; onClose: () => void; onCreated: () => Promise<void>; setError: (s: string) => void;
+}) {
+  const first = editions.find((e) => e.isOriginal) ?? editions[0];
+  const [source, setSource] = useState(first?.id ?? '');
+  const from = editions.find((e) => e.id === source);
+  const [title, setTitle] = useState(from?.title ?? '');
+  const [subtitle, setSubtitle] = useState(from?.subtitle ?? '');
+  const [nickname, setNickname] = useState('');
+  const [language, setLanguage] = useState(from?.language ?? langs[0]?.code ?? '');
+  const [busy, setBusy] = useState(false);
+  const pick = (id: string) => {
+    const e = editions.find((x) => x.id === id);
+    setSource(id);
+    if (e) { setTitle(e.title); setSubtitle(e.subtitle ?? ''); setLanguage(e.language); }
+  };
+  const create = async () => {
+    setBusy(true);
+    try {
+      await api('POST', `/api/projects/${projectId}/editions`, { source, title: title.trim(), subtitle: subtitle.trim() || null, nickname: nickname.trim() || null, language });
+      setError('');
+      await onCreated();
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog title="New Edition" onClose={onClose}>
+      <div className="form-grid">
+        <label>Copied from<select value={source} onChange={(e) => pick(e.target.value)}>
+          {editions.map((e) => <option key={e.id} value={e.id}>{e.flag} {e.languageLabel} - {e.title}{e.nickname ? ` (${e.nickname})` : ''}</option>)}</select></label>
+        <label>Title<input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+        <label>Subtitle<input value={subtitle} maxLength={200} onChange={(e) => setSubtitle(e.target.value)} /></label>
+        <label>Nickname<input value={nickname} maxLength={200} placeholder="Such as 2nd Edition in English" onChange={(e) => setNickname(e.target.value)} /></label>
+        <label>Language<select value={language} onChange={(e) => setLanguage(e.target.value)}>
+          {langs.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.label} {l.name}</option>)}</select></label>
+      </div>
+      <p className="muted small">The new edition starts as a copy of the chosen one: its chapters, segments, scenes and cues, all marked to translate.</p>
+      <div className="row end">
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={busy || !source || !title.trim() || !language} onClick={() => void create()}>Create</button>
+      </div>
+    </Dialog>
   );
 }

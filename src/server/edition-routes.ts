@@ -2,14 +2,18 @@
  * Routes of the editions of a media project (Bible, section 5, Editions): the list shown in Project Overview.
  */
 import type { FastifyInstance } from 'fastify';
-import { and, eq, inArray, like, or, sql } from 'drizzle-orm';
-import { withDb, type Q } from '../db/client.js';
-import { asset, chapter, cue, scene, segment } from '../db/schema.js';
+import { and, eq, inArray, like, ne, or, sql } from 'drizzle-orm';
+import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
+import { newUlid } from '../db/ids.js';
+import { touchProject } from '../db/touch.js';
+import { sanitizePart } from '../library/storyline.js';
+import { asset, chapter, cue, edition, scene, segment } from '../db/schema.js';
 import { languageProfile } from '../shared/languages.js';
 import { STORYLINE } from '../library/managed.js';
 import { accessTo, checkId } from './access.js';
+import { HttpError, asBody, badRequest, optString, reqString } from './http.js';
 import { authenticate } from './auth-routes.js';
-import { editionRolesOf, editionsOf, type EditionRow } from './editions.js';
+import { editionRolesOf, editionsOf, resolveEdition, type EditionRow } from './editions.js';
 
 /** Where an edition keeps its own files: the root Storyline for the original, `Editions/<folder>/` for the others. */
 export const EDITIONS_ROOT = 'Editions';
@@ -63,8 +67,62 @@ export function editionView(ed: EditionRow, facts?: { size: number; lastEditedAt
   };
 }
 
+/** The folder of an edition under Editions/: "{lang} - {title}", sanitized like chapter folders, a number on collision. */
+export async function editionFolderName(q: Q, projectId: string, language: string, title: string, exceptId?: string): Promise<string> {
+  const base = `${language} - ${sanitizePart(title, 100)}`;
+  const taken = new Set((await q.select({ f: edition.folder }).from(edition)
+    .where(and(eq(edition.projectId, projectId), exceptId ? ne(edition.id, exceptId) : undefined))).map((r) => (r.f ?? '').toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; n < 1000; n++) { const c = `${base} (${n})`; if (!taken.has(c.toLowerCase())) return c; }
+  return `${base} ${newUlid().slice(-4)}`;
+}
+
+/** Who may make an edition from a given one: the author, or an editor of that edition. */
+export async function mayCreateFrom(q: Q, projectId: string, userId: string, role: string, sourceId: string): Promise<boolean> {
+  if (role === 'author') return true;
+  return (await editionRolesOf(q, projectId, userId)).some((r) => r.editionId === sourceId && r.role === 'editor');
+}
+
+/** Creates an edition copied from a source edition (the copy itself is added by copyEdition). */
+export async function createEdition(tx: Tx, projectId: string, userId: string, input: {
+  source: EditionRow; title: string; subtitle: string | null; nickname: string | null; language: string;
+}): Promise<EditionRow> {
+  const now = new Date();
+  const row: EditionRow = {
+    id: newUlid(), projectId, language: input.language, title: input.title, subtitle: input.subtitle, nickname: input.nickname,
+    sourceEditionId: input.source.id, isOriginal: false, folder: await editionFolderName(tx, projectId, input.language, input.title),
+    coverAssetId: null, speechUnits: 0, speechMs: 0, createdByUserId: userId, createdAt: now, updatedAt: now,
+  };
+  // The same language keeps learning from where the source is; another language starts from its defaults.
+  if (input.language === input.source.language) { row.speechUnits = input.source.speechUnits; row.speechMs = input.source.speechMs; }
+  await tx.insert(edition).values(row);
+  return row;
+}
+
 export function registerEditionRoutes(app: FastifyInstance): void {
   const auth = { preHandler: authenticate() };
+
+  app.post('/api/projects/:id/editions', { ...auth, bodyLimit: 8192 }, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    const sourceId = checkId(body.source);
+    const title = reqString(body, 'title', 200);
+    const subtitle = (optString(body, 'subtitle', 200, { allowNull: true }) || null) as string | null;
+    const nickname = (optString(body, 'nickname', 200, { allowNull: true }) || null) as string | null;
+    const language = reqString(body, 'language', 16);
+    if (!languageProfile(language)) throw badRequest('invalid_language');
+    const made = await inTransaction(async (tx) => {
+      const access = await accessTo(tx, request.account!.id, id);
+      const source = await resolveEdition(tx, id, sourceId);
+      if (!(await mayCreateFrom(tx, id, request.account!.id, access.role, source.id))) {
+        throw new HttpError(403, 'read_only', 'Only the author or an editor of that edition can make an edition from it.');
+      }
+      const ed = await createEdition(tx, id, request.account!.id, { source, title, subtitle, nickname, language });
+      await touchProject(tx, id, request.account!.id);
+      return ed;
+    });
+    return reply.code(201).send(editionView(made, { size: 0, lastEditedAt: null }));
+  });
 
   /** The editions of a media project. An author sees all; another member only the editions with a role of theirs. */
   app.get('/api/projects/:id/editions', auth, async (request) => {
