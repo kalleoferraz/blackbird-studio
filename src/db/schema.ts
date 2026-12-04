@@ -281,14 +281,22 @@ export const chapter = mysqlTable(
     projectId: ulid('project_id')
       .notNull()
       .references(() => project.id, { onDelete: 'cascade' }),
-    // 1..n across all chapters; introductory chapters come first (enforced by the app).
+    // The edition the chapter belongs to (set at startup for chapters made before editions; always set by the app).
+    editionId: ulid('edition_id').references(() => edition.id, { onDelete: 'cascade' }),
+    // The linked chapter in the source edition (Bible, section 5, Editions); null when not linked. It may point to a removed chapter.
+    sourceId: ulid('source_id'),
+    // 1..n across all chapters of the edition; introductory chapters come first (enforced by the app).
     position: position(),
     title: varchar('title', { length: 200 }).notNull(),
     introductory: boolean('introductory').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('chapter_project_position_uq').on(t.projectId, t.position)],
+  (t) => [
+    index('chapter_project_idx').on(t.projectId),
+    uniqueIndex('chapter_edition_position_uq').on(t.editionId, t.position),
+    index('chapter_source_idx').on(t.sourceId),
+  ],
 );
 
 export const segment = mysqlTable(
@@ -298,12 +306,13 @@ export const segment = mysqlTable(
     chapterId: ulid('chapter_id')
       .notNull()
       .references(() => chapter.id, { onDelete: 'cascade' }),
+    sourceId: ulid('source_id'), // the linked segment in the source edition
     position: position(),
     title: varchar('title', { length: 200 }).notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('segment_chapter_position_uq').on(t.chapterId, t.position)],
+  (t) => [uniqueIndex('segment_chapter_position_uq').on(t.chapterId, t.position), index('segment_source_idx').on(t.sourceId)],
 );
 
 export const scene = mysqlTable(
@@ -313,12 +322,13 @@ export const scene = mysqlTable(
     segmentId: ulid('segment_id')
       .notNull()
       .references(() => segment.id, { onDelete: 'cascade' }),
+    sourceId: ulid('source_id'), // the linked scene in the source edition
     position: position(),
     label: varchar('label', { length: 100 }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('scene_segment_position_uq').on(t.segmentId, t.position)],
+  (t) => [uniqueIndex('scene_segment_position_uq').on(t.segmentId, t.position), index('scene_source_idx').on(t.sourceId)],
 );
 
 export const lane = mysqlTable(
@@ -364,6 +374,9 @@ export const cue = mysqlTable(
     // A muted cue keeps its audio but does not play it with the script.
     muted: boolean('muted').notNull().default(false),
     textMd: text('text_md').notNull(), // speech: Markdown spoken text; sfx and music: a one-line description
+    // Editions: the linked cue in the source edition (it may point to a removed cue), and whether the cue waits for translation.
+    sourceId: ulid('source_id'),
+    toTranslate: boolean('to_translate').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -371,6 +384,7 @@ export const cue = mysqlTable(
     index('cue_scene_start_idx').on(t.sceneId, t.startMs),
     index('cue_lane_scene_start_idx').on(t.laneId, t.sceneId, t.startMs),
     index('cue_clip_idx').on(t.clipId),
+    index('cue_source_idx').on(t.sourceId),
   ],
 );
 

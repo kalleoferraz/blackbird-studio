@@ -581,7 +581,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       revision: 0, repoFolder: wanted, documentsReady: true, createdAt: now, updatedAt: now,
     });
     await tx.insert(membership).values({ userId, projectId, role: 'author', createdAt: now });
-    await createOriginalEdition(tx, projectId, { title: proj.title, subtitle: proj.subtitle ?? null, language: proj.language }, userId);
+    const editionId = await createOriginalEdition(tx, projectId, { title: proj.title, subtitle: proj.subtitle ?? null, language: proj.language }, userId);
 
     // The library's file list. The bytes are not in the file, so every asset is marked missing.
     const assetIds = assets.map(() => newUlid());
@@ -629,7 +629,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       const chapterId = newUlid();
       chapterIds.push(chapterId);
       segmentIds.push([]); sceneIds.push([]); cueIds.push([]);
-      await tx.insert(chapter).values({ id: chapterId, projectId, position: ci + 1, title: ch.title, introductory: ch.introductory, createdAt: now, updatedAt: now });
+      await tx.insert(chapter).values({ id: chapterId, projectId, editionId, position: ci + 1, title: ch.title, introductory: ch.introductory, createdAt: now, updatedAt: now });
       for (const [si, sg] of ch.segments.entries()) {
         const segmentId = newUlid();
         segmentIds[ci]!.push(segmentId); sceneIds[ci]!.push([]); cueIds[ci]!.push([]);

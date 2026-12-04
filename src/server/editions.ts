@@ -2,7 +2,7 @@
  * Editions (Bible, section 5, Editions): every media project has one original edition, and any number of
  * editions copied from a source edition. This module holds the data rules; the routes come with the screens.
  */
-import { and, asc, eq, notInArray } from 'drizzle-orm';
+import { and, asc, eq, notInArray, sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { edition, project } from '../db/schema.js';
@@ -44,6 +44,8 @@ export async function ensureOriginalEditions(log?: { info(o: unknown, m?: string
     const missing = await db.select({ id: project.id, title: project.title, subtitle: project.subtitle, language: project.language })
       .from(project).where(notInArray(project.id, withEdition));
     for (const p of missing) await createOriginalEdition(db, p.id, p);
+    // Chapters made before editions belong to their project's original edition.
+    await db.execute(sql`UPDATE chapter c JOIN edition e ON e.project_id = c.project_id AND e.is_original = true SET c.edition_id = e.id WHERE c.edition_id IS NULL`);
     return missing.length;
   });
   if (made) log?.info({ projects: made }, 'Original editions created');

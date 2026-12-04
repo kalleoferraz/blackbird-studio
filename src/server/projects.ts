@@ -140,11 +140,11 @@ export async function createProject(
     updatedAt: now,
   });
   await tx.insert(membership).values({ userId, projectId: id, role: 'author', createdAt: now });
-  await createOriginalEdition(tx, id, input, userId);
+  const editionId = await createOriginalEdition(tx, id, input, userId);
   await createCharacter(tx, id, { name: 'Narrator', colour: NARRATOR_COLOUR, isNarrator: true });
   await createDefaultGroups(tx, id);
   const chapterId = newUlid();
-  await tx.insert(chapter).values({ id: chapterId, projectId: id, position: 1, title: 'Chapter 1', introductory: false, createdAt: now, updatedAt: now });
+  await tx.insert(chapter).values({ id: chapterId, projectId: id, editionId, position: 1, title: 'Chapter 1', introductory: false, createdAt: now, updatedAt: now });
   const segmentId = await createSegment(tx, chapterId, 'Segment 1', 1);
   const seg = await tx.select({ id: scene.id }).from(scene).where(eq(scene.segmentId, segmentId)).limit(1);
   await insertCue(tx, seg[0]!.id, {}, userId); // Narrator, speech, empty text

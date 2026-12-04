@@ -1,3 +1,4 @@
+import { originalEdition } from './editions.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, eq, inArray, sql, desc } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
@@ -237,7 +238,8 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       await openGap(tx, 'chapter', id, position);
       const chapterId = newUlid();
       const now = new Date();
-      await tx.insert(chapter).values({ id: chapterId, projectId: id, position, title, introductory, createdAt: now, updatedAt: now });
+      const editionId = (await originalEdition(tx, id))?.id ?? null;
+      await tx.insert(chapter).values({ id: chapterId, projectId: id, editionId, position, title, introductory, createdAt: now, updatedAt: now });
       return { created: chapterId };
     });
     return reply.code(201).send(result);
