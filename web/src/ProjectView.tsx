@@ -195,6 +195,7 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError 
 }) {
   const open = (e: Edition) => { chooseEdition(projectId, e.id); go(`/p/${projectId}/s`); };
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState<Edition | null>(null);
   return (
     <section className="card editions-card">
       <h2>Editions</h2>
@@ -210,10 +211,14 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError 
               <td>{ago(e.lastEditedAt ?? null)}</td>
               <td className="ed-actions">
                 <button className="round open-ed" title={`Open the script of ${e.title}`} aria-label={`Open the script of ${e.title}`} onClick={() => open(e)}><QuillIcon /></button>
+                {author && <button className="danger" disabled={editions.length <= 1} title={editions.length <= 1 ? 'A project keeps at least one edition' : undefined}
+                  onClick={() => setRemoving(e)}>Remove</button>}
               </td>
             </tr>))}</tbody>
         </table>)}
       {author && <div className="row"><button onClick={() => setCreating(true)}>New Edition</button></div>}
+      {removing && <RemoveEditionDialog edition={removing} setError={setError}
+        onClose={() => setRemoving(null)} onRemoved={async () => { setRemoving(null); await onChange(); }} />}
       {creating && <NewEditionDialog projectId={projectId} editions={editions} langs={langs} setError={setError}
         onClose={() => setCreating(false)} onCreated={async () => { setCreating(false); await onChange(); }} />}
     </section>
@@ -261,6 +266,40 @@ function NewEditionDialog({ projectId, editions, langs, onClose, onCreated, setE
         <button onClick={onClose}>Cancel</button>
         <button className="primary" disabled={busy || !source || !title.trim() || !language} onClick={() => void create()}>Create</button>
       </div>
+    </Dialog>
+  );
+}
+
+/** Removes an edition. Files of it that other editions use are kept in Shared Storyline, or removed with it. */
+function RemoveEditionDialog({ edition, onClose, onRemoved, setError }: {
+  edition: Edition; onClose: () => void; onRemoved: () => Promise<void>; setError: (s: string) => void;
+}) {
+  const [info, setInfo] = useState<{ files: number; used: { assetId: string; path: string; editions: string[] }[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void api<typeof info>('GET', `/api/editions/${edition.id}/removal`).then(setInfo).catch((e) => { setError(errorText(e)); onClose(); });
+  }, [edition.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const remove = async (files?: 'keep' | 'remove') => {
+    setBusy(true);
+    try { await api('DELETE', `/api/editions/${edition.id}${files ? `?files=${files}` : ''}`); setError(''); await onRemoved(); }
+    catch (e) { setError(errorText(e)); setBusy(false); }
+  };
+  const name = `${edition.languageLabel} - ${edition.title}`;
+  return (
+    <Dialog title="Remove edition" onClose={onClose} wide={!!info?.used.length}>
+      {!info ? <p className="muted">Checking its files…</p> : info.used.length === 0 ? (<>
+        <p>Remove <b>{name}</b>? Its script, notes and {info.files} file{info.files === 1 ? '' : 's'} are deleted. This cannot be undone.</p>
+        <div className="row end"><button onClick={onClose}>Cancel</button>
+          <button className="danger solid" disabled={busy} onClick={() => void remove()}>Remove</button></div>
+      </>) : (<>
+        <p>Other editions use {info.used.length} file{info.used.length === 1 ? '' : 's'} of <b>{name}</b>:</p>
+        <ul className="used-files">{info.used.map((u) => <li key={u.assetId}><code>{u.path}</code> <span className="muted small">used by {u.editions.join(', ')}</span></li>)}</ul>
+        <p className="muted small"><b>Keep these files</b> moves them to the project's library under Shared Storyline, where those editions keep using them.
+          <b> Remove all</b> deletes them too: those takes show a missing file, with a comment saying who removed it.</p>
+        <div className="row end"><button onClick={onClose}>Cancel</button>
+          <button disabled={busy} onClick={() => void remove('keep')}>Keep these files</button>
+          <button className="danger solid" disabled={busy} onClick={() => void remove('remove')}>Remove all</button></div>
+      </>)}
     </Dialog>
   );
 }

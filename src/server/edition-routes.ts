@@ -7,10 +7,13 @@ import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
 import { sanitizePart } from '../library/storyline.js';
-import { asset, chapter, cue, edition, scene, segment } from '../db/schema.js';
+import { assetsUnder, dirOf, freeName, moveAsset, removeFiles, renameDerived, type AssetRow } from '../library/files.js';
+import { blobStore } from '../storage/blob-store.js';
+import { asset, chapter, clip, cue, edition, note, scene, segment, user } from '../db/schema.js';
 import { languageProfile } from '../shared/languages.js';
 import { STORYLINE } from '../library/managed.js';
 import { accessTo, checkId } from './access.js';
+import { notFound } from './http.js';
 import { HttpError, asBody, badRequest, optString, reqString } from './http.js';
 import { authenticate } from './auth-routes.js';
 import { copyEdition } from './edition-copy.js';
@@ -100,6 +103,42 @@ export async function createEdition(tx: Tx, projectId: string, userId: string, i
   return row;
 }
 
+/** The folder kept files of a removed edition go to, in the Project Library. */
+export const SHARED_STORYLINE = 'Shared Storyline';
+
+/** An edition's own files: the root Storyline for the original, its folder under Editions/ for the others. */
+async function ownFiles(q: Q, ed: EditionRow): Promise<AssetRow[]> {
+  if (ed.isOriginal) return assetsUnder(q, ed.projectId, STORYLINE);
+  const folder = editionFolderOf(ed);
+  return folder ? assetsUnder(q, ed.projectId, folder) : [];
+}
+
+/** Of an edition's files, those that takes in other editions use, with the editions using them. */
+async function usedElsewhere(q: Q, ed: EditionRow, files: AssetRow[]) {
+  if (!files.length) return [];
+  const uses = await q.select({ assetId: clip.assetId, cueId: clip.cueId, editionId: chapter.editionId }).from(clip)
+    .innerJoin(cue, eq(cue.id, clip.cueId)).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
+    .innerJoin(chapter, eq(chapter.id, segment.chapterId))
+    .where(and(inArray(clip.assetId, files.map((f) => f.id)), ne(chapter.editionId, ed.id)));
+  const eds = new Map((await editionsOf(q, ed.projectId)).map((e) => [e.id, e]));
+  return files.filter((f) => uses.some((u) => u.assetId === f.id)).map((f) => {
+    const mine = uses.filter((u) => u.assetId === f.id);
+    return {
+      asset: f, cueIds: [...new Set(mine.map((u) => u.cueId))],
+      editions: [...new Set(mine.map((u) => u.editionId))].map((id) => { const e = id ? eds.get(id) : undefined; return e ? `${e.language} - ${e.title}` : '?'; }),
+    };
+  });
+}
+
+/** Where a kept file goes under Shared Storyline: the same structure below the edition's Storyline. */
+function sharedPathOf(ed: EditionRow, path: string): string {
+  let rel = path;
+  const folder = editionFolderOf(ed);
+  if (folder && rel.toLowerCase().startsWith(folder.toLowerCase() + '/')) rel = rel.slice(folder.length + 1);
+  if (rel.toLowerCase().startsWith(STORYLINE.toLowerCase() + '/')) rel = rel.slice(STORYLINE.length + 1);
+  return `${SHARED_STORYLINE}/${rel}`;
+}
+
 export function registerEditionRoutes(app: FastifyInstance): void {
   const auth = { preHandler: authenticate() };
 
@@ -124,6 +163,86 @@ export function registerEditionRoutes(app: FastifyInstance): void {
       return ed;
     });
     return reply.code(201).send(editionView(made, { size: 0, lastEditedAt: null }));
+  });
+
+  /** What removing an edition would touch: the files of it that other editions use. */
+  app.get('/api/editions/:id/removal', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const ed = (await db.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
+      if (!ed) throw notFound();
+      await accessTo(db, request.account!.id, ed.projectId, { edit: true });
+      const files = await ownFiles(db, ed);
+      const used = await usedElsewhere(db, ed, files);
+      const count = (await editionsOf(db, ed.projectId)).length;
+      return { files: files.length, last: count <= 1, used: used.map((u) => ({ assetId: u.asset.id, path: u.asset.path, editions: u.editions })) };
+    });
+  });
+
+  /**
+   * Removes an edition (the author only; Bible, section 5, Editions, Removing). Its script and its own files go.
+   * Files that other editions use: `files=keep` moves them to Shared Storyline, where those takes keep using them;
+   * `files=remove` deletes them too, leaving those takes a missing file and a comment by the person who removed it.
+   */
+  app.delete('/api/editions/:id', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const mode = (request.query as { files?: string }).files;
+    const gone: AssetRow[] = [];
+    let dropFolder: string | null = null;
+    let projectId = '';
+    await inTransaction(async (tx) => {
+      const ed = (await tx.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
+      if (!ed) throw notFound();
+      projectId = ed.projectId;
+      const access = await accessTo(tx, request.account!.id, ed.projectId, { edit: true });
+      if (access.role !== 'author') throw new HttpError(403, 'read_only', 'Only an author can remove an edition.');
+      if ((await editionsOf(tx, ed.projectId)).length <= 1) throw new HttpError(409, 'last_edition', 'A media project keeps at least one edition.');
+      const files = await ownFiles(tx, ed);
+      const used = await usedElsewhere(tx, ed, files);
+      if (used.length && mode !== 'keep' && mode !== 'remove') {
+        throw new HttpError(409, 'files_in_use', 'Other editions use some of its files: keep them or remove them all.', { used: used.length });
+      }
+      // The edition's script: chapters cascade to segments, scenes, lanes, cues, clips and their notes.
+      await tx.delete(chapter).where(eq(chapter.editionId, ed.id));
+      const usedIds = new Set(used.map((u) => u.asset.id));
+      if (mode === 'keep') {
+        for (const u of used) {
+          const to = sharedPathOf(ed, u.asset.path);
+          const name = await freeName(tx, ed.projectId, dirOf(to), to.slice(to.lastIndexOf('/') + 1),
+            (n) => (u.asset.lightweightPath ? renameDerived(u.asset.lightweightPath.slice(u.asset.lightweightPath.lastIndexOf('/') + 1), `${dirOf(to)}/${n}`, u.asset.mediaKind) : null));
+          await moveAsset(tx, u.asset, `${dirOf(to)}/${name}`);
+          // The takes are no longer pointers: the file is shared now, and stays where it is.
+          await tx.update(clip).set({ sourceClipId: null }).where(eq(clip.assetId, u.asset.id));
+        }
+      } else if (mode === 'remove' && used.length) {
+        const who = (await tx.select({ name: user.displayName }).from(user).where(eq(user.id, request.account!.id)).limit(1))[0];
+        const now = new Date();
+        for (const u of used) {
+          gone.push(u.asset);
+          await tx.update(asset).set({ fileState: 'missing', updatedAt: now }).where(eq(asset.id, u.asset.id));
+          for (const cueId of u.cueIds) {
+            await tx.insert(note).values({
+              id: newUlid(), projectId: ed.projectId, authorUserId: request.account!.id, authorKind: 'user', type: 'comment',
+              textMd: `Removed by ${who?.name ?? 'user'} in the original: ${u.asset.path}`, cueId, createdAt: now,
+            });
+          }
+        }
+      }
+      // Files no other edition uses go with the edition.
+      const unused = files.filter((f) => !usedIds.has(f.id));
+      if (unused.length) {
+        await tx.delete(clip).where(inArray(clip.assetId, unused.map((f) => f.id)));
+        await tx.delete(asset).where(inArray(asset.id, unused.map((f) => f.id)));
+        gone.push(...unused);
+      }
+      await tx.delete(edition).where(eq(edition.id, ed.id));
+      dropFolder = editionFolderOf(ed);
+      await touchProject(tx, ed.projectId, request.account!.id);
+    });
+    // The disk follows once the rows are gone.
+    for (const a of gone) await removeFiles(a);
+    if (dropFolder) await blobStore().removeDir(projectId, dropFolder).catch(() => undefined);
+    return { ok: true };
   });
 
   /** The editions of a media project. An author sees all; another member only the editions with a role of theirs. */

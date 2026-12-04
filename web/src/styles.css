@@ -1109,3 +1109,4 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .round.open-ed { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; padding: 0; }
 .round.open-ed svg { width: 16px; height: 16px; }
 .form-grid { display: grid; gap: 10px; } .form-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); } .form-grid input, .form-grid select { font-size: 16px; }
+.used-files { max-height: 240px; overflow: auto; margin: 6px 0 10px; padding-left: 18px; } .used-files code { overflow-wrap: anywhere; }
