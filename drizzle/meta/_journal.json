@@ -155,6 +155,13 @@
       "when": 1796407301796,
       "tag": "0021_edition_member",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "5",
+      "when": 1796407350188,
+      "tag": "0022_character_edition",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,8 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { inTransaction, withDb, type Tx, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
-import { chapter, character, cue, lane, scene, segment } from '../db/schema.js';
+import { chapter, character, characterEdition, cue, lane, scene, segment } from '../db/schema.js';
+import { characterTextsIn, resolveEdition } from './editions.js';
 import { COLOUR_PATTERN, nextColour } from '../shared/palette.js';
 import { accessTo, accessToEntity, checkId } from './access.js';
 import { deleteTargetNotes } from './notes.js';
@@ -95,8 +96,11 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
 
   app.get('/api/projects/:id/characters', auth, async (request) => {
     const projectId = checkId((request.params as { id: string }).id);
+    const wanted = (request.query as { edition?: string }).edition;
     return withDb(async (db) => {
       await accessTo(db, request.account!.id, projectId);
+      const ed = await resolveEdition(db, projectId, wanted);
+      const texts = await characterTextsIn(db, ed);
       const rows = await db
         .select()
         .from(character)
@@ -111,7 +115,13 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
         .where(eq(chapter.projectId, projectId))
         .groupBy(cue.characterId);
       const cueCount = new Map(counts.map((c) => [c.characterId, Number(c.cues)]));
-      return { characters: rows.map((r) => ({ ...characterView(r), cueCount: cueCount.get(r.id) ?? 0 })) };
+      return {
+        edition: ed.id,
+        characters: rows.map((r) => {
+          const t = texts.get(r.id);
+          return { ...characterView(r), ...(t ? { name: t.name, description: t.description, toTranslate: t.toTranslate } : {}), cueCount: cueCount.get(r.id) ?? 0 };
+        }),
+      };
     });
   });
 
@@ -141,11 +151,28 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
     const updateLanes = optBool(body, 'updateLanes') ?? false;
     const voiceDirection = optString(body, 'voiceDirection', 2000, { allowNull: true });
     const voiceSettings = 'voiceSettings' in body ? parseVoiceSettings(body.voiceSettings) : undefined;
+    const toTranslate = optBool(body, 'toTranslate');
+    const wantedEdition = body.edition ?? (request.query as { edition?: string }).edition;
     return inTransaction(async (tx) => {
       const access = await accessToEntity(tx, request.account!.id, 'character', id, { edit: true });
       const current = (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
+      const ed = wantedEdition === undefined ? null : await resolveEdition(tx, access.projectId, wantedEdition);
+      let translated: { name?: string; description?: string | null; toTranslate?: boolean } | null = null;
+      if (ed && !ed.isOriginal) {
+        // Name and description belong to the edition; the character row (and its folder) keep the original's.
+        const texts = (await characterTextsIn(tx, ed)).get(id)!;
+        const next = {
+          name: name ?? texts.name,
+          description: description !== undefined ? description : texts.description,
+          // Editing the texts translates them; the flag can also be set or cleared directly.
+          toTranslate: toTranslate ?? (name !== undefined || description !== undefined ? false : texts.toTranslate),
+        };
+        await tx.insert(characterEdition).values({ characterId: id, editionId: ed.id, ...next, updatedAt: new Date() })
+          .onDuplicateKeyUpdate({ set: { ...next, updatedAt: new Date() } });
+        translated = next;
+      }
       const set: Partial<typeof character.$inferInsert> = { updatedAt: new Date() };
-      if (name !== undefined && name !== current.name) {
+      if (!translated && name !== undefined && name !== current.name) {
         set.name = name;
         const others = await tx
           .select({ folder: character.folder, id: character.id })
@@ -154,7 +181,7 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
         set.folder = folderName(name, others.filter((o) => o.id !== id).map((o) => o.folder));
       }
       if (colour) set.defaultColour = colour;
-      if (description !== undefined) set.description = description;
+      if (!translated && description !== undefined) set.description = description;
       if (voiceDirection !== undefined) set.voiceDirection = voiceDirection || null;
       if (voiceSettings !== undefined) set.voiceSettings = voiceSettings;
       await tx.update(character).set(set).where(eq(character.id, id));
@@ -162,7 +189,8 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
         await tx.update(lane).set({ colour, updatedAt: new Date() }).where(eq(lane.characterId, id));
       }
       await touchProject(tx, access.projectId, request.account!.id);
-      return characterView((await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!);
+      const view = characterView((await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!);
+      return translated ? { ...view, name: translated.name, description: translated.description, toTranslate: translated.toTranslate } : view;
     });
   });
 

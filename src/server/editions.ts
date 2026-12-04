@@ -5,7 +5,8 @@
 import { and, asc, eq, notInArray, sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { edition, editionMember, project } from '../db/schema.js';
+import { character, characterEdition, edition, editionMember, project } from '../db/schema.js';
+import { HttpError } from './http.js';
 
 export type EditionRow = typeof edition.$inferSelect;
 
@@ -63,4 +64,38 @@ export type EditionRole = (typeof editionMember.$inferSelect)['role'];
 export async function editionRolesOf(q: Q, projectId: string, userId: string): Promise<{ editionId: string; role: EditionRole }[]> {
   return q.select({ editionId: editionMember.editionId, role: editionMember.role }).from(editionMember)
     .where(and(eq(editionMember.projectId, projectId), eq(editionMember.userId, userId)));
+}
+
+/**
+ * The edition a request works on: the one named (it must belong to the project), else the original, else the first.
+ * Throws 404 for an edition of another project.
+ */
+export async function resolveEdition(q: Q, projectId: string, wanted: unknown): Promise<EditionRow> {
+  if (typeof wanted === 'string' && wanted) {
+    const rows = await q.select().from(edition).where(and(eq(edition.id, wanted), eq(edition.projectId, projectId))).limit(1);
+    if (!rows[0]) throw new HttpError(404, 'not_found');
+    return rows[0];
+  }
+  const all = await editionsOf(q, projectId);
+  if (!all[0]) throw new HttpError(404, 'no_edition', 'This media project has no edition.');
+  return all[0];
+}
+
+/** A character's name and description as an edition shows them; toTranslate while the edition has not translated them. */
+export interface CharacterTexts { name: string; description: string | null; toTranslate: boolean }
+
+/** The translated texts of the project's characters in an edition (the original reads the character rows). */
+export async function characterTextsIn(q: Q, ed: EditionRow): Promise<Map<string, CharacterTexts>> {
+  const out = new Map<string, CharacterTexts>();
+  const base = await q.select({ id: character.id, name: character.name, description: character.description }).from(character)
+    .where(eq(character.projectId, ed.projectId));
+  for (const c of base) out.set(c.id, { name: c.name, description: c.description, toTranslate: false });
+  if (ed.isOriginal) return out;
+  const rows = await q.select().from(characterEdition).where(eq(characterEdition.editionId, ed.id));
+  for (const c of base) {
+    const r = rows.find((x) => x.characterId === c.id);
+    // No row yet (a character added after the edition was made): the original's text, waiting for translation.
+    out.set(c.id, r ? { name: r.name, description: r.description, toTranslate: r.toTranslate } : { name: c.name, description: c.description, toTranslate: true });
+  }
+  return out;
 }

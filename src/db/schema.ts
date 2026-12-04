@@ -299,6 +299,28 @@ export const character = mysqlTable(
   (t) => [uniqueIndex('character_project_folder_uq').on(t.projectId, t.folder)],
 );
 
+/**
+ * A character's translatable fields in an edition other than the original (Bible, section 5, Editions): characters
+ * are shared, their name and description are per edition. The original edition uses the character row itself.
+ * Library folders keep the original's name.
+ */
+export const characterEdition = mysqlTable(
+  'character_edition',
+  {
+    characterId: ulid('character_id')
+      .notNull()
+      .references(() => character.id, { onDelete: 'cascade' }),
+    editionId: ulid('edition_id')
+      .notNull()
+      .references(() => edition.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 100 }).notNull(),
+    description: text('description'),
+    toTranslate: boolean('to_translate').notNull().default(true), // until translated, the source's text shows in orange
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.characterId, t.editionId] }), index('character_edition_edition_idx').on(t.editionId)],
+);
+
 // ---- the tree: chapter > segment > scene / lane > cue > clip -------------------
 
 export const chapter = mysqlTable(
