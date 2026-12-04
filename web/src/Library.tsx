@@ -215,6 +215,8 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
       expand(to);
       await Promise.all([fetchList(from), fetchList(to)]);
       onAssetChanged();
+      // The file may come from another section of the Library (Edition, Project, Characters): they read again too.
+      window.dispatchEvent(new Event(LIBRARY_CHANGED));
     } catch (e) { onError(errorText(e)); }
   };
 
@@ -293,7 +295,17 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
   };
 
   return (
-    <div className={(root ? 'library' : 'panel-body library') + (title ? ' card lib-card' : '')}>
+    <div className={(root ? 'library' : 'panel-body library') + (title ? ' card lib-card' : '') + (hideRoot && dropOn === rootFolder.path ? ' drop' : '')}
+      // With its folder row hidden, the whole box takes files dropped on it (from another section, or from the computer).
+      onDragOver={hideRoot ? (e) => { if (!readOnly && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = e.dataTransfer.types.includes(MOVE_TYPE) ? 'move' : 'copy'; setDropOn(rootFolder.path); } } : undefined}
+      onDragLeave={hideRoot ? () => setDropOn(null) : undefined}
+      onDrop={hideRoot ? (e) => {
+        setDropOn(null);
+        if (readOnly || e.defaultPrevented) return;
+        const moving = e.dataTransfer.getData(MOVE_TYPE);
+        if (moving) { e.preventDefault(); try { const m = JSON.parse(moving) as { id: string; folder: string }; void moveFile(m.id, m.folder, rootFolder.path); } catch { /* not ours */ } }
+        else if (e.dataTransfer.files.length) { e.preventDefault(); void upload(rootFolder.path, e.dataTransfer.files); }
+      } : undefined}>
       {title && (
         <h2 className="card-head">
           <span>{title}</span>
