@@ -290,7 +290,12 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   // The lane of the cue open for audio editing is half as tall again, so the volume envelope has room; the others move down with a transition.
   const editId = audioEdit?.cueId ?? null;
   const editCue = editId ? scene.cues.find((c) => c.id === editId) : undefined;
-  const laneH = lanes.map((l) => (editCue && l.id === editCue.laneId ? Math.round(LANE_H * (COARSE ? 2.6 : 1.5)) : LANE_H));
+  // The height of the lane being edited is the person's to set (drag the grip at the bottom of its header): the taller, the finer the automation can be
+  // drawn, and it is the height every cue gets while its automation is edited.
+  const EDIT_MIN = Math.round(LANE_H * 1.5), EDIT_MAX = 800, EDIT_DEFAULT = Math.round(LANE_H * (COARSE ? 2.6 : 1.5));
+  const [editH, setEditH] = useLocalState('rs.editLaneH', 0);
+  const editLaneH = Math.max(EDIT_MIN, Math.min(EDIT_MAX, editH || EDIT_DEFAULT));
+  const laneH = lanes.map((l) => (editCue && l.id === editCue.laneId ? editLaneH : LANE_H));
   const laneTop = laneH.map((_, i) => RULER_H + laneH.slice(0, i).reduce((a, b) => a + b, 0));
   const totalH = RULER_H + laneH.reduce((a, b) => a + b, 0);
   // Opened from the script's menu for a cue of another scene: the playhead goes there, which shows that scene.
@@ -303,7 +308,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   useEffect(() => {
     if (!editId) return;
     const down = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest('.tl-cue.audio-edit, .tl-audio-panel, .menu, .backdrop')) onAudioEdit(null);
+      if (!(e.target as HTMLElement).closest('.tl-cue.audio-edit, .tl-audio-panel, .tl-lane-grip, .menu, .backdrop')) onAudioEdit(null);
     };
     document.addEventListener('pointerdown', down, true);
     return () => document.removeEventListener('pointerdown', down, true);
@@ -630,6 +635,14 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
+  const startLaneResize = (e: RPointerEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const y0 = e.clientY, h0 = editLaneH;
+    const move = (m: PointerEvent) => setEditH(Math.max(EDIT_MIN, Math.min(EDIT_MAX, Math.round(h0 + m.clientY - y0))));
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.classList.remove('resizing-v'); };
+    document.body.classList.add('resizing-v');
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
   const startLabelResize = (e: RPointerEvent) => {
     e.preventDefault(); e.stopPropagation();
     const x0 = e.clientX, w0 = labelW;
@@ -733,6 +746,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
                 <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />
                 <i style={{ background: laneColour(l.colour) }} /><span className="tl-label-title">{l.title}</span>
                 {(!readOnly || l.muted || l.solo) && ms}
+                {editCue?.laneId === l.id && <div className="tl-lane-grip" onPointerDown={startLaneResize} onDoubleClick={() => setEditH(0)} title="Drag to make the lane taller or shorter for editing the automation (double-click: the standard height)"><i /></div>}
               </div>;
             })}
             <div className="tl-label-grip" onPointerDown={startLabelResize} onDoubleClick={() => setLabelPref(0)} title="Drag to resize (double-click: fit the longest name)" />
