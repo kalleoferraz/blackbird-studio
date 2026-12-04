@@ -59,7 +59,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
         const open = !collapsed.includes(c.id);
         return (
           <div key={c.id} className="chapter">
-            <div className={'row-item chapter-row' + (over === c.id ? ' over' : '')} draggable={!readOnly && editing !== c.id}
+            <div className={'row-item chapter-row' + (over === c.id ? ' over' : '') + (c.toTranslate ? ' to-translate' : '')} title={c.toTranslate ? `${c.toTranslate} cue${c.toTranslate === 1 ? '' : 's'} to translate` : undefined} draggable={!readOnly && editing !== c.id}
               onDragStart={() => { drag.current = { kind: 'chapter', id: c.id }; }}
               onDragOver={(e) => { if (drag.current) { e.preventDefault(); setOver(c.id); } }} onDragLeave={() => setOver(null)}
               onDrop={() => onDropChapter(c)} onClick={() => editing !== c.id && toggle(c.id)}>
@@ -72,7 +72,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
               {!readOnly && <MenuButton className="more" items={chapterMenu(c, ci)} title="Chapter options">⋯</MenuButton>}
             </div>
             {open && c.segments.map((s, si) => (
-              <div key={s.id} className={'row-item segment-row' + (s.id === currentSegmentId ? ' current' : '') + (over === s.id ? ' over' : '')}
+              <div key={s.id} title={s.toTranslate ? `${s.toTranslate} cue${s.toTranslate === 1 ? '' : 's'} to translate` : undefined} className={'row-item segment-row' + (s.id === currentSegmentId ? ' current' : '') + (over === s.id ? ' over' : '') + (s.toTranslate ? ' to-translate' : '')}
                 draggable={!readOnly && editing !== s.id}
                 onDragStart={(e) => { e.stopPropagation(); drag.current = { kind: 'segment', id: s.id }; }}
                 onDragOver={(e) => { if (drag.current?.kind === 'segment') { e.preventDefault(); e.stopPropagation(); setOver(s.id); } }}

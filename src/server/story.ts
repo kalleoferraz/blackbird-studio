@@ -82,13 +82,15 @@ export async function storyOf(q: Q, editionId: string) {
   const segmentIds = segments.map((s) => s.id);
   const counts = segmentIds.length
     ? await q
-        .select({ segmentId: scene.segmentId, n: count(cue.id) })
+        .select({ segmentId: scene.segmentId, n: count(cue.id), todo: sql<number>`COALESCE(SUM(${cue.toTranslate}), 0)` })
         .from(scene)
         .leftJoin(cue, eq(cue.sceneId, scene.id))
         .where(inArray(scene.segmentId, segmentIds))
         .groupBy(scene.segmentId)
     : [];
   const cueCount = new Map(counts.map((c) => [c.segmentId, Number(c.n)]));
+  // Editions: how many cues of each segment wait for translation (chapters and segments show orange while any do).
+  const toTranslate = new Map(counts.map((c) => [c.segmentId, Number(c.todo)]));
   const introCount = chapters.filter((c) => c.introductory).length;
   return {
     edition: editionId,
@@ -98,9 +100,11 @@ export async function storyOf(q: Q, editionId: string) {
       index: indexLabel(c.position, c.introductory, introCount),
       title: c.title,
       introductory: c.introductory,
+      sourceId: c.sourceId,
+      toTranslate: segments.filter((s) => s.chapterId === c.id).reduce((n, s) => n + (toTranslate.get(s.id) ?? 0), 0),
       segments: segments
         .filter((s) => s.chapterId === c.id)
-        .map((s) => ({ id: s.id, position: s.position, title: s.title, cueCount: cueCount.get(s.id) ?? 0 })),
+        .map((s) => ({ id: s.id, position: s.position, title: s.title, cueCount: cueCount.get(s.id) ?? 0, sourceId: s.sourceId, toTranslate: toTranslate.get(s.id) ?? 0 })),
     })),
   };
 }

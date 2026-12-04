@@ -1127,3 +1127,4 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .cue .xlate.done { color: var(--muted); opacity: .35; } .cue .xlate.done:hover { opacity: .8; }
 .cue .xlate:disabled { cursor: default; }
 @media (max-width: 600px) { .cue .xlate { position: absolute; right: 2px; top: 2px; width: 24px; height: 24px; margin: 0; } }
+.story-index .to-translate .title, .story-index .to-translate .idx { color: var(--alert-text, #F26A3D); }
