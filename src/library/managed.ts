@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
-import { asset, chapter, character, project } from '../db/schema.js';
+import { asset, chapter, character, edition, project } from '../db/schema.js';
 import { blobStore } from '../storage/blob-store.js';
 import { cleanFileName } from './files.js';
 
@@ -18,7 +18,9 @@ export const isDocumentsRoot = (p: string) => p.toLowerCase() === DOCUMENTS.toLo
 const lower = (s: string) => s.toLowerCase();
 
 /** `Storyline` itself or anything below it (any letter case, as the library treats names case-insensitively). */
-export const isStoryline = (p: string) => lower(p) === lower(STORYLINE) || lower(p).startsWith(lower(STORYLINE) + '/');
+export const isStoryline = (p: string) => lower(p) === lower(STORYLINE) || lower(p).startsWith(lower(STORYLINE) + '/')
+  // An edition's Storyline (Editions/{folder}/Storyline) is managed the same way.
+  || /^editions\/[^/]+\/storyline(\/|$)/.test(lower(p));
 export const isCharactersRoot = (p: string) => lower(p) === lower(CHARACTERS);
 
 /** The library folder of a character; its profile picture is the file `Profile.<ext>` in it. */
@@ -112,4 +114,27 @@ export async function removeEmptyVoiceSampleFolders(log?: { info(o: unknown, m?:
     }
   }
   if (removed) log?.info({ removed }, 'Empty Voice Samples folders removed');
+}
+
+/** The folder of the editions other than the original, in the library (Bible, section 5, Editions). */
+export const EDITIONS = 'Editions';
+
+/** The Storyline folder of an edition: the root one for the original, `Editions/{folder}/Storyline` for the others. */
+export const storylineRootOf = (ed: { isOriginal: boolean; folder: string | null } | null | undefined): string =>
+  !ed || ed.isOriginal || !ed.folder ? STORYLINE : `${EDITIONS}/${ed.folder}/${STORYLINE}`;
+
+/** Each edition's Storyline folder, by edition id (null: chapters made before editions use the root one). */
+export async function storylineRootsOf(q: Q, projectId: string): Promise<Map<string | null, string>> {
+  const rows = await q.select({ id: edition.id, isOriginal: edition.isOriginal, folder: edition.folder }).from(edition).where(eq(edition.projectId, projectId));
+  const m = new Map<string | null, string>([[null, STORYLINE]]);
+  for (const r of rows) m.set(r.id, storylineRootOf(r));
+  return m;
+}
+
+/** The Storyline folder a library path is in (the root one or an edition's), or null. */
+export function storylineRootOfPath(path: string): string | null {
+  const l = lower(path);
+  if (l.startsWith(lower(STORYLINE) + '/')) return path.slice(0, STORYLINE.length);
+  const m = /^(Editions\/[^/]+\/Storyline)\//i.exec(path);
+  return m ? m[1]! : null;
 }

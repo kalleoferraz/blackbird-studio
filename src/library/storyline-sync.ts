@@ -7,14 +7,14 @@
  * one. Files no take uses stay where they are, except in a segment folder whose name changes (renameStorylineFolders:
  * a folder belongs to the segment whose takes use its files, or, when none do, the one its name agrees with).
  */
-import { and, eq, isNull, like } from 'drizzle-orm';
+import { and, eq, isNull, like, or } from 'drizzle-orm';
 import { inTransaction, withDb } from '../db/client.js';
 import type { Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { asset, chapter, clip, cue, project, scene, segment } from '../db/schema.js';
 import { blobStore, PATH_MAX } from '../storage/blob-store.js';
 import { dirOf, join, renameDerived, splitName, type AssetRow } from './files.js';
-import { STORYLINE, chapterIndexLabel, introCountsOf } from './managed.js';
+import { EDITIONS, STORYLINE, chapterIndexLabel, introCountsOf, storylineRootOfPath, storylineRootsOf } from './managed.js';
 import { migratedTakeName, sanitizePart, sceneFolder, storylineFolder } from './storyline.js';
 
 const lower = (s: string) => s.toLowerCase();
@@ -27,15 +27,19 @@ async function folderNames(q: Q, projectId: string): Promise<Map<string, { folde
     .innerJoin(chapter, eq(chapter.id, segment.chapterId))
     .where(eq(chapter.projectId, projectId));
   const intros = await introCountsOf(q, projectId);
+  const roots = await storylineRootsOf(q, projectId);
   return new Map(rows.map((r) => {
     const index = chapterIndexLabel(r.chapterPos, r.intro, intros.get(r.editionId) ?? 0);
-    const short = [STORYLINE, `${index} - ${sanitizePart(r.chapterTitle)}`, `${String(r.segPos).padStart(2, '0')} - ${sanitizePart(r.segTitle)}`].join('/');
-    return [r.id, { folder: storylineFolder(index, r.chapterTitle, r.segPos, r.segTitle), short }];
+    const root = roots.get(r.editionId) ?? STORYLINE;
+    const short = [root, `${index} - ${sanitizePart(r.chapterTitle)}`, `${String(r.segPos).padStart(2, '0')} - ${sanitizePart(r.segTitle)}`].join('/');
+    return [r.id, { folder: storylineFolder(index, r.chapterTitle, r.segPos, r.segTitle, root), short }];
   }));
 }
 
+/** The files of every Storyline: the root one and those of the editions (Editions/{folder}/Storyline). */
+const inAnyStoryline = () => or(like(asset.path, `${STORYLINE}/%`), like(asset.path, `${EDITIONS}/%/${STORYLINE}/%`));
 const filesInStoryline = (q: Q, projectId: string) =>
-  q.select().from(asset).where(and(eq(asset.projectId, projectId), like(asset.path, `${STORYLINE}/%`)));
+  q.select().from(asset).where(and(eq(asset.projectId, projectId), inAnyStoryline()));
 
 export interface StorylineState {
   names: Map<string, { folder: string; short: string }>;
@@ -54,7 +58,7 @@ export async function storylineState(q: Q, projectId: string): Promise<Storyline
     .innerJoin(asset, eq(asset.id, clip.assetId))
     .innerJoin(cue, eq(cue.id, clip.cueId))
     .innerJoin(scene, eq(scene.id, cue.sceneId))
-    .where(and(eq(asset.projectId, projectId), like(asset.path, `${STORYLINE}/%`), isNull(clip.sourceClipId)));
+    .where(and(eq(asset.projectId, projectId), inAnyStoryline(), isNull(clip.sourceClipId)));
   const votes = new Map<string, Map<string, number>>();
   for (const u of uses) {
     const key = lower(dirOf(u.path));
@@ -64,7 +68,8 @@ export async function storylineState(q: Q, projectId: string): Promise<Storyline
   }
   const owners = new Map<string, string>();
   for (const dir of new Set(files.map((f) => dirOf(f.path)))) {
-    if (dir.split('/').length !== 3) continue;
+    const root = storylineRootOfPath(dir);
+    if (!root || dir.slice(root.length + 1).split('/').length !== 2) continue;
     const key = lower(dir);
     const named = (id: string) => { const n = names.get(id); return !!n && (lower(n.folder) === key || lower(n.short) === key); };
     const users = [...(votes.get(key) ?? [])].sort((a, b) => b[1] - a[1]).map(([id]) => id);
@@ -119,7 +124,7 @@ async function relocate(q: Q, projectId: string, all: AssetRow[], wanted: Wanted
   /** Removes the folders left empty, deepest first, up to (not including) the Storyline folder. */
   const sweep = async (dirs: string[]) => {
     const all = new Set<string>();
-    for (let d of dirs) while (d.startsWith(STORYLINE + '/')) { all.add(d); d = dirOf(d); }
+    for (let d of dirs) { const root = storylineRootOfPath(d + '/x'); if (!root) continue; while (d.length > root.length && d.startsWith(root + '/')) { all.add(d); d = dirOf(d); } }
     for (const d of [...all].sort((x, y) => y.length - x.length)) {
       if (await blobs.removeEmptyDir(projectId, d)) undone.push(() => blobs.mkdir(projectId, d));
     }
@@ -186,12 +191,13 @@ export async function placeStorylineTakes(q: Q, projectId: string, segmentId?: s
     .innerJoin(segment, eq(segment.id, scene.segmentId))
     .innerJoin(chapter, eq(chapter.id, segment.chapterId))
     // Pointer takes never move a file: it stays where the edition that made it keeps it.
-    .where(and(eq(asset.projectId, projectId), like(asset.path, `${STORYLINE}/%`), isNull(clip.sourceClipId), segmentId ? eq(segment.id, segmentId) : undefined));
+    .where(and(eq(asset.projectId, projectId), inAnyStoryline(), isNull(clip.sourceClipId), segmentId ? eq(segment.id, segmentId) : undefined));
   if (uses.length === 0) return { undo: async () => undefined, moved: 0 };
   const intros = await introCountsOf(q, projectId);
+  const roots = await storylineRootsOf(q, projectId);
   const byAsset = new Map<string, { folders: string[]; origin: string }>();
   for (const u of uses) {
-    const folder = `${storylineFolder(chapterIndexLabel(u.chapterPos, u.intro, intros.get(u.editionId) ?? 0), u.chapterTitle, u.segPos, u.segTitle)}/${sceneFolder(u.scenePos, u.sceneLabel)}`;
+    const folder = `${storylineFolder(chapterIndexLabel(u.chapterPos, u.intro, intros.get(u.editionId) ?? 0), u.chapterTitle, u.segPos, u.segTitle, roots.get(u.editionId) ?? STORYLINE)}/${sceneFolder(u.scenePos, u.sceneLabel)}`;
     const e = byAsset.get(u.assetId) ?? { folders: [], origin: u.origin };
     e.folders.push(folder);
     byAsset.set(u.assetId, e);

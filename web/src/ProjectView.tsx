@@ -196,6 +196,7 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError,
   const open = (e: Edition) => { chooseEdition(projectId, e.id); go(`/p/${projectId}/s`); };
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<Edition | null>(null);
+  const [editingEd, setEditingEd] = useState<Edition | null>(null);
   const coverInput = useRef<HTMLInputElement>(null);
   const coverFor = useRef<Edition | null>(null);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(''); await onChange(); } catch (x) { setError(errorText(x)); } };
@@ -220,9 +221,10 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError,
               <td>{ago(e.lastEditedAt ?? null)}</td>
               <td className="ed-actions">
                 <button className="round open-ed" title={`Open the script of ${e.title}`} aria-label={`Open the script of ${e.title}`} onClick={() => open(e)}><QuillIcon /></button>
-                {!e.isOriginal && author && <MenuButton className="ed-menu" title="Edition cover" items={[
-                  { label: e.coverAssetId ? 'Replace cover…' : 'Add cover…', onClick: () => pickCover(e) },
-                  ...(e.coverAssetId ? [
+                {author && <MenuButton className="ed-menu" title="Edition options" items={[
+                  { label: 'Edit…', onClick: () => setEditingEd(e) },
+                  ...(e.isOriginal ? [] : [{ label: e.coverAssetId ? 'Replace cover…' : 'Add cover…', onClick: () => pickCover(e) }]),
+                  ...(!e.isOriginal && e.coverAssetId ? [
                     { label: 'Use as project cover', onClick: () => void act(() => api('POST', `/api/editions/${e.id}/cover/use-for-project`)) },
                     { label: 'Remove cover', onClick: () => void act(() => api('DELETE', `/api/editions/${e.id}/cover`)) },
                   ] : []),
@@ -235,6 +237,8 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError,
       {author && <div className="row"><button onClick={() => setCreating(true)}>New Edition</button></div>}
       <input ref={coverInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
         onChange={(ev) => { const f = ev.target.files?.[0]; if (f) sendCover(f); ev.target.value = ''; }} />
+      {editingEd && <EditEditionDialog edition={editingEd} langs={langs} setError={setError}
+        onClose={() => setEditingEd(null)} onSaved={async () => { setEditingEd(null); await onChange(); }} />}
       {removing && <RemoveEditionDialog edition={removing} setError={setError}
         onClose={() => setRemoving(null)} onRemoved={async () => { setRemoving(null); await onChange(); }} />}
       {creating && <NewEditionDialog projectId={projectId} editions={editions} langs={langs} setError={setError}
@@ -318,6 +322,37 @@ function RemoveEditionDialog({ edition, onClose, onRemoved, setError }: {
           <button disabled={busy} onClick={() => void remove('keep')}>Keep these files</button>
           <button className="danger solid" disabled={busy} onClick={() => void remove('remove')}>Remove all</button></div>
       </>)}
+    </Dialog>
+  );
+}
+
+/** Title, subtitle, nickname and language of an edition; a new title or language renames its library folder. */
+function EditEditionDialog({ edition, langs, onClose, onSaved, setError }: {
+  edition: Edition; langs: Language[]; onClose: () => void; onSaved: () => Promise<void>; setError: (s: string) => void;
+}) {
+  const [title, setTitle] = useState(edition.title);
+  const [subtitle, setSubtitle] = useState(edition.subtitle ?? '');
+  const [nickname, setNickname] = useState(edition.nickname ?? '');
+  const [language, setLanguage] = useState(edition.language);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api('PATCH', `/api/editions/${edition.id}`, { title: title.trim(), subtitle: subtitle.trim() || null, nickname: nickname.trim() || null, language });
+      setError(''); await onSaved();
+    } catch (e) { setError(errorText(e)); setBusy(false); }
+  };
+  return (
+    <Dialog title="Edit edition" onClose={onClose}>
+      <div className="form-grid">
+        <label>Title<input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+        <label>Subtitle<input value={subtitle} maxLength={200} onChange={(e) => setSubtitle(e.target.value)} /></label>
+        <label>Nickname<input value={nickname} maxLength={200} onChange={(e) => setNickname(e.target.value)} /></label>
+        <label>Language<select value={language} onChange={(e) => setLanguage(e.target.value)}>
+          {langs.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.label} {l.name}</option>)}</select></label>
+      </div>
+      <div className="row end"><button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={busy || !title.trim()} onClick={() => void save()}>Save</button></div>
     </Dialog>
   );
 }

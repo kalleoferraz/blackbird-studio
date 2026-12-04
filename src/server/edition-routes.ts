@@ -166,6 +166,46 @@ export function registerEditionRoutes(app: FastifyInstance): void {
     return reply.code(201).send(editionView(made, { size: 0, lastEditedAt: null }));
   });
 
+  /** Changes an edition's title, subtitle, nickname or language; a new title or language renames its library folder. */
+  app.patch('/api/editions/:id', { ...auth, bodyLimit: 8192 }, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    const title = 'title' in body ? reqString(body, 'title', 200) : undefined;
+    const subtitle = optString(body, 'subtitle', 200, { allowNull: true });
+    const nickname = optString(body, 'nickname', 200, { allowNull: true });
+    const language = 'language' in body ? reqString(body, 'language', 16) : undefined;
+    if (language !== undefined && !languageProfile(language)) throw badRequest('invalid_language');
+    let move: { projectId: string; from: string; to: string } | null = null;
+    const out = await inTransaction(async (tx) => {
+      const ed = await editable(tx, request.account!.id, id);
+      const set: Partial<EditionRow> = { updatedAt: new Date() };
+      if (title !== undefined) set.title = title;
+      if (subtitle !== undefined) set.subtitle = subtitle || null;
+      if (nickname !== undefined) set.nickname = nickname || null;
+      if (language !== undefined) set.language = language;
+      if (!ed.isOriginal && ed.folder && (title !== undefined || language !== undefined)) {
+        const folder = await editionFolderName(tx, ed.projectId, language ?? ed.language, title ?? ed.title, ed.id);
+        if (folder !== ed.folder) {
+          set.folder = folder;
+          const from = `${EDITIONS_ROOT}/${ed.folder}`, to = `${EDITIONS_ROOT}/${folder}`;
+          // The files' paths follow the folder (master and lightweight copy); the disk is renamed after the commit.
+          for (const col of ['path', 'lightweight_path'] as const) {
+            const c = sql.raw('`' + col + '`');
+            await tx.execute(sql`UPDATE ${asset} SET ${c} = CONCAT(${to}, SUBSTRING(${c}, ${from.length + 1}))
+              WHERE ${asset.projectId} = ${ed.projectId} AND ${c} LIKE ${from.replace(/[\\%_]/g, '\\$&') + '/%'}`);
+          }
+          move = { projectId: ed.projectId, from, to };
+        }
+      }
+      await tx.update(edition).set(set).where(eq(edition.id, ed.id));
+      await touchProject(tx, ed.projectId, request.account!.id);
+      return (await tx.select().from(edition).where(eq(edition.id, ed.id)).limit(1))[0]!;
+    });
+    const m = move as { projectId: string; from: string; to: string } | null;
+    if (m) await blobStore().rename(m.projectId, m.from, m.to).catch((e) => request.log.error(e));
+    return editionView(out);
+  });
+
   /** What removing an edition would touch: the files of it that other editions use. */
   app.get('/api/editions/:id/removal', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);

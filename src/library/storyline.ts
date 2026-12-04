@@ -10,9 +10,9 @@
 import { introCountOf } from './managed.js';
 import { and, count, eq, inArray, like } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
-import { asset, chapter, clip, cue, lane, scene, segment } from '../db/schema.js';
+import { asset, chapter, clip, cue, edition, lane, scene, segment } from '../db/schema.js';
 import { notFound } from '../server/http.js';
-import { STORYLINE, chapterIndexLabel } from './managed.js';
+import { STORYLINE, chapterIndexLabel, storylineRootOf } from './managed.js';
 
 const PART_MAX = 10;
 /** The cue's text gets more room, so a take's file name says which line it is. */
@@ -38,8 +38,8 @@ export function sanitizePart(input: string, max = PART_MAX): string {
 const two = (n: number) => String(n).padStart(2, '0');
 
 /** The folder of a segment's takes. `chapterIndex` is the label of chapterIndexLabel. */
-export const storylineFolder = (chapterIndex: string, chapterTitle: string, segmentNo: number, segmentTitle: string): string => [
-  STORYLINE,
+export const storylineFolder = (chapterIndex: string, chapterTitle: string, segmentNo: number, segmentTitle: string, root: string = STORYLINE): string => [
+  root,
   `${chapterIndex} - ${sanitizePart(chapterTitle, TITLE_PART_MAX)}`,
   `${two(segmentNo)} - ${sanitizePart(segmentTitle, TITLE_PART_MAX)}`,
 ].join('/');
@@ -91,12 +91,15 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
         intro: chapter.introductory,
         projectId: chapter.projectId,
         editionId: chapter.editionId,
+        edIsOriginal: edition.isOriginal,
+        edFolder: edition.folder,
       })
       .from(cue)
       .innerJoin(lane, eq(lane.id, cue.laneId))
       .innerJoin(scene, eq(scene.id, cue.sceneId))
       .innerJoin(segment, eq(segment.id, scene.segmentId))
       .innerJoin(chapter, eq(chapter.id, segment.chapterId))
+      .leftJoin(edition, eq(edition.id, chapter.editionId))
       .where(eq(cue.id, cueId))
       .limit(1)
   )[0];
@@ -104,7 +107,9 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
   const introCount = await introCountOf(q, row.editionId, row.projectId);
   const sec = Math.floor(row.startMs / 1000);
   const mmss = two(Math.floor(sec / 60)) + two(sec % 60);
-  const folder = `${storylineFolder(chapterIndexLabel(row.chapterPos, row.intro, introCount), row.chapterTitle, row.segPos, row.segTitle)}/${sceneFolder(row.scenePos, row.sceneLabel)}`;
+  // An edition other than the original keeps its takes in its own Storyline, under Editions/ (Bible, section 5, Editions).
+  const root = storylineRootOf(row.edIsOriginal === null ? null : { isOriginal: !!row.edIsOriginal, folder: row.edFolder });
+  const folder = `${storylineFolder(chapterIndexLabel(row.chapterPos, row.intro, introCount), row.chapterTitle, row.segPos, row.segTitle, root)}/${sceneFolder(row.scenePos, row.sceneLabel)}`;
   const head = `${mmss}.${kind}`;
   const tail = ` - ${sanitizePart(row.lane)} - ${sanitizePart(row.text, TEXT_PART_MAX)}`;
   const origins = kind === 'R' ? ['human-recorded'] as const : kind === 'U' ? ['uploaded'] as const : ['generated', 'voice-converted'] as const;
