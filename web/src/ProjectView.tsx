@@ -8,7 +8,7 @@ import { chooseEdition } from './edition.ts';
 import { ago, formatBytes } from './format.ts';
 import { BlackbirdIcon } from './Brand.tsx';
 import { AccountMenu } from './AccountMenu.tsx';
-import { Confirm, Dialog, errorText, Message } from './ui.tsx';
+import { Confirm, Dialog, MenuButton, errorText, Message } from './ui.tsx';
 import { RestoreLibrary } from './RestoreLibrary.tsx';
 import { CoverCropDialog } from './CoverCrop.tsx';
 
@@ -70,7 +70,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
           <button className="primary open-script" onClick={() => go(`/p/${p.id}/s`)}>Open script</button>
         </div>
       </section>
-      <EditionsPanel projectId={p.id} editions={editions} author={author} langs={langs} onChange={load} setError={setError} />
+      <EditionsPanel projectId={p.id} editions={editions} author={author} langs={langs} onChange={load} setError={setError} coverId={p.coverAssetId} />
       <MembersPanel projectId={p.id} members={members} me={me} author={author} onChange={load} setError={setError} />
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
@@ -190,12 +190,20 @@ function DeleteProject({ p, onClose }: { p: ProjectCard; onClose: () => void }) 
 }
 
 /** The editions of the project: language, title, size and last edit, with a button that opens each one's script. */
-function EditionsPanel({ projectId, editions, author, langs, onChange, setError }: {
-  projectId: string; editions: Edition[]; author: boolean; langs: Language[]; onChange: () => Promise<void>; setError: (s: string) => void;
+function EditionsPanel({ projectId, editions, author, langs, onChange, setError, coverId }: {
+  projectId: string; editions: Edition[]; author: boolean; langs: Language[]; onChange: () => Promise<void>; setError: (s: string) => void; coverId: string | null;
 }) {
   const open = (e: Edition) => { chooseEdition(projectId, e.id); go(`/p/${projectId}/s`); };
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<Edition | null>(null);
+  const coverInput = useRef<HTMLInputElement>(null);
+  const coverFor = useRef<Edition | null>(null);
+  const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(''); await onChange(); } catch (x) { setError(errorText(x)); } };
+  const pickCover = (e: Edition) => { coverFor.current = e; coverInput.current?.click(); };
+  const sendCover = (f: File) => {
+    const e = coverFor.current;
+    if (e) void act(() => uploadFile('PUT', `/api/editions/${e.id}/cover?name=${encodeURIComponent(f.name)}`, f));
+  };
   return (
     <section className="card editions-card">
       <h2>Editions</h2>
@@ -205,18 +213,28 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError 
           <tbody>{editions.map((e) => (
             <tr key={e.id}>
               <td className="lang"><span className="flag" aria-hidden="true">{e.flag}</span> {e.languageLabel}</td>
-              <td><span className="ed-title">{e.title}</span>{e.isOriginal && <span className="ed-tag">original</span>}
-                {e.nickname && <div className="muted small">{e.nickname}</div>}</td>
+              <td className="ed-name">{e.coverAssetId ? <img className="ed-cover" src={assetUrl(e.coverAssetId, true)} alt="" /> : e.isOriginal && coverId ? <img className="ed-cover" src={assetUrl(coverId, true)} alt="" /> : <span className="ed-cover none" />}
+                <div><span className="ed-title">{e.title}</span>{e.isOriginal && <span className="ed-tag">original</span>}
+                {e.nickname && <div className="muted small">{e.nickname}</div>}</div></td>
               <td className="num">{formatBytes(e.sizeBytes ?? 0)}</td>
               <td>{ago(e.lastEditedAt ?? null)}</td>
               <td className="ed-actions">
                 <button className="round open-ed" title={`Open the script of ${e.title}`} aria-label={`Open the script of ${e.title}`} onClick={() => open(e)}><QuillIcon /></button>
+                {!e.isOriginal && author && <MenuButton className="ed-menu" title="Edition cover" items={[
+                  { label: e.coverAssetId ? 'Replace cover…' : 'Add cover…', onClick: () => pickCover(e) },
+                  ...(e.coverAssetId ? [
+                    { label: 'Use as project cover', onClick: () => void act(() => api('POST', `/api/editions/${e.id}/cover/use-for-project`)) },
+                    { label: 'Remove cover', onClick: () => void act(() => api('DELETE', `/api/editions/${e.id}/cover`)) },
+                  ] : []),
+                ]}>⋯</MenuButton>}
                 {author && <button className="danger" disabled={editions.length <= 1} title={editions.length <= 1 ? 'A project keeps at least one edition' : undefined}
                   onClick={() => setRemoving(e)}>Remove</button>}
               </td>
             </tr>))}</tbody>
         </table>)}
       {author && <div className="row"><button onClick={() => setCreating(true)}>New Edition</button></div>}
+      <input ref={coverInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
+        onChange={(ev) => { const f = ev.target.files?.[0]; if (f) sendCover(f); ev.target.value = ''; }} />
       {removing && <RemoveEditionDialog edition={removing} setError={setError}
         onClose={() => setRemoving(null)} onRemoved={async () => { setRemoving(null); await onChange(); }} />}
       {creating && <NewEditionDialog projectId={projectId} editions={editions} langs={langs} setError={setError}

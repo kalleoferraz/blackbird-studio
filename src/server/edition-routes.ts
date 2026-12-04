@@ -7,9 +7,10 @@ import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
 import { sanitizePart } from '../library/storyline.js';
-import { assetsUnder, dirOf, freeName, moveAsset, removeFiles, renameDerived, type AssetRow } from '../library/files.js';
+import { MAX_PICTURE, assetsUnder, detect, dirOf, findByHash, freeName, moveAsset, removeFiles, renameDerived, sha256, splitName, storeFile, type AssetRow } from '../library/files.js';
+import { coverStamp } from '../library/covers.js';
 import { blobStore } from '../storage/blob-store.js';
-import { asset, chapter, clip, cue, edition, note, scene, segment, user } from '../db/schema.js';
+import { asset, chapter, clip, cue, edition, note, project, scene, segment, user } from '../db/schema.js';
 import { languageProfile } from '../shared/languages.js';
 import { STORYLINE } from '../library/managed.js';
 import { accessTo, checkId } from './access.js';
@@ -243,6 +244,72 @@ export function registerEditionRoutes(app: FastifyInstance): void {
     for (const a of gone) await removeFiles(a);
     if (dropFolder) await blobStore().removeDir(projectId, dropFolder).catch(() => undefined);
     return { ok: true };
+  });
+
+  /** May this user change the edition (its cover)? The author, or an editor of that edition. */
+  const editable = async (q: Q, userId: string, editionId: string): Promise<EditionRow> => {
+    const ed = (await q.select().from(edition).where(eq(edition.id, editionId)).limit(1))[0];
+    if (!ed) throw notFound();
+    const access = await accessTo(q, userId, ed.projectId);
+    if (!(await mayCreateFrom(q, ed.projectId, userId, access.role, ed.id))) throw new HttpError(403, 'read_only', 'Only the author or an editor of this edition can change it.');
+    return ed;
+  };
+
+  /**
+   * An edition's cover: `cover.{ext}` in its folder (Bible, section 5, Editions). The original edition uses the
+   * project's cover. A replaced cover stays beside it as cover_{stamp}.{ext}.
+   */
+  app.put('/api/editions/:id/cover', { preHandler: authenticate(), bodyLimit: MAX_PICTURE + 4096 }, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const b = request.body;
+    if (!Buffer.isBuffer(b)) throw badRequest('invalid_body', 'Send the image as the request body.');
+    const name = String((request.query as { name?: string }).name ?? 'cover');
+    return withDb(async (db) => {
+      const ed = await editable(db, request.account!.id, id);
+      const folder = editionFolderOf(ed);
+      if (!folder) throw new HttpError(409, 'original_uses_project_cover', "The original edition uses the project's cover.");
+      const d = await detect(name, b);
+      if (d.kind !== 'image') throw new HttpError(415, 'unsupported_type', 'Choose a JPEG, PNG, WebP, SVG or GIF image.');
+      const dup = await findByHash(db, ed.projectId, sha256(b));
+      if (dup && dup.id === ed.coverAssetId) return { coverAssetId: dup.id, changed: false };
+      if (dup) throw new HttpError(409, 'already_in_library', `This image is already in the library at ${dup.path}.`, { path: dup.path });
+      const cur = ed.coverAssetId ? (await db.select().from(asset).where(eq(asset.id, ed.coverAssetId)).limit(1))[0] : undefined;
+      if (cur) {
+        await db.update(edition).set({ coverAssetId: null }).where(eq(edition.id, ed.id));
+        const target = `${dirOf(cur.path)}/cover_${coverStamp(new Date())}${splitName(cur.path).ext}`;
+        const free = await freeName(db, ed.projectId, dirOf(target), target.slice(target.lastIndexOf('/') + 1), () => null);
+        await moveAsset(db, cur, `${dirOf(target)}/${free}`);
+      }
+      const stored = await storeFile(db, { projectId: ed.projectId, folder, name: `cover${d.ext}`, data: b, only: ['image'], exactName: true, maxBytes: MAX_PICTURE });
+      await db.update(edition).set({ coverAssetId: stored.asset.id, updatedAt: new Date() }).where(eq(edition.id, ed.id));
+      await touchProject(db, ed.projectId, request.account!.id);
+      return { coverAssetId: stored.asset.id, changed: true };
+    });
+  });
+
+  app.delete('/api/editions/:id/cover', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const ed = await editable(db, request.account!.id, id);
+      await db.update(edition).set({ coverAssetId: null, updatedAt: new Date() }).where(eq(edition.id, ed.id));
+      await touchProject(db, ed.projectId, request.account!.id);
+      return { ok: true };
+    });
+  });
+
+  /** The project's cover becomes an edition's cover (the author). */
+  app.post('/api/editions/:id/cover/use-for-project', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const ed = (await db.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
+      if (!ed) throw notFound();
+      const access = await accessTo(db, request.account!.id, ed.projectId, { edit: true });
+      if (access.role !== 'author') throw new HttpError(403, 'read_only', 'Only an author can change the project cover.');
+      if (!ed.coverAssetId) throw new HttpError(409, 'no_cover', 'This edition has no cover.');
+      await db.update(project).set({ coverAssetId: ed.coverAssetId, coverCrop: null, updatedAt: new Date() }).where(eq(project.id, ed.projectId));
+      await touchProject(db, ed.projectId, request.account!.id);
+      return { coverAssetId: ed.coverAssetId };
+    });
   });
 
   /** The editions of a media project. An author sees all; another member only the editions with a role of theirs. */

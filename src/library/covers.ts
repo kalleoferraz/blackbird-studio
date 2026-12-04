@@ -25,6 +25,11 @@ async function currentCover(q: Q, projectId: string): Promise<AssetRow | undefin
  * same minute: it is deleted instead (it is used by nothing else). Returns the name it was moved to, or null.
  */
 async function retire(q: Q, projectId: string, current: AssetRow, now: Date): Promise<string | null> {
+  // A cover chosen from elsewhere in the library (an edition's cover) is only let go: the file stays where it is.
+  if (current.path.includes('/') || !/^cover\./i.test(current.path)) {
+    await q.update(project).set({ coverAssetId: null }).where(eq(project.id, projectId));
+    return null;
+  }
   const { ext } = splitName(current.path);
   const target = `cover_${coverStamp(now)}${ext}`;
   const takenHere = (await q.select().from(asset).where(eq(asset.projectId, projectId))).some((a) => a.path.toLowerCase() === target.toLowerCase());
