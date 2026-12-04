@@ -573,6 +573,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             readOnly: !!readOnly, saving, status: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), onSnapshot: () => void saveSnapshot(), onIntegrations: () => setIntegrations(true),
             onProject: () => go(`/p/${projectId}`), onProjects: () => go('/'), onAccount, onLogout })}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+            {project.dirtySince && project.changesSinceSnapshot > 0 && <span className="burger-badge" title={`${project.changesSinceSnapshot} saved change${project.changesSinceSnapshot === 1 ? '' : 's'} since the last snapshot`}>{project.changesSinceSnapshot > 99 ? '99+' : project.changesSinceSnapshot}</span>}
           </MenuButton>
         </header>
       ) : (
@@ -580,7 +581,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
         <a href={`#/p/${projectId}`}>{project.title}</a>
         {project.subtitle && <span className="topbar-sub" title={project.subtitle}>{project.subtitle}</span>}<span className="grow" />
-        <span className="muted small">{project.dirtySince ? 'Unsaved changes' : `Snapshot ${ago(project.lastSnapshotAt)}`}{readOnly && ' · view only'}</span>
+        {readOnly && <span className="muted small">view only</span>}
         {editionPicker}
         <MenuButton className="m-menu" title="Menu" items={[
           { label: 'Project Overview', onClick: () => go(`/p/${projectId}`) },
@@ -591,6 +592,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           'sep', ...accountItems(onAccount, onLogout),
         ]}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+            {project.dirtySince && project.changesSinceSnapshot > 0 && <span className="burger-badge" title={`${project.changesSinceSnapshot} saved change${project.changesSinceSnapshot === 1 ? '' : 's'} since the last snapshot`}>{project.changesSinceSnapshot > 99 ? '99+' : project.changesSinceSnapshot}</span>}
         </MenuButton>
       </header>)}
       {capture.target && <RecordCuePanel {...capture.panel} />}

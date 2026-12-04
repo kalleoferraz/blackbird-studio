@@ -1117,3 +1117,6 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .edition-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
 @media (max-width: 900px) { .edition-label { display: none; } }
 @media (max-width: 600px) { .edition-pick { margin: 0 4px; } .edition-pick select { max-width: 38vw; font-size: 14px; } }
+/* Saves not in a snapshot yet: a small badge at the lower left of the burger menu. */
+.m-menu { position: relative; }
+.burger-badge { position: absolute; left: -4px; bottom: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--alert); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
