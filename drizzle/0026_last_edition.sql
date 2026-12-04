@@ -1,0 +1,1 @@
+ALTER TABLE `membership` ADD `last_edition_id` char(26) character set ascii collate ascii_bin;

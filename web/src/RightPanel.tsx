@@ -1,6 +1,7 @@
 import { ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
+import { editionParam } from './edition.ts';
 import { LibraryPanel, type FileCue, type LibFocus } from './Library.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { CharacterNoteIcons, useNotes } from './notesContext.tsx';
@@ -84,7 +85,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
     try {
       const body = { name: name.trim(), colour, description: description.trim() || null };
       const saved = current
-        ? await api<Character>('PATCH', `/api/characters/${current.id}`, { ...body, ...(updateLanes !== undefined ? { updateLanes } : {}) })
+        ? await api<Character>('PATCH', `/api/characters/${current.id}${editionParam(projectId)}`, { ...body, ...(updateLanes !== undefined ? { updateLanes } : {}) })
         : await api<Character>('POST', `/api/projects/${projectId}/characters`, body);
       let result = saved;
       if (file) {

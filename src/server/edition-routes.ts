@@ -10,7 +10,7 @@ import { sanitizePart } from '../library/storyline.js';
 import { MAX_PICTURE, assetsUnder, detect, dirOf, findByHash, freeName, moveAsset, removeFiles, renameDerived, sha256, splitName, storeFile, type AssetRow } from '../library/files.js';
 import { coverStamp } from '../library/covers.js';
 import { blobStore } from '../storage/blob-store.js';
-import { asset, chapter, clip, cue, edition, note, project, scene, segment, user } from '../db/schema.js';
+import { asset, chapter, clip, cue, edition, membership, note, project, scene, segment, user } from '../db/schema.js';
 import { languageProfile } from '../shared/languages.js';
 import { STORYLINE } from '../library/managed.js';
 import { accessTo, checkId } from './access.js';
@@ -323,7 +323,23 @@ export function registerEditionRoutes(app: FastifyInstance): void {
         eds = eds.filter((e) => mine.has(e.id));
       }
       const { sizes, last } = await editionFacts(db, id, eds);
-      return { editions: eds.map((e) => editionView(e, { size: sizes.get(e.id) ?? 0, lastEditedAt: last.get(e.id) ?? null })) };
+      const m = (await db.select({ last: membership.lastEditionId }).from(membership)
+        .where(and(eq(membership.userId, request.account!.id), eq(membership.projectId, id))).limit(1))[0];
+      const chosen = eds.find((e) => e.id === m?.last)?.id ?? null;
+      return { chosen, editions: eds.map((e) => editionView(e, { size: sizes.get(e.id) ?? 0, lastEditedAt: last.get(e.id) ?? null })) };
+    });
+  });
+
+  /** Remembers the edition this member last chose in the script. */
+  app.put('/api/projects/:id/edition-choice', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const editionId = checkId(asBody(request.body).edition);
+    return withDb(async (db) => {
+      const access = await accessTo(db, request.account!.id, id);
+      const ed = await resolveEdition(db, id, editionId);
+      if (access.role !== 'author' && !(await editionRolesOf(db, id, request.account!.id)).some((r) => r.editionId === ed.id)) throw notFound();
+      await db.update(membership).set({ lastEditionId: ed.id }).where(and(eq(membership.userId, request.account!.id), eq(membership.projectId, id)));
+      return { chosen: ed.id };
     });
   });
 }

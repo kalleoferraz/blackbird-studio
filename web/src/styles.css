@@ -1111,3 +1111,9 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .form-grid { display: grid; gap: 10px; } .form-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); } .form-grid input, .form-grid select { font-size: 16px; }
 .used-files { max-height: 240px; overflow: auto; margin: 6px 0 10px; padding-left: 18px; } .used-files code { overflow-wrap: anywhere; }
 .ed-name { display: flex; gap: 10px; align-items: center; } .ed-cover { width: 34px; height: 44px; object-fit: cover; border-radius: 4px; flex: none; } .ed-cover.none { display: inline-block; border: 1px dashed var(--line); }
+/* The edition drop-down, left of the burger menu; its label goes first when space is short. */
+.edition-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0 8px; }
+.edition-pick select { max-width: min(42vw, 360px); min-width: 0; text-overflow: ellipsis; }
+.edition-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+@media (max-width: 900px) { .edition-label { display: none; } }
+@media (max-width: 600px) { .edition-pick { margin: 0 4px; } .edition-pick select { max-width: 38vw; font-size: 14px; } }

@@ -3,7 +3,8 @@ import { api, assetUrl, uploadFile } from './api.ts';
 import { go, unsaved } from './App.tsx';
 import { DocumentsIndex } from './DocumentsIndex.tsx';
 import { DocumentView, type LiveText } from './DocumentView.tsx';
-import type { Character, DocGroup, DocSpot, LibListing, Me, NoteFocus, NoteItem, NoteRequest, NoteTargetKind, ProjectCard, ReferenceItem, SegmentContent, Story } from './types.ts';
+import type { Character, DocGroup, DocSpot, Edition, LibListing, Me, NoteFocus, NoteItem, NoteRequest, NoteTargetKind, ProjectCard, ReferenceItem, SegmentContent, Story } from './types.ts';
+import { chooseEdition, chosenEdition, editionParam } from './edition.ts';
 import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
@@ -40,7 +41,9 @@ const STRIP = 44;
 
 export function ScriptView({ me, projectId, segmentId: routeSegment, docId: routeDoc, onAccount, onLogout }: { me: Me; projectId: string; segmentId?: string; docId?: string; onAccount: () => void; onLogout: () => void }) {
   // The open views (script views and documents), kept in the browser per project. The address follows the one shown.
-  const viewsKey = `rs.tabs.${projectId}`;
+  // Views and the resume point are kept per edition: each edition has its own chapters and segments.
+  const editionNow = chosenEdition(projectId);
+  const viewsKey = `rs.tabs.${projectId}${editionNow ? `.${editionNow}` : ''}`;
   const [saved0] = useState(() => { let raw: string | null = null; try { raw = localStorage.getItem(viewsKey); } catch { /* ignore */ } return { raw, ...readViews(raw) }; });
   const [views, setViews] = useState<Views>(() => applyAddress({ tabs: saved0.tabs, active: saved0.active, lastScript: saved0.lastScript, recent: saved0.recent }, routeSegment, routeDoc));
   const viewsRef = useRef(views); viewsRef.current = views;
@@ -149,12 +152,34 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   // The Characters tab lists the most used first. The order is taken once, when the page loads the list, and kept after that.
   const charOrder = useRef<{ projectId: string; ids: string[] } | null>(null);
   const loadCharacters = useCallback(async () => {
-    const list = (await api<{ characters: Character[] }>('GET', `/api/projects/${projectId}/characters`)).characters;
+    const list = (await api<{ characters: Character[] }>('GET', `/api/projects/${projectId}/characters${editionParam(projectId)}`)).characters;
     if (charOrder.current?.projectId !== projectId) charOrder.current = { projectId, ids: cueCountOrder(list) };
     setCharacters(list);
   }, [projectId]);
   const panelCharacters = useMemo(() => inOrder(characters, charOrder.current?.ids ?? []), [characters]);
-  const loadStory = useCallback(async () => setStory(await api<Story>('GET', `/api/projects/${projectId}/story`)), [projectId]);
+  const loadStory = useCallback(async () => setStory(await api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)), [projectId]);
+  // The editions the user can open, and the one shown: the browser's last choice, else the one remembered for the user.
+  const [editions, setEditions] = useState<Edition[]>([]);
+  useEffect(() => {
+    void api<{ editions: Edition[]; chosen: string | null }>('GET', `/api/projects/${projectId}/editions`).then((r) => {
+      setEditions(r.editions);
+      const mine = chosenEdition(projectId);
+      const want = mine && r.editions.some((e) => e.id === mine) ? mine : r.chosen ?? r.editions[0]?.id ?? null;
+      if (want && want !== mine) chooseEdition(projectId, want); // shows the script in that edition
+    }).catch(() => undefined);
+  }, [projectId]);
+  const switchEdition = (id: string) => {
+    if (id === editionNow) return;
+    void api('PUT', `/api/projects/${projectId}/edition-choice`, { edition: id }).catch(() => undefined);
+    chooseEdition(projectId, id);
+  };
+  const editionPicker = editions.length > 0 && (
+    <label className="edition-pick" title="The edition shown">
+      <span className="edition-label">Edition:</span>
+      <select value={editionNow ?? ''} onChange={(e) => switchEdition(e.target.value)}>
+        {editions.map((e) => <option key={e.id} value={e.id}>{e.flag} {e.languageLabel} - {e.title}{e.nickname ? ` (${e.nickname})` : ''}</option>)}
+      </select>
+    </label>);
 
   // A new chapter or segment title or order renames the Storyline folders: the Library reads them again.
   const folderKey = story ? JSON.stringify(story.chapters.map((c) => [c.index, c.title, c.segments.map((s) => [s.id, s.title])])) : '';
@@ -180,7 +205,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
   // Where the script stopped last time (the playhead's place), kept in the browser per project: opening the project returns
   // there. Saved views carry each its own place instead.
-  const resumeKey = `rs.resume.${projectId}`;
+  const resumeKey = `rs.resume.${projectId}${editionNow ? `.${editionNow}` : ''}`;
   const resume = useRef<Pos | null>((() => { if (saved0.raw) return null; try { const r = JSON.parse(localStorage.getItem(resumeKey) ?? 'null'); return r && typeof r.segmentId === 'string' && Number.isFinite(r.scene) && Number.isFinite(r.ms) ? (r as Pos) : null; } catch { return null; } })());
   // A script view without a segment, or with one that is gone, shows the one the script stopped in, or the first one.
   useEffect(() => {
@@ -540,6 +565,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
           <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>
             {(mview !== 'script' || readOnly) && <span>{mview === 'script' ? 'view only' : project.title + (readOnly ? ' · view only' : '')}</span>}</div>
+          {editionPicker}
           <MenuButton className="m-menu" title="Menu" items={mobileMenu(mview, (v) => {
               if (v === 'characters' && mview === 'characters' && dialog) closeEditor(!!dialog.then);
               else { showView(v); if (v === 'script' && docId) closeDocument(); }
@@ -555,6 +581,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <a href={`#/p/${projectId}`}>{project.title}</a>
         {project.subtitle && <span className="topbar-sub" title={project.subtitle}>{project.subtitle}</span>}<span className="grow" />
         <span className="muted small">{project.dirtySince ? 'Unsaved changes' : `Snapshot ${ago(project.lastSnapshotAt)}`}{readOnly && ' · view only'}</span>
+        {editionPicker}
         <MenuButton className="m-menu" title="Menu" items={[
           { label: 'Project Overview', onClick: () => go(`/p/${projectId}`) },
           { label: 'All projects', onClick: () => go('/') },

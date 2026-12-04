@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, setUnauthorizedHandler } from './api.ts';
+import { chosenEdition } from './edition.ts';
 import type { Me } from './types.ts';
 import { Login, ChangePassword } from './Login.tsx';
 import { Admin } from './Admin.tsx';
@@ -29,6 +30,9 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [route, setRoute] = useState<Route>(() => parse(location.hash));
   const [account, setAccount] = useState(false);
+  // Switching the edition shows the script anew, in that edition (the views are kept per edition).
+  const [, setEditionTick] = useState(0);
+  useEffect(() => { const h = () => setEditionTick((n) => n + 1); window.addEventListener('edition-changed', h); return () => window.removeEventListener('edition-changed', h); }, []);
 
   const load = useCallback(async () => {
     try { setMe(await api<Me>('GET', '/api/me')); } catch { setMe(null); }
@@ -56,7 +60,7 @@ export function App() {
   if (account) return <ChangePassword onDone={(m) => { setMe(m); setAccount(false); }} onCancel={() => setAccount(false)} />;
 
   if (me.user.isAdmin) return <Admin me={me} onLogout={logout} />;
-  if (route.name === 'script' && route.projectId) return <ScriptView key={route.projectId} me={me} projectId={route.projectId} segmentId={route.segmentId} docId={route.docId} onAccount={() => { if (mayLeave()) { unsaved.docs.clear(); setAccount(true); } }} onLogout={logout} />;
+  if (route.name === 'script' && route.projectId) return <ScriptView key={`${route.projectId}:${chosenEdition(route.projectId) ?? ''}`} me={me} projectId={route.projectId} segmentId={route.segmentId} docId={route.docId} onAccount={() => { if (mayLeave()) { unsaved.docs.clear(); setAccount(true); } }} onLogout={logout} />;
   if (route.name === 'project' && route.projectId) return <ProjectView me={me} projectId={route.projectId} onLogout={logout} onAccount={() => setAccount(true)} />;
   return <Projects me={me} onLogout={logout} onAccount={() => setAccount(true)} />;
 }

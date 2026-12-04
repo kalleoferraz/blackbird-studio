@@ -187,6 +187,8 @@ export const membership = mysqlTable(
       .references(() => project.id, { onDelete: 'cascade' }),
     // One role per membership for now; several roles later means a user_roles table.
     role: mysqlEnum('role', ['author', 'narrator', 'translator', 'reader']).notNull(),
+    // The edition this member last chose in the script (null: the default); remembered per user and project.
+    lastEditionId: ulid('last_edition_id'),
     createdAt: createdAt(),
   },
   (t) => [

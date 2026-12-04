@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from './api.ts';
+import { editionParam } from './edition.ts';
 import type { Story, StoryChapter } from './types.ts';
 import { Confirm, MenuButton, PlusIcon, errorText, useLocalState, type MenuItem } from './ui.tsx';
 import { plainIndex } from './format.ts';
@@ -98,7 +99,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
           </div>);
       })}
       {!readOnly && (editing === 'new-chapter' ? (
-        <div className="row-item"><TitleInput value="" onDone={(v) => { setEditing(null); if (v) void run(() => api<Story>('POST', `/api/projects/${projectId}/chapters`, { title: v })); }} /></div>
+        <div className="row-item"><TitleInput value="" onDone={(v) => { setEditing(null); if (v) void run(() => api<Story>('POST', `/api/projects/${projectId}/chapters${editionParam(projectId)}`, { title: v })); }} /></div>
       ) : <button className="add-chapter" title="Add chapter" onClick={() => setEditing('new-chapter')}><PlusIcon /></button>)}
       {confirm && <Confirm title={confirm.title} message={confirm.message} confirmLabel="Delete" danger onConfirm={confirm.run} onClose={() => setConfirm(null)} />}
     </nav>

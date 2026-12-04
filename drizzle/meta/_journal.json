@@ -183,6 +183,13 @@
       "when": 1796407495838,
       "tag": "0025_pointer_takes",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "5",
+      "when": 1796408030557,
+      "tag": "0026_last_edition",
+      "breakpoints": true
     }
   ]
 }

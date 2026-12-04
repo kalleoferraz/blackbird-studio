@@ -10,4 +10,11 @@ export function chosenEdition(projectId: string): string | null {
 
 export function chooseEdition(projectId: string, editionId: string): void {
   try { localStorage.setItem(key(projectId), editionId); } catch { /* storage refused: the default edition shows */ }
+  window.dispatchEvent(new CustomEvent('edition-changed', { detail: { projectId, editionId } }));
+}
+
+/** `?edition=<id>` (or `&edition=` after another parameter) for the requests that work on one edition; empty for the default. */
+export function editionParam(projectId: string, joiner: '?' | '&' = '?'): string {
+  const id = chosenEdition(projectId);
+  return id ? `${joiner}edition=${encodeURIComponent(id)}` : '';
 }

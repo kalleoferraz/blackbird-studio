@@ -3,6 +3,7 @@
 // The browser runs it, one cue at a time.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api.ts';
+import { editionParam } from './edition.ts';
 import { AudioIcon, takeShape } from './Writing.tsx';
 import { LibPlayContext } from './libplayer.ts';
 import { takeLabel } from './TakeInfo.tsx';
@@ -54,7 +55,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
     return () => { clearInterval(timer); document.body.classList.remove('rg-playing'); document.body.style.removeProperty('--rg-bar'); };
   }, [played]);
   useEffect(() => {
-    void api<{ cues: SpeechCue[] }>('GET', `/api/characters/${character.id}/speech-cues`).then((r) => { setCues(r.cues); setPicked(new Set(r.cues.map((c) => c.cueId))); }).catch((e) => setError(errorText(e)));
+    void api<{ cues: SpeechCue[] }>('GET', `/api/characters/${character.id}/speech-cues${editionParam(projectId)}`).then((r) => { setCues(r.cues); setPicked(new Set(r.cues.map((c) => c.cueId))); }).catch((e) => setError(errorText(e)));
     void api<{ model: string }>('GET', `/api/projects/${projectId}/voices/settings`).then((r) => setModel(r.model)).catch(() => undefined);
   }, [projectId, character.id]);
 
