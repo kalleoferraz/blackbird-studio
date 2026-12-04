@@ -572,6 +572,52 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     return row.cueId;
   }
 
+  /**
+   * Takes of earlier editions for a cue (Bible, section 5, Editions): every ancestor edition, nearest first, with all the
+   * takes of the cue linked to this one there; the one each plays is marked.
+   */
+  app.get('/api/cues/:id/earlier-takes', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      await accessToEntity(db, userId(request), 'cue', id);
+      const out: { edition: string; cueId: string; takes: { id: string; origin: string; createdAt: string; path: string; chosen: boolean }[] }[] = [];
+      let at = (await db.select({ src: cue.sourceId }).from(cue).where(eq(cue.id, id)).limit(1))[0]?.src ?? null;
+      const seen = new Set<string>();
+      while (at && !seen.has(at)) {
+        seen.add(at);
+        const row = (await db.select({ id: cue.id, src: cue.sourceId, clipId: cue.clipId, lang: edition.language, title: edition.title })
+          .from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
+          .innerJoin(chapter, eq(chapter.id, segment.chapterId)).leftJoin(edition, eq(edition.id, chapter.editionId))
+          .where(eq(cue.id, at)).limit(1))[0];
+        if (!row) break; // the source cue was removed: the chain ends
+        const takes = await db.select({ id: clip.id, origin: clip.origin, createdAt: clip.createdAt, path: asset.path })
+          .from(clip).innerJoin(asset, eq(asset.id, clip.assetId)).where(eq(clip.cueId, row.id)).orderBy(asc(clip.number));
+        out.push({ edition: `${row.lang ?? ''} - ${row.title ?? ''}`, cueId: row.id,
+          takes: takes.map((k) => ({ id: k.id, origin: k.origin, createdAt: k.createdAt.toISOString(), path: k.path, chosen: k.id === row.clipId })) });
+        at = row.src;
+      }
+      return { editions: out };
+    });
+  });
+
+  /** Picks a take of an earlier edition: a pointer take of this cue on the same file (no file is copied), chosen. */
+  app.post('/api/cues/:id/clips/from', small, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    const fromId = checkId(asBody(request.body).clipId);
+    const result = await segmentWrite(request, 'cue', id, async (tx) => {
+      const k = (await tx.select().from(clip).where(eq(clip.id, fromId)).limit(1))[0];
+      if (!k) throw new HttpError(404, 'not_found');
+      // Only a take of the same media project that the user can see.
+      const here = await accessToEntity(tx, userId(request), 'cue', id);
+      const there = await accessToEntity(tx, userId(request), 'cue', k.cueId);
+      if (here.projectId !== there.projectId) throw new HttpError(404, 'not_found');
+      const created = await addClip(tx, id, { assetId: k.assetId, offsetMs: k.offsetMs, lengthMs: k.lengthMs, choose: true, origin: k.origin, createdBy: userId(request) });
+      await tx.update(clip).set({ sourceClipId: k.sourceClipId ?? k.id, gainDb: k.gainDb, fadeInMs: k.fadeInMs, fadeOutMs: k.fadeOutMs, speed: k.speed, pitchCents: k.pitchCents }).where(eq(clip.id, created));
+      return { created };
+    });
+    return reply.code(201).send(result);
+  });
+
   app.post('/api/cues/:id/clips', small, async (request, reply) => {
     const id = checkId((request.params as { id: string }).id);
     const body = asBody(request.body);

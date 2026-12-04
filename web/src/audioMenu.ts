@@ -6,6 +6,7 @@ import { AudioSliders } from './AudioSettings.tsx';
 import type { NavCtx } from './playback.ts';
 import type { MenuItem } from './ui.tsx';
 import { formatTakeTime } from './format.ts';
+import { EarlierTakes } from './EarlierTakes.tsx';
 import { TakeInfo, takeLabel } from './TakeInfo.tsx';
 import { GenerateSub, type GeneratePreset } from './GenerateAudio.tsx';
 import type { VoiceStatus } from './voiceStatus.ts';
@@ -37,6 +38,8 @@ export function audioMenuItems(cue: Cue, o: {
     { label: 'Record a take…', disabled: cue.type !== 'speech', onClick: () => o.nav?.record(cue.id) },
     { label: 'Upload file…', onClick: () => pickAudioFile((f) => o.run('POST', `/api/cues/${cue.id}/upload?name=${encodeURIComponent(f.name)}`, f)) },
     { label: 'Choose in Library…', onClick: o.chooseAudio },
+    // Editions: the takes of the linked cues in earlier editions, picked as pointers to the same files.
+    ...(cue.sourceId ? [{ label: 'From previous editions', sub: (close: () => void) => createElement(EarlierTakes, { cueId: cue.id, pick: (clipId) => { close(); o.run('POST', `/api/cues/${cue.id}/clips/from`, { clipId }); } }) } as MenuItem] : []),
     ...(o.transcribe && chosen && cue.type === 'speech' && !cue.text.trim()
       ? [{ label: 'Transcribe audio', disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : 'off', onClick: o.transcribe } as MenuItem] : []),
     // A sound effect opens its own dialog (prompt and settings, variations); speech and music have the Default / Custom / take submenu.
