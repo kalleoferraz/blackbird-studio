@@ -49,3 +49,22 @@ export const SplitIcon = () => (
 export const MergeIcon = () => (
   <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3v14" /><path d="M2 10h5.5M5 7.5L7.5 10 5 12.5" /><path d="M18 10h-5.5M15 7.5L12.5 10l2.5 2.5" /></svg>
 );
+
+const Eye = ({ children }: { children: ReactNode }) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+/** An open eye: the contour, a solid pupil with a glint, five lashes fanned above. Shown while a password's characters are visible. */
+export const EyeOpenIcon = () => (
+  <Eye>
+    <path d="M2 14a11.840 11.840 0 0 1 20 0 11.840 11.840 0 0 1-20 0z" />
+    <path fillRule="evenodd" fill="currentColor" stroke="none" d="M12 10.800a3.200 3.200 0 1 0 0 6.400 3.200 3.200 0 0 0 0-6.400zM10.900 12.300a.95.95 0 1 1 0 1.900.95.95 0 0 1 0-1.900z" />
+    <path d="M4.500 11.200L2.800 9.150M8.200 9.200L7 6M12 8.500V5M15.800 9.200L17 6M19.500 11.200l1.700-2.050" />
+  </Eye>
+);
+/** A closed eye: the lid curving down with five lashes below, no pupil. Shown while a password is hidden. */
+export const EyeClosedIcon = () => (
+  <Eye>
+    <path d="M2 8a10.645 10.645 0 0 0 20 0" />
+    <path d="m4 15 1.726-2.050M8.200 17l.9-3.200M12 18v-3M15.800 17l-.9-3.200M20 15l-1.726-2.050" />
+  </Eye>
+);

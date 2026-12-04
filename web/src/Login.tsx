@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { BlackbirdIcon } from './Brand.tsx';
-import { errorText, Message } from './ui.tsx';
+import { errorText, Message, PasswordInput } from './ui.tsx';
 
 export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const [email, setEmail] = useState('');
@@ -20,7 +20,7 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
     <form className="card narrow" onSubmit={submit}>
       <h1 className="brand"><BlackbirdIcon />Blackbird Studio</h1>
       <label>Email<input type="email" autoFocus autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-      <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+      <label>Password<PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       <Message text={error} onClose={() => setError('')} />
       <button className="primary" disabled={busy || !email || !password}>Sign in</button>
     </form>
@@ -42,9 +42,9 @@ export function ChangePassword({ forced, onDone, onCancel }: { forced?: boolean;
     <form className="card narrow" onSubmit={submit}>
       <h1>{forced ? 'Choose a new password' : 'Change password'}</h1>
       {forced && <p className="muted">Your password was set by the administrator. Choose your own to continue.</p>}
-      <label>Current password<input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></label>
-      <label>New password<input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
-      <label>New password again<input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+      <label>Current password<PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></label>
+      <label>New password<PasswordInput autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
+      <label>New password again<PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
       <Message text={error} onClose={() => setError('')} />
       <div className="row end">
         {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}

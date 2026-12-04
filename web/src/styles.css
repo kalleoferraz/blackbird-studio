@@ -1160,3 +1160,9 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 
 /* No regions switch (a viewer): the meter uses the room that was kept for it */
 .tl-meter.no-regions { padding-bottom: 0; }
+
+/* Password fields: the eye sits inside the field at the right */
+.pw-field { position: relative; display: block; }
+.pw-field input { width: 100%; box-sizing: border-box; padding-right: 38px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 6px; }
+.pw-eye:hover, .pw-eye[aria-pressed="true"] { color: var(--text); }

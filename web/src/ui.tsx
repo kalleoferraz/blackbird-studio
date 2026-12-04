@@ -1,3 +1,4 @@
+import { EyeClosedIcon, EyeOpenIcon } from './icons.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type RefObject, type InputHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { PALETTE } from '../../src/shared/palette.ts';
@@ -399,6 +400,20 @@ export function Slider(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'
       {sign('M4 10h12', 'l')}{sign('M4 10h12M10 4v12', 'r')}
       <input {...props} ref={ref} type="range" />
       {zone(-1)}{zone(1)}
+    </span>
+  );
+}
+
+/** A password field with an eye that shows what was typed while it is on. */
+export function PasswordInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="pw-field">
+      <input {...props} type={shown ? 'text' : 'password'} />
+      <button type="button" className="pw-eye" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} title={shown ? 'Hide password' : 'Show password'}
+        onClick={() => setShown(!shown)}>
+        {shown ? <EyeOpenIcon /> : <EyeClosedIcon />}
+      </button>
     </span>
   );
 }

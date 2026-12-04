@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { Brand } from './Brand.tsx';
-import { Confirm, Dialog, errorText, Message } from './ui.tsx';
+import { Confirm, Dialog, errorText, Message, PasswordInput } from './ui.tsx';
 
 interface AdminUser { id: string; email: string; displayName: string; isAdmin: boolean; disabled: boolean; mustChangePassword: boolean; memberships: { projectId: string; title: string; role: string }[] }
 interface AdminTeam { id: string; name: string; members: { id: string; email: string; displayName: string }[] }
@@ -135,7 +135,7 @@ function SnapshotSettings() {
           <span className="muted small">For example kalleoferraz/media-projects{cfg ? from(cfg.source.repo) : ''}</span></label>
         <label>Branch (optional)<input placeholder="the repository's default branch" value={branch} onChange={(e) => setBranch(e.target.value)} autoComplete="off" />
           <span className="muted small">{cfg ? from(cfg.source.branch) : ''}</span></label>
-        <label>Access token<input type="password" placeholder={cfg?.tokenSet ? '•••••••• saved (type to replace)' : 'Paste a GitHub token'} value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" />
+        <label>Access token<PasswordInput placeholder={cfg?.tokenSet ? '•••••••• saved (type to replace)' : 'Paste a GitHub token'} value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" />
           <span className="muted small">A fine-grained token with access to that repository and Contents: Read and write. It is stored encrypted and never shown again{cfg ? from(cfg.source.token) : ''}.</span></label>
         {cfg && !cfg.canStoreToken && <p className="error">A token cannot be stored: SESSION_SECRET is missing on this server.</p>}
         <div className="row">
@@ -192,7 +192,7 @@ function VoiceSettingsCard() {
       <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <label>API URL<input placeholder={cfg?.defaults.apiUrl ?? 'https://api.elevenlabs.io'} value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} autoComplete="off" />
           <span className="muted small">Without a version: each call adds its own (for example /v1/text-to-speech, /v2/voices){cfg ? from(cfg.source.apiUrl) : ''}.</span></label>
-        <label>API key<input type="password" placeholder={cfg?.keySet ? '•••••••• saved (type to replace)' : 'Paste an ElevenLabs API key'} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" />
+        <label>API key<PasswordInput placeholder={cfg?.keySet ? '•••••••• saved (type to replace)' : 'Paste an ElevenLabs API key'} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" />
           <span className="muted small">Stored encrypted and never shown again{cfg ? from(cfg.source.key) : ''}.</span></label>
         {cfg && !cfg.canStoreKey && <p className="error">A key cannot be stored: SESSION_SECRET is missing on this server.</p>}
         <p className="muted small">The speech model and the output format are chosen per media project, in the script's Integrations dialog.</p>
