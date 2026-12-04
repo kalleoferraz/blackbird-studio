@@ -1,3 +1,5 @@
+import { createContext, useContext } from 'react';
+import type { Edition } from './types.ts';
 /**
  * The edition a project's script is shown in. The browser keeps the last choice per project, so opening an
  * edition from Project Overview shows that edition in the script.
@@ -18,3 +20,7 @@ export function editionParam(projectId: string, joiner: '?' | '&' = '?'): string
   const id = chosenEdition(projectId);
   return id ? `${joiner}edition=${encodeURIComponent(id)}` : '';
 }
+
+/** The edition the script shows (null before it is known): set by the Script View. */
+export const EditionCtx = createContext<Edition | null>(null);
+export const useEdition = () => useContext(EditionCtx);

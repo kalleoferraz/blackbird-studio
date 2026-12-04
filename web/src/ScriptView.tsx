@@ -4,7 +4,7 @@ import { go, unsaved } from './App.tsx';
 import { DocumentsIndex } from './DocumentsIndex.tsx';
 import { DocumentView, type LiveText } from './DocumentView.tsx';
 import type { Character, DocGroup, DocSpot, Edition, LibListing, Me, NoteFocus, NoteItem, NoteRequest, NoteTargetKind, ProjectCard, ReferenceItem, SegmentContent, Story } from './types.ts';
-import { chooseEdition, chosenEdition, editionParam } from './edition.ts';
+import { EditionCtx, chooseEdition, chosenEdition, editionParam } from './edition.ts';
 import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
@@ -555,6 +555,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     <ShowFileContext.Provider value={showFile}>
     <NavContext.Provider value={nav}>
     <CaptureContext.Provider value={capture.context}>
+    <EditionCtx.Provider value={editions.find((e) => e.id === editionNow) ?? null}>
     <ContentSink.Provider value={(c) => { if (segmentsRef.current[c.segment.id]) onContent(c, false); else refreshAfterEdit(); }}>
     <LibPlayContext.Provider value={playLib}>
     <NotesContext.Provider value={notesInfo}>
@@ -698,6 +699,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     </NotesContext.Provider>
     </LibPlayContext.Provider>
     </ContentSink.Provider>
+    </EditionCtx.Provider>
     </CaptureContext.Provider>
     </NavContext.Provider>
     </ShowFileContext.Provider>

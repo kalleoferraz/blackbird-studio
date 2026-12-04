@@ -1,7 +1,7 @@
 import { ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
-import { editionParam } from './edition.ts';
+import { editionParam, useEdition } from './edition.ts';
 import { LibraryPanel, type FileCue, type LibFocus } from './Library.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { CharacterNoteIcons, useNotes } from './notesContext.tsx';
@@ -152,8 +152,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
       )}
       {current && <CharacterVoice projectId={projectId} character={current} readOnly={readOnly} onSaved={(c) => { setCurrent(c); setLibShow((n) => n + 1); onSaved(c); }} />}
       {current?.folder
-        ? <LibraryPanel root={{ path: `Characters/${current.folder}`, name: current.folder }} hideRoot title="Library files" showAlso={{ n: libShow, folder: '' }} projectId={projectId} readOnly={readOnly}
-            onError={onError} onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />
+        ? <CharacterFiles folder={current.folder} title="Library files" showAlso={{ n: libShow, folder: '' }} libProps={{ projectId, readOnly, onError, onAssetChanged, notes, onOpenCue }} />
         : <div className="card lib-card"><h2 className="card-head">Library files</h2><p className="muted small">Save the character first, then its library folder is here.</p></div>}
       {current && !readOnly && <div className="char-remove">
         <button type="button" className="danger solid" disabled={current.isNarrator} title={current.isNarrator ? 'The Narrator cannot be removed' : undefined}
@@ -285,8 +284,28 @@ function LibrarySections({ edition, characters, placeholder, libProps, focus, on
               : placeholder ? <img className="lib-char-pic faded" src={placeholder} alt="" /> : <span className="lib-char-pic none" style={{ background: c.colour }} />}
             <span className={c.toTranslate ? 'to-translate' : ''}>{c.name}</span>
           </summary>
-          {c.folder && <LibraryPanel root={{ path: `Characters/${c.folder}`, name: c.folder }} hideRoot {...libProps} />}
+          {c.folder && <CharacterFiles folder={c.folder} libProps={libProps} />}
         </details>)))}
+    </div>
+  );
+}
+
+/**
+ * A character's files: the shared folder (Characters/{name}) and, in an edition other than the original, the
+ * edition's own one (Editions/{folder}/Characters/{name}), shown together. Where a file goes is chosen by uploading
+ * or dropping it into one or the other.
+ */
+function CharacterFiles({ folder, libProps, title, showAlso }: { folder: string; libProps: LibProps; title?: string; showAlso?: { n: number; folder: string } }) {
+  const edition = useEdition();
+  const shared = <LibraryPanel root={{ path: `Characters/${folder}`, name: folder }} hideRoot showAlso={showAlso} {...libProps}
+    title={title && (!edition || edition.isOriginal) ? title : undefined} />;
+  if (!edition || edition.isOriginal || !edition.folder) return shared;
+  return (
+    <div className={title ? 'card lib-card char-files' : 'char-files'}>
+      {title && <h2 className="card-head"><span>{title}</span></h2>}
+      <div className="char-files-group"><div className="muted small">Shared by every edition</div>{shared}</div>
+      <div className="char-files-group"><div className="muted small">Only in {edition.languageLabel} - {edition.title}</div>
+        <LibraryPanel root={{ path: `${edition.folder}/Characters/${folder}`, name: folder }} hideRoot {...libProps} /></div>
     </div>
   );
 }

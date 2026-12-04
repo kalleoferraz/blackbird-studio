@@ -1139,3 +1139,4 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .lib-char-pic { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: none; } .lib-char-pic.faded { opacity: .45; } .lib-char-pic.none { display: inline-block; }
 .lib-character .to-translate { color: var(--alert-text, #F26A3D); }
 .lib-character .library { padding-left: 14px; }
+.char-files-group { margin: 4px 0 8px; } .char-files-group > .muted { margin: 2px 0; }
