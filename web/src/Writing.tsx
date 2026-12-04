@@ -17,6 +17,7 @@ import { CueNoteIcons, useNotes } from './notesContext.tsx';
 import { CueFace } from './characterArt.tsx';
 import { renderMd } from './md.tsx';
 import { editCueAudio } from './AudioSettings.tsx';
+import { usePerms } from './permissions.tsx';
 import { CcIcon, MicIcon, useCapture } from './RecordCue.tsx';
 
 interface Props {
@@ -288,6 +289,10 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const transcribing = !!capture?.transcribing.has(cue.id);
   const voice = useVoiceStatus();
   const notes = useNotes();
+  const perms = usePerms();
+  // Text and the translation flag belong to editors and translators; takes to those who may add them to this cue (a voice actor: their own).
+  const canText = !readOnly || perms.can('script.translate');
+  const canTake = perms.can('take.add') && perms.ownsCue(cue);
   const isMobile = useIsMobile();
   const [editing, setEditing] = useState(!!drafting);
   const [text, setText] = useState(cue.text);
@@ -418,7 +423,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const askDelete = () => setConfirm({
     title: 'Delete cue', label: 'Delete', message: 'Delete this cue?', run: async () => { await call('DELETE', `/api/cues/${cue.id}`); } });
 
-  const audioMenu = audioMenuItems(cue, {
+  const audioMenuAll = audioMenuItems(cue, {
     nav, run: (m, u, b) => void patch2(m, u, b),
     generate: openGenerate ? (p) => openGenerate(cue, p) : undefined, voice,
     transcribe: capture && !transcribing ? () => capture.transcribe(cue.id) : undefined,
@@ -427,6 +432,8 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     edit: isMobile ? undefined : (kind) => editCueAudio(cue.id, kind),
     panel: isMobile ? (kind) => editCueAudio(cue.id, kind) : undefined, // no timeline on a phone: the panel above the player bar
   });
+  // Generating and transcribing are for those who may use AI.
+  const audioMenu = perms.can('ai.generate') ? audioMenuAll : audioMenuAll.filter((i) => typeof i === 'string' || !('label' in i) || !/^(Generate|Transcribe)/.test(i.label));
   // A length that is only an estimate (no audio, not set by hand) is shown in gray.
   const estimated = !chosenClip && cue.lengthAuto ? ' est' : '';
   // The chosen take's audio file is gone from the server: the audio icon turns red.
@@ -437,7 +444,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const placeholder = transcribing ? 'Transcribing…' : cue.type === 'speech' ? 'Spoken text (Markdown)…' : cue.type === 'sfx' ? 'Describe the sound effect…' : 'Describe the music…';
   const black = colour.toLowerCase() === '#000000';
   const isNarr = cue.type === 'speech' && !!character?.isNarrator;
-  const showAudio = !drafting && (readOnly ? cue.clips.length > 0 : true);
+  const showAudio = !drafting && (!canTake ? cue.clips.length > 0 : true);
   const name = cue.type === 'speech' ? (character?.name ?? lane?.title ?? 'No character') : (lane?.title ?? TYPE_LABEL[cue.type]);
   const nameStyle = { color: black ? 'var(--text)' : colour };
   // A character dragged from the Characters tab onto the cue: the cue becomes that character's speech.
@@ -484,7 +491,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (drafting && !text.trim()) cancel(); else void save(true); }
             }} />
         ) : (
-          <div className={'cue-text' + (cue.text ? '' : ' empty')} onDoubleClick={() => { clearTimeout(seekTimer.current); if (!readOnly) setEditing(true); }}>
+          <div className={'cue-text' + (cue.text ? '' : ' empty')} onDoubleClick={() => { clearTimeout(seekTimer.current); if (canText) setEditing(true); }}>
             {cue.text ? renderMd(cue.text, cue.type === 'speech' && !character?.isNarrator ? '— ' : '') : placeholder}</div>)}
       </div>
       <div className="cue-side">
@@ -507,20 +514,19 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
               <button className="round confirm" title="Save (Ctrl+Enter)" onMouseDown={(e) => e.preventDefault()} onClick={() => void save(false)}>
                 <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6.5l2.8 2.8L10 3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
             </div>)}
-          {readOnly || drafting ? null : (<>
+          {!canText || drafting ? null : (<>
             {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
               { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
-              { label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) },
+              ...(notes.readOnly ? [] : [{ label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) } as MenuItem]),
               ...(inEdition ? [cue.toTranslate
                 ? { label: 'Mark translation as done', onClick: () => void patch({ toTranslate: false }) } as MenuItem
                 : { label: 'Translation done', disabled: true, onClick: () => undefined } as MenuItem] : []),
-              ...(around && isMobile ? [
+              ...(around && isMobile && !readOnly ? [ 
                 { label: 'Add cue above', onClick: around.above } as MenuItem,
                 ...(around.recordAbove ? [{ label: 'Record cue above', onClick: around.recordAbove } as MenuItem] : []),
                 { label: 'Add cue below', onClick: startDraft } as MenuItem,
                 { label: 'Split scene here', disabled: !around.split, onClick: () => around.split?.() } as MenuItem] : []),
-              'sep',
-              { label: 'Delete cue', danger: true, onClick: askDelete },
+              ...(readOnly ? [] : ['sep' as const, { label: 'Delete cue', danger: true, onClick: askDelete } as MenuItem]),
             ]}>⋯</MenuButton>}
           </>)}
         </div>
@@ -542,7 +548,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
                   onKeyDown={(e) => { if (e.key === 'Enter') commitLen(); if (e.key === 'Escape') setEditLen(null); }} />
               ) : drafting ? <span className="len">–</span> : readOnly ? <span className={'len' + estimated}>{formatTenths(cue.lengthMs)}</span> : (
                 <MenuButton className={'len' + estimated} items={lengthMenu} title={`${formatSeconds(cue.lengthMs)}${cue.lengthAuto ? ' · follows the text (auto)' : ''}`}>{formatTenths(cue.lengthMs)}</MenuButton>)}
-              {showAudio && (readOnly ? <span className={audioClass} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></span> :
+              {showAudio && (!canTake ? <span className={audioClass} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></span> :
                 <MenuButton className={audioClass} items={audioMenu} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></MenuButton>)}
             </div>
           </div>
@@ -550,7 +556,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         </div>
       </div>
       {inEdition && !drafting && (
-        <button type="button" className={'xlate' + (cue.toTranslate ? ' todo' : ' done')} disabled={readOnly}
+        <button type="button" className={'xlate' + (cue.toTranslate ? ' todo' : ' done')} disabled={!canText}
           title={cue.toTranslate ? 'To translate: click when the translation is done' : 'Translation done (click to mark it to translate again)'}
           aria-label={cue.toTranslate ? 'Mark translation as done' : 'Mark to translate again'}
           onClick={(e) => { e.stopPropagation(); void patch({ toTranslate: !cue.toTranslate }); }}>

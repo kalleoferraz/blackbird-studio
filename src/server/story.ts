@@ -20,6 +20,7 @@ import { chapterIndexLabel } from '../library/managed.js';
 import { storylineName, takeKind } from '../library/storyline.js';
 import { placeStorylineTakes, renameStorylineFolders, storylineState } from '../library/storyline-sync.js';
 import { accessTo, accessToEntity, editionAccess, checkId } from './access.js';
+import type { Permission } from '../shared/permissions.js';
 import { limitEnvelope, takeBars } from '../shared/balance-bars.js';
 import { BALANCE_DEFAULTS, BALANCE_TARGET_MAX, BALANCE_TARGET_MIN, planBalance, assetLoudness, autoLevel, measureBytes, saveLoudness, type BalanceTargets } from './levels.js';
 import { authenticate } from './auth-routes.js';
@@ -209,6 +210,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     id: string,
     fn: (tx: Tx, projectId: string, editionId: string) => Promise<Record<string, unknown> | void>,
     wantedEdition?: unknown,
+    need: Permission = 'script.edit',
   ) {
     let putBack: (() => Promise<void>) | undefined;
     try {
@@ -217,9 +219,9 @@ export function registerStoryRoutes(app: FastifyInstance): void {
         let editionId: string;
         if (kind === 'project') {
           editionId = (await resolveEdition(tx, id, wantedEdition)).id;
-          await editionAccess(tx, userId(request), id, editionId, { edit: true });
+          await editionAccess(tx, userId(request), id, editionId, { need: need });
         } else {
-          projectId = (await accessToEntity(tx, userId(request), kind, id, { edit: true })).projectId;
+          projectId = (await accessToEntity(tx, userId(request), kind, id, { need })).projectId;
           editionId = await editionOfEntity(tx, kind, id, projectId);
         }
         const storyline = await storylineState(tx, projectId);
@@ -292,7 +294,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
         await openGap(tx, 'chapter', editionId, position);
         await tx.update(chapter).set({ introductory, position, updatedAt: new Date() }).where(eq(chapter.id, id));
       }
-    });
+    }, undefined, introductory === undefined ? 'script.translate' : 'script.edit'); // a title alone is a translator's change
   });
 
   app.post('/api/chapters/:id/move', small, async (request) => {
@@ -343,7 +345,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     return storyWrite(request, 'segment', id, async (tx) => {
       await tx.update(segment).set({ title, updatedAt: new Date() }).where(eq(segment.id, id));
       await onTitleChanged(tx, 'segment', id, title);
-    });
+    }, undefined, 'script.translate');
   });
 
   app.post('/api/segments/:id/move', small, async (request) => {
@@ -396,10 +398,11 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     fn: (tx: Tx, segmentId: string) => Promise<Record<string, unknown> | void>,
     /** The change can alter scene folders (a scene added, split, joined, removed or renamed, a cue moved to another scene). */
     placeTakes = false,
+    need: Permission = 'script.edit',
   ) {
     let putBack: (() => Promise<void>) | undefined;
     try { return await inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, userId(request), kind, id, { edit: true });
+      const access = await accessToEntity(tx, userId(request), kind, id, { need });
       let segmentId = id;
       if (kind === 'scene') segmentId = (await tx.select({ s: scene.segmentId }).from(scene).where(eq(scene.id, id)).limit(1))[0]!.s;
       if (kind === 'cue') {
@@ -476,13 +479,15 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   app.patch('/api/cues/:id', { ...auth, bodyLimit: 65536 }, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     const patch = readCuePatch(asBody(request.body));
+    // Text and the translation flag are a translator's; any other change is the script's.
+    const textOnly = Object.keys(patch).every((k) => k === 'text' || k === 'toTranslate');
     return segmentWrite(request, 'cue', id, async (tx) => {
       const before = await cueRow(tx, id);
       const after = await updateCue(tx, id, patch);
       // Editions down the chain: a new text waits for translation there; a new type or character is applied there.
       if (after.textMd !== before.textMd) await onCueTextChanged(tx, id, after.textMd);
       await onCueStructureChanged(tx, before, after);
-    });
+    }, false, textOnly ? 'script.translate' : 'script.edit');
   });
 
   app.post('/api/cues/:id/place', small, async (request) => {
@@ -532,7 +537,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       const created = await splitCue(tx, id, atMs, { textAt, text });
       await onCueSplit(tx, await cueRow(tx, id), await cueRow(tx, created), whole, userId(request));
       return { created };
-    });
+    }, false, 'script.translate');
     return reply.code(201).send(result);
   });
 
@@ -550,7 +555,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       const gone = await mergeableNext(tx, id);
       await mergeCueWithNext(tx, id);
       if (gone) await onCueMerged(tx, await cueRow(tx, id), gone.id, gone.textMd);
-    });
+    }, false, 'script.translate');
   });
 
   app.post('/api/cues/:id/move', small, async (request) => {
@@ -614,7 +619,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       const created = await addClip(tx, id, { assetId: k.assetId, offsetMs: k.offsetMs, lengthMs: k.lengthMs, choose: true, origin: k.origin, createdBy: userId(request) });
       await tx.update(clip).set({ sourceClipId: k.sourceClipId ?? k.id, gainDb: k.gainDb, fadeInMs: k.fadeInMs, fadeOutMs: k.fadeOutMs, speed: k.speed, pitchCents: k.pitchCents }).where(eq(clip.id, created));
       return { created };
-    });
+    }, false, 'take.add');
     return reply.code(201).send(result);
   });
 
@@ -632,11 +637,11 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       origin = body.origin as ClipOrigin;
     }
     // A take chosen from the library is levelled like a new recording (lane levels).
-    const projectId = await withDb(async (db) => (await accessToEntity(db, userId(request), 'cue', id, { edit: true })).projectId);
+    const projectId = await withDb(async (db) => (await accessToEntity(db, userId(request), 'cue', id, { need: 'take.add' })).projectId);
     const level = await autoLevel(projectId, id, await assetLoudness(projectId, assetId));
     const result = await segmentWrite(request, 'cue', id, async (tx) => ({
       created: await addClip(tx, id, { assetId, offsetMs, lengthMs, keepCueLength, choose, origin, level, createdBy: userId(request) }),
-    }));
+    }), false, 'take.add');
     return reply.code(201).send(result);
   });
 
@@ -673,7 +678,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const cueId = await cueOfClip(id);
     return segmentWrite(request, 'cue', cueId, async (tx) => {
       await updateClip(tx, id, patch);
-    });
+    }, false, 'take.edit');
   });
 
   /** The uploaded bytes of a recording. */
@@ -686,7 +691,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   async function storeRecording(request: { account?: { id: string }; query: unknown; log: { error(o: unknown): void } }, id: string, data: Buffer, upload?: { ext: string }) {
     const capture = upload ? null : captureOf(request.query as Record<string, unknown>);
     const { projectId, folder, name } = await withDb(async (db) => {
-      const access = await accessToEntity(db, userId(request), 'cue', id, { edit: true });
+      const access = await accessToEntity(db, userId(request), 'cue', id, { need: 'take.add' });
       const where = await storylineName(db, id, upload ? 'U' : 'R');
       return { projectId: access.projectId, folder: where.folder, name: where.base + (upload ? upload.ext : isWav(data) ? '.wav' : '.mp3') };
     });
@@ -850,7 +855,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   app.get('/api/characters/:id/speech-cues', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => {
-      const access = await accessToEntity(db, userId(request), 'character', id, { edit: true });
+      const access = await accessToEntity(db, userId(request), 'character', id, { need: 'project.view' });
       const ed = await resolveEdition(db, access.projectId, (request.query as { edition?: string }).edition);
       const rows = await db
         .select({ cueId: cue.id, text: cue.textMd, clipId: cue.clipId, chapterPos: chapter.position, chapterTitle: chapter.title, intro: chapter.introductory,
@@ -1057,7 +1062,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       await tx.delete(asset).where(eq(asset.id, a.id));
       gone = a;
       return { assetDeleted: true };
-    });
+    }, false, 'take.edit');
     if (gone) await removeFiles(gone).catch((e) => request.log.error(e));
     return result;
   });
@@ -1094,7 +1099,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const clipId = body.clipId === null ? null : checkId(body.clipId);
     return segmentWrite(request, 'cue', id, async (tx) => {
       await chooseClip(tx, id, clipId);
-    });
+    }, false, 'take.edit');
   });
 
   app.delete('/api/cues/:id', auth, async (request) => {

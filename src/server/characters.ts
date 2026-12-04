@@ -3,10 +3,10 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { inTransaction, withDb, type Tx, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
-import { chapter, character, characterEdition, cue, lane, scene, segment } from '../db/schema.js';
+import { chapter, character, characterEdition, cue, editionMemberCharacter, lane, scene, segment, user } from '../db/schema.js';
 import { characterTextsIn, resolveEdition, voiceIn, voicesOfCharacter } from './editions.js';
 import { COLOUR_PATTERN, nextColour } from '../shared/palette.js';
-import { accessTo, accessToEntity, checkId, editionAccess } from './access.js';
+import { accessTo, accessToEntity, checkId, editionAccess, requireAny } from './access.js';
 import { deleteTargetNotes } from './notes.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, badRequest, optBool, optString, reqString } from './http.js';
@@ -151,7 +151,7 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
     const body = asBody(request.body);
     const voiceId = body.voiceId === null ? null : reqString(body, 'voiceId', 64);
     return inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'character', id, { edit: true });
+      const access = await accessToEntity(tx, request.account!.id, 'character', id, { need: 'voices.manage' });
       const ed = await resolveEdition(tx, access.projectId, body.edition ?? (request.query as { edition?: string }).edition);
       const v = voiceId ? (await voicesOfCharacter(tx, id)).find((x) => x.voiceId === voiceId) : null;
       if (voiceId && !v) throw new HttpError(404, 'not_found', 'That voice is not in the character\'s list.');
@@ -175,7 +175,7 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
     if (colour !== undefined && (colour === null || !COLOUR_PATTERN.test(colour))) throw badRequest('invalid_colour');
     const description = optString(body, 'description', 20000, { allowNull: true });
     const created = await inTransaction(async (tx) => {
-      await accessTo(tx, request.account!.id, projectId, { edit: true });
+      await accessTo(tx, request.account!.id, projectId, { need: 'characters.edit' });
       const row = await createCharacter(tx, projectId, { name, colour: colour ?? undefined, description });
       await touchProject(tx, projectId, request.account!.id);
       return row;
@@ -196,9 +196,12 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
     const toTranslate = optBool(body, 'toTranslate');
     const wantedEdition = body.edition ?? (request.query as { edition?: string }).edition;
     return inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'character', id, { edit: true });
+      const access = await accessToEntity(tx, request.account!.id, 'character', id);
       const current = (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
       const ed = wantedEdition === undefined ? null : await resolveEdition(tx, access.projectId, wantedEdition);
+      // A translator may translate a character's name and description in an edition, nothing else.
+      const translating = !!ed && !ed.isOriginal && Object.keys(body).every((k) => ['name', 'description', 'toTranslate', 'edition'].includes(k));
+      requireAny(access, translating ? ['characters.edit', 'script.translate'] : ['characters.edit']);
       let translated: { name?: string; description?: string | null; toTranslate?: boolean } | null = null;
       if (ed && !ed.isOriginal) {
         // Name and description belong to the edition; the character row (and its folder) keep the original's.
@@ -239,9 +242,11 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
   app.delete('/api/characters/:id', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'character', id, { edit: true });
+      const access = await accessToEntity(tx, request.account!.id, 'character', id, { need: 'characters.edit' });
       const current = (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
       if (current.isNarrator) throw new HttpError(400, 'narrator_required', 'The Narrator cannot be removed.');
+      const assigned = await tx.select({ u: user.displayName }).from(editionMemberCharacter).innerJoin(user, eq(user.id, editionMemberCharacter.userId)).where(eq(editionMemberCharacter.characterId, id));
+      if (assigned.length) throw new HttpError(409, 'assigned', `${assigned.map((a) => a.u).join(', ')} ${assigned.length === 1 ? 'is a voice actor' : 'are voice actors'} for this character. Change that in the members table first.`);
       const usage = await usageOf(tx, id);
       if (usage.cues > 0) {
         throw new HttpError(409, 'in_use', `Used by ${usage.cues} cue${usage.cues === 1 ? '' : 's'} in ${usage.segments} segment${usage.segments === 1 ? '' : 's'}.`, { usage });

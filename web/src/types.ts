@@ -1,4 +1,5 @@
 import type { CoverCrop } from '../../src/shared/cover.ts';
+import type { Permission, Role } from '../../src/shared/permissions.ts';
 export interface Me {
   user: { id: string; email: string; displayName: string; isAdmin: boolean; mustChangePassword: boolean };
 }
@@ -10,6 +11,9 @@ export interface ProjectCard {
   subtitle: string | null;
   language: string;
   role: 'author' | 'viewer';
+  /** The role that applies to the project as a whole, and what it allows. */
+  memberRole: Role;
+  permissions: Permission[];
   createdAt: string;
   lastEditedAt: string | null;
   dirtySince: string | null;
@@ -35,6 +39,8 @@ export interface Edition {
   title: string; subtitle: string | null; nickname: string | null;
   isOriginal: boolean; sourceEditionId: string | null; folder: string | null; coverAssetId: string | null; createdAt: string;
   sizeBytes?: number; lastEditedAt?: string | null;
+  /** My role in this edition and, for a voice actor, my characters. */
+  myRole?: Role; myCharacterIds?: string[];
 }
 
 export interface StorySegment { id: string; position: number; title: string; cueCount: number; sourceId?: string | null; toTranslate?: number }
@@ -87,7 +93,7 @@ export interface Character {
   voiceSettings?: VoiceSettings | null;
 }
 export interface VoiceSettings { stability?: number | null; similarity?: number | null; style?: number | null; speed?: number | null; speakerBoost?: boolean | null }
-export interface Member { userId: string; name: string; email: string; role: 'author' | 'viewer'; addedAt: string }
+export interface Member { userId: string; name: string; email: string; role: 'author' | 'viewer'; addedAt: string; editions?: { editionId: string; role: string; characterIds?: string[] }[] }
 
 export interface LibFolder { name: string; path: string; managed: boolean; writable: boolean }
 export interface LibFile {

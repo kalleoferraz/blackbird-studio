@@ -13,6 +13,7 @@ import { useNav, useStoreValue } from './playback.ts';
 import { heardCues, silentLanes } from './nav.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
+import { usePerms } from './permissions.tsx';
 import { measureMix, type ClipRegion, type MixAnalysis } from './clip-regions.ts';
 import { CompressRegionDialog } from './CompressRegionDialog.tsx';
 import { cutsFor, withCuts } from './compress-region.ts';
@@ -65,7 +66,11 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 
   const [height, setHeight] = useLocalState('rs.timelineH', 240);
   // The regions where the sum of the lanes may reach the red zone (the switch above the master meter): worked out again whenever the cues, their levels, automation or fades change.
-  const [showClips, setShowClips] = useLocalState('rs.timelineClips', false);
+  const [clipsSetting, setShowClips] = useLocalState('rs.timelineClips', false);
+  // A viewer gets no red regions: the switch is hidden and the regions are off.
+  const perms = usePerms();
+  const viewOnly = !perms.can('script.edit') && !perms.can('script.translate') && !perms.can('take.add');
+  const showClips = clipsSetting && !viewOnly;
   const justOn = useRef(false);
   const [clipNote, setClipNote] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<MixAnalysis | null>(null);
@@ -831,7 +836,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
           </div>
         </div>
       </div>
-      <MasterMeterView store={nav?.store} showRegions={showClips} note={clipNote} onShowRegions={(on) => { justOn.current = on; setClipNote(null); setShowClips(on); }} />
+      <MasterMeterView store={nav?.store} showRegions={showClips} note={clipNote} onShowRegions={viewOnly ? undefined : (on) => { justOn.current = on; setClipNote(null); setShowClips(on); }} />
       </div>
       {menu && <Menu anchor={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)}
         items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}

@@ -13,7 +13,8 @@ import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
 import { asset, chapter, character, cue, document, note, reference, scene, segment, user } from '../db/schema.js';
-import { accessTo, checkId, projectOf, type EntityKind } from './access.js';
+import { accessTo, accessToEntity, checkId, forbiddenFor, projectOf, type Access, type EntityKind } from './access.js';
+import { OWN_PERMISSIONS, type Permission } from '../shared/permissions.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
 import { REF_FIELDS, documentKeys, useReference } from './references.js';
@@ -230,6 +231,26 @@ export async function createNote(
   return row.id!;
 }
 
+/** Where a stored note sits (a reply sits where its root does). */
+async function targetOfNote(q: Q, row: typeof note.$inferSelect): Promise<{ kind: TargetKind; id: string } | null> {
+  const r = row.rootNoteId ? await noteRow(q, row.rootNoteId) : row;
+  for (const kind of TARGET_KINDS) {
+    const id = r[TARGET_COLUMN[kind]];
+    if (id) return { kind, id };
+  }
+  return null;
+}
+
+/** The access a role needs for a note on this target: voice actors only reach their own cues and characters. */
+async function accessForNote(q: Q, userId: string, projectId: string, need: Permission, target: { kind: TargetKind; id: string } | null): Promise<Access> {
+  if (target && target.kind !== 'asset') return accessToEntity(q, userId, target.kind as EntityKind, target.id, { need });
+  const access = await accessTo(q, userId, projectId, { need });
+  if (OWN_PERMISSIONS.has(need) && access.role === 'voice_actor') throw forbiddenFor(need);
+  return access;
+}
+
+const NOTE_PERMISSION = { comment: 'notes.comment', task: 'notes.task', reference: 'notes.reference' } as const;
+
 export function registerNoteRoutes(app: FastifyInstance): void {
   const auth = { preHandler: authenticate() };
 
@@ -246,7 +267,15 @@ export function registerNoteRoutes(app: FastifyInstance): void {
     const projectId = checkId((request.params as { id: string }).id);
     const body = asBody(request.body);
     const created = await inTransaction(async (tx) => {
-      await accessTo(tx, request.account!.id, projectId, { edit: true });
+      let target: { kind: TargetKind; id: string } | null = null;
+      let type: 'comment' | 'task' | 'reference' = body.type === 'task' || body.type === 'reference' ? body.type : 'comment';
+      if (body.replyTo !== undefined && body.replyTo !== null) {
+        type = 'comment';
+        target = await targetOfNote(tx, await noteRow(tx, checkId(body.replyTo)));
+      } else {
+        target = await resolveTarget(tx, projectId, body.target);
+      }
+      await accessForNote(tx, request.account!.id, projectId, NOTE_PERMISSION[type], target);
       const id = await createNote(tx, projectId, request.account!.id, 'user', body);
       await touchProject(tx, projectId, request.account!.id);
       return (await loadView(tx, eq(note.id, id)))[0]!;
@@ -259,7 +288,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
     const body = asBody(request.body);
     return inTransaction(async (tx) => {
       const current = await noteRow(tx, id);
-      await accessTo(tx, request.account!.id, current.projectId, { edit: true });
+      await accessForNote(tx, request.account!.id, current.projectId, NOTE_PERMISSION[current.rootNoteId ? 'comment' : current.type], await targetOfNote(tx, current));
       if (current.deletedAt) throw new HttpError(409, 'deleted', 'This note was deleted.');
       if (current.authorKind !== 'user' || current.authorUserId !== request.account!.id) {
         throw new HttpError(403, 'not_author', 'Only the author can edit a note.');
@@ -288,10 +317,10 @@ export function registerNoteRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     return inTransaction(async (tx) => {
       const current = await noteRow(tx, id);
-      await accessTo(tx, request.account!.id, current.projectId, { edit: true });
-      if (current.authorKind !== 'user' || current.authorUserId !== request.account!.id) {
-        throw new HttpError(403, 'not_author', 'Only the author can delete a note.');
-      }
+      const mine = current.authorUserId === request.account!.id;
+      // Anyone may delete their own notes while their role writes them; authors and editors may delete other users' notes.
+      await accessForNote(tx, request.account!.id, current.projectId, mine ? NOTE_PERMISSION[current.rootNoteId ? 'comment' : current.type] : 'notes.deleteOthers', mine ? await targetOfNote(tx, current) : null);
+      if (current.authorKind !== 'user') throw new HttpError(403, 'not_author', 'This note cannot be deleted.');
       if (current.deletedAt) return { ok: true, tombstone: true };
       const replies = await tx.select({ id: note.id }).from(note).where(eq(note.rootNoteId, id)).limit(1);
       let tombstone = false;
@@ -316,7 +345,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
     if (typeof done !== 'boolean') throw badRequest('invalid_done');
     return inTransaction(async (tx) => {
       const current = await noteRow(tx, id);
-      await accessTo(tx, request.account!.id, current.projectId, { edit: true });
+      await accessForNote(tx, request.account!.id, current.projectId, 'notes.check', await targetOfNote(tx, current));
       if (current.type !== 'task' || current.deletedAt || current.rootNoteId) throw badRequest('not_a_task', 'Only a task can be checked.');
       await tx
         .update(note)

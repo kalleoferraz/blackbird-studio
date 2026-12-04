@@ -13,6 +13,8 @@ type WritingProps = ComponentProps<typeof Writing>;
  * One view of the script: a segment with its own scroll position and playhead. It stays in the page while the view is
  * open, shown or not, follows its playhead, and gives that playhead the segment it is in.
  */
+import { usePerms } from './permissions.tsx';
+
 export function ScriptColumn({ tab, store, content: found, shown, style, follow, narrow, landscape, readOnly, scrolls, resume, showing, onShown, jumpScene, onJumped, onFocus, onLoaded, onContent, onSegment, onAt, onScrolled,
   onEditing, record, onRename, characters, onNewCharacter, onOpenCharacter, onError }: {
   tab: ScriptTab; store: PlaybackStore;
@@ -36,6 +38,7 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
   onRename: (kind: 'chapter' | 'segment', id: string, title: string) => void;
   characters: WritingProps['characters']; onNewCharacter: WritingProps['onNewCharacter']; onOpenCharacter: WritingProps['onOpenCharacter']; onError: (m: string) => void;
 }) {
+  const perms = usePerms();
   const segmentId = tab.segmentId;
   // While the next segment loads, the one before stays on screen.
   const last = useRef(found);
@@ -218,8 +221,8 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
         {content ? (
           <div className="doc">
             <div className="seg-titles">
-              <TitleEdit className="chapter-title" value={content.segment.chapterTitle} disabled={readOnly} onSave={(v) => onRename('chapter', content.segment.chapterId, v)} />
-              <TitleEdit className="segment-title" value={content.segment.title} disabled={readOnly} onSave={(v) => onRename('segment', content.segment.id, v)} />
+              <TitleEdit className="chapter-title" value={content.segment.chapterTitle} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('chapter', content.segment.chapterId, v)} />
+              <TitleEdit className="segment-title" value={content.segment.title} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('segment', content.segment.id, v)} />
             </div>
             <Writing content={content} characters={characters} readOnly={readOnly} onContent={onContent} onError={onError}
               onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} />

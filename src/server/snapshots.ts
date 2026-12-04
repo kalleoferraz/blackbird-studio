@@ -20,7 +20,7 @@ export function registerSnapshotRoutes(app: FastifyInstance): void {
   app.post('/api/projects/:id/snapshot', { ...auth, bodyLimit: 2048 }, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     const label = optString(asBody(request.body), 'label', 200, { allowNull: true });
-    await withDb((db) => accessTo(db, request.account!.id, id, { edit: true }));
+    await withDb((db) => accessTo(db, request.account!.id, id, { need: 'snapshot.save' }));
     let store: VersionStore;
     try { store = await storeFactory(); } catch (e) {
       if (e instanceof SnapshotsNotConfigured) throw new HttpError(503, 'snapshots_not_configured', e.message);

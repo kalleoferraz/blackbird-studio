@@ -76,7 +76,7 @@ export function Projects({ me, onLogout, onAccount }: { me: Me; onLogout: () => 
           {list.map((p) => (
             <a key={p.id} className="project-card" href={`#/p/${p.id}/s`}>
               {p.coverAssetId && <div className="pc-cover" style={{ aspectRatio: CARD_COVER_RATIO }}><img src={assetUrl(p.coverAssetId, true)} alt="" loading="lazy" style={p.coverCrop ? cropStyle(p.coverCrop) : undefined} /></div>}
-              <div className="pc-type">{TYPES.find((t) => t.id === p.type)?.label ?? p.type} · {p.language}{p.role === 'viewer' && ' · view only'}</div>
+              <div className="pc-type">{TYPES.find((t) => t.id === p.type)?.label ?? p.type} · {p.language}{p.role === 'viewer' && p.memberRole === 'reader' && ' · view only'}</div>
               <div className="pc-title">{p.title}</div>
               {p.subtitle && <div className="pc-sub">{p.subtitle}</div>}
               <div className="pc-meta">{p.chapterCount} chapter{p.chapterCount === 1 ? '' : 's'} · {formatBytes(p.sizeBytes)}</div>

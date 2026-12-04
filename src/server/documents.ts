@@ -149,7 +149,9 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
   app.get('/api/projects/:id/documents', auth, async (request) => {
     const projectId = idOf(request.params);
     return withDb(async (db) => {
-      await accessTo(db, request.account!.id, projectId);
+      // Viewers read no documents; their notes still name the documents they point at.
+      const access = await accessTo(db, request.account!.id, projectId);
+      if (!access.can('documents.view')) return { groups: [] };
       return tree(db, projectId);
     });
   });
@@ -160,7 +162,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
     const projectId = idOf(request.params);
     const name = reqString(asBody(request.body), 'name', GROUP_NAME_MAX);
     const result = await inTransaction(async (tx) => {
-      await accessTo(tx, request.account!.id, projectId, { edit: true });
+      await accessTo(tx, request.account!.id, projectId, { need: 'documents.edit' });
       await checkGroupName(tx, projectId, name);
       const now = new Date();
       const id = newUlid();
@@ -178,7 +180,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
     const name = 'name' in body ? reqString(body, 'name', GROUP_NAME_MAX) : undefined;
     const position = readPosition(body);
     const done = await inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'documentGroup', id, { edit: true });
+      const access = await accessToEntity(tx, request.account!.id, 'documentGroup', id, { need: 'documents.edit' });
       const current = await groupRow(tx, id);
       if (name !== undefined && name !== current.name) {
         await checkGroupName(tx, access.projectId, name, id);
@@ -198,7 +200,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
   app.delete('/api/document-groups/:id', auth, async (request) => {
     const id = idOf(request.params);
     const done = await inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'documentGroup', id, { edit: true });
+      const access = await accessToEntity(tx, request.account!.id, 'documentGroup', id, { need: 'documents.edit' });
       const current = await groupRow(tx, id);
       const docs = await tx.select().from(document).where(eq(document.groupId, id));
       if (docs.length && !flag(request.query, 'contents')) throw new HttpError(409, 'not_empty', 'The group is not empty.', { documents: docs.length });
@@ -223,7 +225,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
     const groupId = idOf(request.params);
     const title = reqString(asBody(request.body), 'title', TITLE_MAX);
     const result = await inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'documentGroup', groupId, { edit: true });
+      const access = await accessToEntity(tx, request.account!.id, 'documentGroup', groupId, { need: 'documents.edit' });
       const now = new Date();
       const id = newUlid();
       const position = (await docsIn(tx, groupId)).length + 1;
@@ -237,7 +239,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
   app.get('/api/documents/:id', auth, async (request) => {
     const id = idOf(request.params);
     return withDb(async (db) => {
-      await accessToEntity(db, request.account!.id, 'document', id);
+      await accessToEntity(db, request.account!.id, 'document', id, { need: 'documents.view' });
       return view(await docRow(db, id));
     });
   });
@@ -252,7 +254,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
     const groupId = body.groupId === undefined ? undefined : checkId(body.groupId);
     const position = readPosition(body);
     const done = await inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'document', id, { edit: true });
+      const access = await accessToEntity(tx, request.account!.id, 'document', id, { need: 'documents.edit' });
       const current = (await tx.select().from(document).where(eq(document.id, id)).limit(1).for('update'))[0]!;
       const set: Partial<typeof document.$inferInsert> = { updatedAt: new Date() };
       if (text !== undefined) {
@@ -294,7 +296,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
   app.delete('/api/documents/:id', auth, async (request) => {
     const id = idOf(request.params);
     const done = await inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'document', id, { edit: true });
+      const access = await accessToEntity(tx, request.account!.id, 'document', id, { need: 'documents.edit' });
       const current = await docRow(tx, id);
       const folder = documentFolder((await groupRow(tx, current.groupId)).name);
       const files = flag(request.query, 'files') ? await filesIn(tx, access.projectId, current.textMd, folder) : [];
@@ -317,7 +319,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
     const data = request.body;
     if (!Buffer.isBuffer(data)) throw badRequest('invalid_body', 'Send the file as the request body.');
     return withDb(async (db) => {
-      const access = await accessToEntity(db, request.account!.id, 'document', id, { edit: true });
+      const access = await accessToEntity(db, request.account!.id, 'document', id, { need: 'documents.edit' });
       const current = await docRow(db, id);
       const folder = documentFolder((await groupRow(db, current.groupId)).name);
       const stored = await storeFile(db, { projectId: access.projectId, folder, name: cleanFileName(name), data, maxBytes: MAX_UPLOAD });

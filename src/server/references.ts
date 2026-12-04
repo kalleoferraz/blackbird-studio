@@ -184,7 +184,7 @@ export function registerReferenceRoutes(app: FastifyInstance): void {
     const projectId = checkId((request.params as { id: string }).id);
     const body = asBody(request.body);
     const made = await inTransaction(async (tx) => {
-      await accessTo(tx, request.account!.id, projectId, { edit: true });
+      await accessTo(tx, request.account!.id, projectId, { need: 'notes.reference' });
       const refKey = readKey(body);
       if (await byKey(tx, projectId, refKey)) throw new HttpError(409, 'ref_key_taken', `The key "${refKey}" is already used in this media project.`);
       const now = new Date();
@@ -205,7 +205,7 @@ export function registerReferenceRoutes(app: FastifyInstance): void {
     const body = asBody(request.body);
     return inTransaction(async (tx) => {
       const current = await referenceRow(tx, id);
-      await accessTo(tx, request.account!.id, current.projectId, { edit: true });
+      await accessTo(tx, request.account!.id, current.projectId, { need: 'script.edit' });
       if (current.documentId) throw badRequest('internal_reference', 'This source is a document: its key follows the document.');
       const refKey = 'refKey' in body ? readKey(body) : current.refKey;
       if (await byKey(tx, current.projectId, refKey, id)) throw new HttpError(409, 'ref_key_taken', `The key "${refKey}" is already used in this media project.`);
@@ -229,7 +229,7 @@ export function registerReferenceRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     return inTransaction(async (tx) => {
       const current = await referenceRow(tx, id);
-      await accessTo(tx, request.account!.id, current.projectId, { edit: true });
+      await accessTo(tx, request.account!.id, current.projectId, { need: 'script.edit' });
       const used = Number((await tx.select({ n: count() }).from(note).where(eq(note.referenceId, id)))[0]?.n ?? 0);
       if (used) throw new HttpError(409, 'in_use', `Used in ${used} place${used === 1 ? '' : 's'}. Delete those reference notes first.`);
       const doc = (await citing(tx, current.projectId)).find((d) => citedKeys(d.textMd).has(foldKey(current.refKey)));

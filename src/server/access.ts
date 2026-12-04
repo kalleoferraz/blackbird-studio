@@ -1,10 +1,12 @@
 import { and, eq } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
 import { ULID_PATTERN } from '../db/ids.js';
-import { chapter, cue, editionMember, membership, segment, scene, character, document, documentGroup } from '../db/schema.js';
+import { chapter, cue, edition, editionMember, editionMemberCharacter, membership, segment, scene, character, document, documentGroup } from '../db/schema.js';
 import { HttpError, notFound } from './http.js';
 
-/** In v1 only authors edit; every other role is a viewer (Bible, section 5, Membership rules). */
+import { can as roleCan, isRole, OWN_PERMISSIONS, strongest, type Permission, type Role } from '../shared/permissions.js';
+
+/** An author has the media project; everyone else has a role in each edition they work on (Bible, section 5, Editions). */
 export type Level = 'author' | 'viewer';
 
 export function levelOf(role: string): Level {
@@ -13,9 +15,16 @@ export function levelOf(role: string): Level {
 
 export interface Access {
   projectId: string;
-  role: string;
+  /** The role that applies here: the author's, or the member's role in the edition concerned. */
+  role: Role;
   level: Level;
+  /** May change the script (structure, cues, timing). Kept for the routes that only ask this. */
   canEdit: boolean;
+  /** The edition the role was taken from (null for authors). */
+  editionId: string | null;
+  /** A voice actor's characters in that edition (empty for every other role). */
+  characterIds: string[];
+  can(permission: Permission): boolean;
 }
 
 export function checkId(id: unknown): string {
@@ -23,18 +32,59 @@ export function checkId(id: unknown): string {
   return id;
 }
 
+export interface AccessOptions {
+  /** Shorthand for `need: 'script.edit'`. */
+  edit?: boolean;
+  /** The permission the request needs; refused with 403 when the role has not got it. */
+  need?: Permission;
+  /** The edition the request works on: the member's role in it applies (default: the original edition). */
+  edition?: string;
+}
+
+/** Passes when the role has at least one of the permissions. */
+export function requireAny(access: Access, permissions: Permission[]): void {
+  if (!permissions.some((p) => access.can(p))) throw forbiddenFor(permissions[0]!);
+}
+
+export function forbiddenFor(permission: Permission): HttpError {
+  return new HttpError(403, 'forbidden', `Your role does not allow this (${permission}).`);
+}
+
 /** The user's access to a media project, or a 404 (the admin and non-members learn nothing). */
-export async function accessTo(q: Q, userId: string, projectId: string, { edit = false } = {}): Promise<Access> {
-  const rows = await q
+export async function accessTo(q: Q, userId: string, projectId: string, opts: AccessOptions = {}): Promise<Access> {
+  const need = opts.need ?? (opts.edit ? 'script.edit' : undefined);
+  const row = (await q
     .select({ role: membership.role })
     .from(membership)
     .where(and(eq(membership.userId, userId), eq(membership.projectId, projectId)))
-    .limit(1);
-  const row = rows[0];
+    .limit(1))[0];
   if (!row) throw notFound();
-  const level = levelOf(row.role);
-  if (edit && level !== 'author') throw new HttpError(403, 'read_only', 'Only authors can change this media project.');
-  return { projectId, role: row.role, level, canEdit: level === 'author' };
+  let role: Role = 'author';
+  let editionId: string | null = null;
+  let characterIds: string[] = [];
+  if (levelOf(row.role) !== 'author') {
+    const mine = await q.select({ editionId: editionMember.editionId, role: editionMember.role }).from(editionMember)
+      .where(and(eq(editionMember.userId, userId), eq(editionMember.projectId, projectId)));
+    let chosen = opts.edition ? mine.find((m) => m.editionId === opts.edition) : undefined;
+    if (opts.edition && !chosen) throw notFound();
+    if (!chosen && mine.length) {
+      // A request about the media project as a whole: the role in its original edition, else the strongest one.
+      const orig = (await q.select({ id: edition.id }).from(edition).where(and(eq(edition.projectId, projectId), eq(edition.isOriginal, true))).limit(1))[0];
+      chosen = mine.find((m) => m.editionId === orig?.id) ?? mine.find((m) => m.role === strongest(mine.map((x) => x.role)));
+    }
+    role = chosen && isRole(chosen.role) ? chosen.role : 'reader';
+    editionId = chosen?.editionId ?? null;
+    if (role === 'voice_actor' && editionId) {
+      characterIds = (await q.select({ c: editionMemberCharacter.characterId }).from(editionMemberCharacter)
+        .where(and(eq(editionMemberCharacter.userId, userId), eq(editionMemberCharacter.editionId, editionId)))).map((r) => r.c);
+    }
+  }
+  const access: Access = {
+    projectId, role, level: levelOf(row.role), canEdit: roleCan(role, 'script.edit'), editionId, characterIds,
+    can: (p) => roleCan(role, p),
+  };
+  if (need && !access.can(need)) throw forbiddenFor(need);
+  return access;
 }
 
 export type EntityKind = 'chapter' | 'segment' | 'scene' | 'cue' | 'character' | 'documentGroup' | 'document';
@@ -100,34 +150,32 @@ export async function editionOfPart(q: Q, kind: EntityKind, id: string): Promise
   return rows[0]?.e ?? null;
 }
 
-/** Roles that write in the script of their own edition (Bible, section 5, Editions: roles per edition). */
-const EDITION_WRITERS = new Set(['editor', 'translator']);
-
 /**
  * A member's access to one edition: authors reach every edition; anyone else only the editions with a role of
- * theirs (a 404 otherwise), and writes there when that role is editor or translator.
+ * theirs (a 404 otherwise), with that role's permissions.
  */
-export async function editionAccess(q: Q, userId: string, projectId: string, editionId: string, opts: { edit?: boolean } = {}): Promise<Access> {
-  const access = await accessTo(q, userId, projectId);
-  if (access.level === 'author') return access;
-  const r = (await q.select({ role: editionMember.role }).from(editionMember)
-    .where(and(eq(editionMember.userId, userId), eq(editionMember.editionId, editionId))).limit(1))[0];
-  if (!r) throw notFound();
-  const canEdit = EDITION_WRITERS.has(r.role);
-  if (opts.edit && !canEdit) throw new HttpError(403, 'read_only', 'Your role in this edition does not allow changes.');
-  return { ...access, role: r.role, canEdit };
+export async function editionAccess(q: Q, userId: string, projectId: string, editionId: string, opts: AccessOptions = {}): Promise<Access> {
+  return accessTo(q, userId, projectId, { ...opts, edition: editionId });
+}
+
+/** Whether a voice actor's permission reaches this target: a cue or a character of theirs (other roles are not limited). */
+export async function ownsTarget(q: Q, access: Access, kind: EntityKind, id: string): Promise<boolean> {
+  if (access.role !== 'voice_actor') return true;
+  if (kind === 'character') return access.characterIds.includes(id);
+  if (kind === 'cue') {
+    const c = (await q.select({ c: cue.characterId }).from(cue).where(eq(cue.id, id)).limit(1))[0];
+    return !!c?.c && access.characterIds.includes(c.c);
+  }
+  return false;
 }
 
 /** Resolves an entity to its project and checks the user's access in one step (per edition for parts of the script). */
-export async function accessToEntity(q: Q, userId: string, kind: EntityKind, id: string, opts: { edit?: boolean } = {}): Promise<Access> {
+export async function accessToEntity(q: Q, userId: string, kind: EntityKind, id: string, opts: AccessOptions = {}): Promise<Access> {
   checkId(id);
   const projectId = await projectOf(q, kind, id);
-  if (kind === 'chapter' || kind === 'segment' || kind === 'scene' || kind === 'cue') {
-    const editionId = await editionOfPart(q, kind, id);
-    if (editionId) {
-      const member = await accessTo(q, userId, projectId);
-      if (member.level !== 'author') return editionAccess(q, userId, projectId, editionId, opts);
-    }
-  }
-  return accessTo(q, userId, projectId, opts);
+  const partEdition = kind === 'chapter' || kind === 'segment' || kind === 'scene' || kind === 'cue' ? await editionOfPart(q, kind, id) : null;
+  const need = opts.need ?? (opts.edit ? 'script.edit' : undefined);
+  const access = await accessTo(q, userId, projectId, { ...opts, edition: partEdition ?? opts.edition });
+  if (need && OWN_PERMISSIONS.has(need) && !(await ownsTarget(q, access, kind, id))) throw forbiddenFor(need);
+  return access;
 }

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, assetUrl, startDownload, uploadFile } from './api.ts';
 import { go } from './App.tsx';
 import { TYPES } from './Projects.tsx';
-import type { Edition, Language, Me, Member, ProjectCard } from './types.ts';
+import type { Character, Edition, Language, Me, Member, ProjectCard } from './types.ts';
+import { Initials } from './characterArt.tsx';
 import { QuillIcon } from './icons.tsx';
 import { chooseEdition } from './edition.ts';
 import { ago, formatBytes } from './format.ts';
@@ -30,8 +31,10 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
   const zipInput = useRef<HTMLInputElement>(null);
   const load = useCallback(async () => {
     try {
-      setP(await api<ProjectCard>('GET', `/api/projects/${projectId}`));
-      setMembers((await api<{ members: Member[] }>('GET', `/api/projects/${projectId}/members`)).members);
+      const card = await api<ProjectCard>('GET', `/api/projects/${projectId}`);
+      setP(card);
+      // Only those who may see the members get the list.
+      setMembers(card.permissions.includes('members.view') ? (await api<{ members: Member[] }>('GET', `/api/projects/${projectId}/members`)).members : []);
       setEditions((await api<{ editions: Edition[] }>('GET', `/api/projects/${projectId}/editions`)).editions);
     } catch (e: any) { setError(e.status === 404 ? 'This project does not exist, or you are not a member.' : errorText(e)); }
   }, [projectId]);
@@ -71,7 +74,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
         </div>
       </section>
       <EditionsPanel projectId={p.id} editions={editions} author={author} langs={langs} onChange={load} setError={setError} coverId={p.coverAssetId} />
-      <MembersPanel projectId={p.id} members={members} me={me} author={author} onChange={load} setError={setError} />
+      {(author || p.permissions.includes('members.view')) && <MembersPanel projectId={p.id} members={members} me={me} author={author} editions={editions} onChange={load} setError={setError} />}
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
           <div className="manage-col"><button disabled={exporting} onClick={() => void exportProject()}>Export</button>
@@ -131,38 +134,76 @@ function EditableText({ value, onSave, className, placeholder, disabled }: { val
     onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setText(value); (e.target as HTMLInputElement).blur(); } }} />;
 }
 
-function MembersPanel({ projectId, members, me, author, onChange, setError }: {
-  projectId: string; members: Member[]; me: Me; author: boolean; onChange: () => void; setError: (s: string) => void;
+const ROLE_LABEL: Record<string, string> = { author: 'Author', editor: 'Editor', voice_actor: 'Voice actor', translator: 'Translator', reviewer: 'Reviewer', reader: 'Viewer', viewer: 'Viewer' };
+
+/** A character's tiny profile circle in its colour (its picture, else its initials); the name shows on hover. */
+function MiniFace({ character }: { character: Character }) {
+  return (
+    <span className="avatar mini" style={{ borderColor: character.colour }} title={character.name}>
+      {character.pictureAssetId ? <img src={assetUrl(character.pictureAssetId, true)} alt={character.name} /> : <Initials name={character.name} colour={character.colour} />}
+    </span>
+  );
+}
+
+function MembersPanel({ projectId, members, me, author, editions, onChange, setError }: {
+  projectId: string; members: Member[]; me: Me; author: boolean; editions: Edition[]; onChange: () => void; setError: (s: string) => void;
 }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState<{ id: string; name: string; email: string }[]>([]);
+  const [role, setRole] = useState('viewer');
+  const [editionId, setEditionId] = useState('');
+  const [chars, setChars] = useState<Character[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
   useEffect(() => {
     if (q.trim().length < 2) { setFound([]); return; }
     const t = setTimeout(() => { void api<{ users: any[] }>('GET', `/api/projects/${projectId}/user-search?q=${encodeURIComponent(q.trim())}`)
       .then((r) => setFound(r.users.map((u) => ({ id: u.id ?? u.userId, name: u.name ?? u.displayName, email: u.email })))).catch(() => setFound([])); }, 250);
     return () => clearTimeout(t);
   }, [q, projectId]);
+  useEffect(() => {
+    if (!author) return;
+    void api<{ characters: Character[] }>('GET', `/api/projects/${projectId}/characters`)
+      .then((r) => setChars(r.characters)).catch(() => setChars([]));
+  }, [author, projectId]);
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); setError(''); onChange(); } catch (e: any) { setError(e.code === 'last_author' ? 'A project needs at least one author.' : errorText(e)); } };
+  const editionName = (id: string) => { const e = editions.find((x) => x.id === id); return e ? (e.nickname || e.languageLabel) : ''; };
+  const rolesOf = (m: Member) => m.role === 'author' ? 'Author'
+    : (m.editions ?? []).length === 0 ? 'Viewer' : (m.editions ?? []).map((e, i) => (
+      <span key={e.editionId} className="member-role">{i > 0 && ', '}{ROLE_LABEL[e.role] ?? e.role}{editions.length > 1 ? ` · ${editionName(e.editionId)}` : ''}
+        {e.characterIds?.map((id) => chars.find((c) => c.id === id)).filter((c): c is Character => !!c).map((c) => <MiniFace key={c.id} character={c} />)}</span>));
+  const add = (userId: string) => run(async () => {
+    await api('PUT', `/api/projects/${projectId}/members/${userId}`, { role, ...(role !== 'author' && editionId ? { edition: editionId } : {}), ...(role === 'voice_actor' ? { characterIds: picked } : {}) });
+    setQ('');
+  });
   return (
     <section className="card">
       <h2>Members</h2>
       <table className="table"><tbody>{members.map((m) => (
         <tr key={m.userId}>
           <td>{m.name}{m.userId === me.user.id && ' (you)'}</td><td className="muted">{m.email}</td>
-          <td>{author ? (
-            <select value={m.role} onChange={(e) => void run(() => api('PUT', `/api/projects/${projectId}/members/${m.userId}`, { role: e.target.value }))}>
-              <option value="author">Author</option><option value="viewer">Viewer</option></select>) : m.role === 'author' ? 'Author' : 'Viewer'}</td>
+          <td>{rolesOf(m)}</td>
           <td>{(author || m.userId === me.user.id) && <button className="danger" onClick={() => void run(async () => {
             await api('DELETE', `/api/projects/${projectId}/members/${m.userId}`);
             if (m.userId === me.user.id) go('/');
           })}>{m.userId === me.user.id ? 'Leave' : 'Remove'}</button>}</td>
         </tr>))}</tbody></table>
       {author && <div className="add-member">
+        <div className="row">
+          <select value={role} onChange={(e) => { setRole(e.target.value); setPicked([]); }} aria-label="Role">
+            {['editor', 'translator', 'voice_actor', 'reviewer', 'viewer', 'author'].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
+          {role !== 'author' && editions.length > 1 && <select value={editionId} onChange={(e) => setEditionId(e.target.value)} aria-label="Edition">
+            <option value="">{editionName(editions.find((e) => e.isOriginal)?.id ?? '') || 'Original'} (original)</option>
+            {editions.filter((e) => !e.isOriginal).map((e) => <option key={e.id} value={e.id}>{editionName(e.id)}</option>)}</select>}
+        </div>
+        {role === 'voice_actor' && <div className="char-pick">{chars.map((c) => (
+          <label key={c.id} className={'char-opt' + (picked.includes(c.id) ? ' on' : '')}>
+            <input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, c.id] : picked.filter((x) => x !== c.id))} />
+            <MiniFace character={c} /><span className="char-opt-name">{c.name}</span></label>))}</div>}
         <input placeholder="Add someone from your teams (name or email)" value={q} onChange={(e) => setQ(e.target.value)} />
         {found.length > 0 && <div className="found">{found.map((u) => (
           <div key={u.id} className="row"><span className="grow">{u.name} <span className="muted">{u.email}</span></span>
-            <button onClick={() => void run(async () => { await api('PUT', `/api/projects/${projectId}/members/${u.id}`, { role: 'viewer' }); setQ(''); })}>Add as viewer</button>
-            <button onClick={() => void run(async () => { await api('PUT', `/api/projects/${projectId}/members/${u.id}`, { role: 'author' }); setQ(''); })}>Add as author</button></div>))}</div>}
+            <button disabled={role === 'voice_actor' && picked.length === 0} title={role === 'voice_actor' && picked.length === 0 ? 'Pick the characters first' : undefined}
+              onClick={() => void add(u.id)}>Add as {ROLE_LABEL[role]!.toLowerCase()}</button></div>))}</div>}
         {q.trim().length >= 2 && found.length === 0 && <p className="muted">No one found. You can only add people who share a team with you.</p>}
       </div>}
     </section>

@@ -1146,3 +1146,17 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .char-files-group { margin: 4px 0 8px; } .char-files-group > .muted { margin: 2px 0; }
 .tree-icon.pointer { position: relative; opacity: .75; } .tree-icon .pointer-mark { position: absolute; right: -4px; bottom: -3px; background: var(--panel); border-radius: 50%; color: var(--primary); }
 .library.drop { outline: 2px dashed var(--primary); outline-offset: 2px; border-radius: 6px; }
+
+/* Members: picking a voice actor's characters, and a member's characters as tiny circles */
+.char-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 10px; margin: 8px 0 12px; }
+.char-opt { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; min-width: 0; }
+.char-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.char-opt.on { background: rgba(255,255,255,.08); border-color: var(--primary); }
+.char-opt:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+.char-opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar.mini { width: 24px; height: 24px; border-width: 2px; position: relative; font-size: .5rem; vertical-align: middle; }
+.avatar.mini .initials { font-size: .5rem; }
+.member-role .avatar.mini { margin-left: 4px; }
+
+/* No regions switch (a viewer): the meter uses the room that was kept for it */
+.tl-meter.no-regions { padding-bottom: 0; }

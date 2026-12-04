@@ -10,7 +10,7 @@ import { sanitizePart } from '../library/storyline.js';
 import { MAX_PICTURE, assetsUnder, detect, dirOf, findByHash, freeName, moveAsset, removeFiles, renameDerived, sha256, splitName, storeFile, type AssetRow } from '../library/files.js';
 import { coverStamp } from '../library/covers.js';
 import { blobStore } from '../storage/blob-store.js';
-import { asset, chapter, clip, cue, edition, membership, note, project, scene, segment, user } from '../db/schema.js';
+import { asset, chapter, clip, cue, edition, editionMemberCharacter, membership, note, project, scene, segment, user } from '../db/schema.js';
 import { languageProfile } from '../shared/languages.js';
 import { STORYLINE } from '../library/managed.js';
 import { accessTo, checkId } from './access.js';
@@ -212,7 +212,7 @@ export function registerEditionRoutes(app: FastifyInstance): void {
     return withDb(async (db) => {
       const ed = (await db.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
       if (!ed) throw notFound();
-      await accessTo(db, request.account!.id, ed.projectId, { edit: true });
+      await accessTo(db, request.account!.id, ed.projectId, { need: 'project.delete' });
       const files = await ownFiles(db, ed);
       const used = await usedElsewhere(db, ed, files);
       const count = (await editionsOf(db, ed.projectId)).length;
@@ -235,7 +235,7 @@ export function registerEditionRoutes(app: FastifyInstance): void {
       const ed = (await tx.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
       if (!ed) throw notFound();
       projectId = ed.projectId;
-      const access = await accessTo(tx, request.account!.id, ed.projectId, { edit: true });
+      const access = await accessTo(tx, request.account!.id, ed.projectId, { need: 'project.delete' });
       if (access.role !== 'author') throw new HttpError(403, 'read_only', 'Only an author can remove an edition.');
       if ((await editionsOf(tx, ed.projectId)).length <= 1) throw new HttpError(409, 'last_edition', 'A media project keeps at least one edition.');
       const files = await ownFiles(tx, ed);
@@ -343,7 +343,7 @@ export function registerEditionRoutes(app: FastifyInstance): void {
     return withDb(async (db) => {
       const ed = (await db.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
       if (!ed) throw notFound();
-      const access = await accessTo(db, request.account!.id, ed.projectId, { edit: true });
+      const access = await accessTo(db, request.account!.id, ed.projectId, { need: 'project.delete' });
       if (access.role !== 'author') throw new HttpError(403, 'read_only', 'Only an author can change the project cover.');
       if (!ed.coverAssetId) throw new HttpError(409, 'no_cover', 'This edition has no cover.');
       await db.update(project).set({ coverAssetId: ed.coverAssetId, coverCrop: null, updatedAt: new Date() }).where(eq(project.id, ed.projectId));
@@ -363,10 +363,16 @@ export function registerEditionRoutes(app: FastifyInstance): void {
         eds = eds.filter((e) => mine.has(e.id));
       }
       const { sizes, last } = await editionFacts(db, id, eds);
+      // My role in each edition (an author's is author everywhere) and, for a voice actor, the characters assigned.
+      const mine = access.role === 'author' ? [] : await editionRolesOf(db, id, request.account!.id);
+      const chars = await db.select({ editionId: editionMemberCharacter.editionId, characterId: editionMemberCharacter.characterId })
+        .from(editionMemberCharacter).where(and(eq(editionMemberCharacter.userId, request.account!.id), inArray(editionMemberCharacter.editionId, eds.map((e) => e.id).concat('-'))));
       const m = (await db.select({ last: membership.lastEditionId }).from(membership)
         .where(and(eq(membership.userId, request.account!.id), eq(membership.projectId, id))).limit(1))[0];
       const chosen = eds.find((e) => e.id === m?.last)?.id ?? null;
-      return { chosen, editions: eds.map((e) => editionView(e, { size: sizes.get(e.id) ?? 0, lastEditedAt: last.get(e.id) ?? null })) };
+      return { chosen, editions: eds.map((e) => ({ ...editionView(e, { size: sizes.get(e.id) ?? 0, lastEditedAt: last.get(e.id) ?? null }),
+        myRole: access.role === 'author' ? 'author' : (mine.find((r) => r.editionId === e.id)?.role ?? 'reader'),
+        myCharacterIds: chars.filter((c) => c.editionId === e.id).map((c) => c.characterId) })) };
     });
   });
 

@@ -4,6 +4,7 @@ import { go, unsaved } from './App.tsx';
 import { DocumentsIndex } from './DocumentsIndex.tsx';
 import { DocumentView, type LiveText } from './DocumentView.tsx';
 import type { Character, DocGroup, DocSpot, Edition, LibListing, Me, NoteFocus, NoteItem, NoteRequest, NoteTargetKind, ProjectCard, ReferenceItem, SegmentContent, Story } from './types.ts';
+import { PermsContext, makePerms } from './permissions.tsx';
 import { EditionCtx, chooseEdition, chosenEdition, editionParam } from './edition.ts';
 import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
@@ -251,7 +252,13 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     setAudioEdit(e);
   }), [tlOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setAudioEdit(null), [segmentId]);
-  const readOnly = project?.role === 'viewer';
+  // What this member may do here: the role in the edition on screen (an author's applies everywhere).
+  const perms = useMemo(() => {
+    const ed = editions.find((e) => e.id === editionNow);
+    return makePerms(project?.memberRole === 'author' ? 'author' : (ed?.myRole ?? project?.memberRole), ed?.myCharacterIds);
+  }, [editions, editionNow, project?.memberRole]);
+  const viewOnly = !perms.can('script.edit') && !perms.can('script.translate') && !perms.can('take.add');
+  const readOnly = !perms.can('script.edit'); // the script's structure; text, takes and notes have their own permissions
   // The project's character placeholder (an image called profile_placeholder in the Characters folder).
   const [placeholder, setPlaceholder] = useState<string | null>(null);
   const loadPlaceholder = useCallback(() => {
@@ -498,11 +505,11 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const shownDocuments = useMemo(() => documents.map((g) => ({ ...g, documents: g.documents.map((d) => (live[d.id] ? { ...d, headings: live[d.id]!.headings, links: live[d.id]!.links } : d)) })), [documents, live]);
   const notesInfo = useMemo<NotesInfo>(() => ({ ...badgesOf(notes), references: shownReferences, documents: shownDocuments, openDocument: (id, at) => openDocumentRef.current(id, at),
     forTarget: (kind, id) => notes.filter((n) => n.target?.kind === kind && n.target.id === id && !n.rootNoteId && !n.deleted),
-    readOnly: !!readOnly,
+    readOnly: !perms.can('notes.comment'),
     setDone: async (noteId, done) => {
       try { await api('POST', `/api/notes/${noteId}/done`, { done }); await loadNotes(); void loadProject(); } catch (e) { setError(errorText(e)); }
     },
-    show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, readOnly, loadNotes, loadProject, showView]);
+    show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, perms, loadNotes, loadProject, showView]);
   // The views, their places and scroll positions are saved in the browser.
   const saveViews = useRef(() => undefined as void);
   saveViews.current = () => {
@@ -556,6 +563,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     <NavContext.Provider value={nav}>
     <CaptureContext.Provider value={capture.context}>
     <EditionCtx.Provider value={editions.find((e) => e.id === editionNow) ?? null}>
+    <PermsContext.Provider value={perms}>
     <ContentSink.Provider value={(c) => { if (segmentsRef.current[c.segment.id]) onContent(c, false); else refreshAfterEdit(); }}>
     <LibPlayContext.Provider value={playLib}>
     <NotesContext.Provider value={notesInfo}>
@@ -565,13 +573,13 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <header className="topbar mobile-top">
           <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
           <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>
-            {(mview !== 'script' || readOnly) && <span>{mview === 'script' ? 'view only' : project.title + (readOnly ? ' · view only' : '')}</span>}</div>
+            {(mview !== 'script' || viewOnly) && <span>{mview === 'script' ? (viewOnly ? 'view only' : perms.role.replace('_', ' ')) : project.title + (viewOnly ? ' · view only' : '')}</span>}</div>
           {editionPicker}
           <MenuButton className="m-menu" title="Menu" items={mobileMenu(mview, (v) => {
               if (v === 'characters' && mview === 'characters' && dialog) closeEditor(!!dialog.then);
               else { showView(v); if (v === 'script' && docId) closeDocument(); }
             }, {
-            readOnly: !!readOnly, saving, status: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), onSnapshot: () => void saveSnapshot(), onIntegrations: () => setIntegrations(true),
+            readOnly: !perms.can('snapshot.save'), saving, status: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), onSnapshot: () => void saveSnapshot(), onIntegrations: () => setIntegrations(true),
             onProject: () => go(`/p/${projectId}`), onProjects: () => go('/'), onAccount, onLogout })}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
             {project.dirtySince && project.changesSinceSnapshot > 0 && <span className="burger-badge" title={`${project.changesSinceSnapshot} saved change${project.changesSinceSnapshot === 1 ? '' : 's'} since the last snapshot`}>{project.changesSinceSnapshot > 99 ? '99+' : project.changesSinceSnapshot}</span>}
@@ -582,13 +590,13 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
         <a href={`#/p/${projectId}`}>{project.title}</a>
         {project.subtitle && <span className="topbar-sub" title={project.subtitle}>{project.subtitle}</span>}<span className="grow" />
-        {readOnly && <span className="muted small">view only</span>}
+        {viewOnly && <span className="muted small">view only</span>}
         {editionPicker}
         <MenuButton className="m-menu" title="Menu" items={[
           { label: 'Project Overview', onClick: () => go(`/p/${projectId}`) },
           { label: 'All projects', onClick: () => go('/') },
           'sep',
-          ...(readOnly ? [] : [{ label: saving ? 'Saving…' : 'Save snapshot', hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving, onClick: () => void saveSnapshot() } as MenuItem]),
+          ...(!perms.can('snapshot.save') ? [] : [{ label: saving ? 'Saving…' : 'Save snapshot', hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving, onClick: () => void saveSnapshot() } as MenuItem]),
           { label: 'Integrations', onClick: () => setIntegrations(true) },
           'sep', ...accountItems(onAccount, onLogout),
         ]}>
@@ -618,7 +626,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} readOnly={!!readOnly}
             onPick={() => showView('script')}
             onStory={setStory} onOpenSegment={openSegment} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); reloadSegments(); }} />
-          : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} dirty={dirtyDocs} readOnly={!!readOnly} onGroups={setDocuments} onOpen={openDocument}
+          : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} dirty={dirtyDocs} readOnly={!perms.can('documents.edit')} onGroups={setDocuments} onOpen={openDocument}
             onDeleted={(ids) => {
               const gone = views.tabs.filter((t) => t.kind === 'doc' && ids.includes(t.docId)).map((t) => t.id);
               for (const id of ids) { visitedDocs.current.delete(id); unsaved.docs.delete(id); }
@@ -670,7 +678,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             <DocumentView key={t.id} projectId={projectId} docId={t.docId} active={visible.has(t.id)}
               hotkeys={visible.has(t.id) && (t.id === views.active || shownTab.kind !== 'doc')}
               style={columnStyle(t)} onFocus={() => focusView(t.id)}
-              groups={documents} readOnly={!!readOnly} notes={notes} story={story} onGroups={setDocuments} onOpenDocument={openDocument}
+              groups={documents} readOnly={!perms.can('documents.edit')} notes={notes} story={story} onGroups={setDocuments} onOpenDocument={openDocument}
               spot={spot?.docId === t.docId ? spot : null} onLive={onLive} onDirty={markDirty} onSaved={() => { void loadProject(); void loadNotes(); void loadDocuments(); }} />
           ))}
           {splitOn && groups.slice(1).map((_, i) => <ColumnDivider key={i} at={i + 1} onChange={setShares} />)}
@@ -699,6 +707,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     </NotesContext.Provider>
     </LibPlayContext.Provider>
     </ContentSink.Provider>
+    </PermsContext.Provider>
     </EditionCtx.Provider>
     </CaptureContext.Provider>
     </NavContext.Provider>

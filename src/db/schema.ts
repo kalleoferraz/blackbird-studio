@@ -18,6 +18,7 @@
 import {
   bigint,
   double,
+  foreignKey,
   boolean,
   customType,
   datetime,
@@ -221,6 +222,26 @@ export const editionMember = mysqlTable(
     primaryKey({ columns: [t.userId, t.editionId] }),
     index('edition_member_edition_idx').on(t.editionId),
     index('edition_member_project_user_idx').on(t.projectId, t.userId),
+  ],
+);
+
+/**
+ * The characters of a voice actor in one edition (plan: docs/ROLES_PLAN.md). A voice actor has at least one; each
+ * is assigned individually. A character cannot be removed while a voice actor is assigned to it.
+ */
+export const editionMemberCharacter = mysqlTable(
+  'edition_member_character',
+  {
+    userId: ulid('user_id').notNull(),
+    editionId: ulid('edition_id').notNull(),
+    characterId: ulid('character_id')
+      .notNull()
+      .references(() => character.id, { onDelete: 'restrict' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.editionId, t.characterId] }),
+    index('edition_member_character_character_idx').on(t.characterId),
+    foreignKey({ columns: [t.userId, t.editionId], foreignColumns: [editionMember.userId, editionMember.editionId], name: 'emc_member_fk' }).onDelete('cascade'),
   ],
 );
 

@@ -893,7 +893,7 @@ export function registerTransferRoutes(app: FastifyInstance): void {
   /** Reads what an export holds, and refuses when it cannot be made: a library file called project.json at the root would clash with the project file. */
   async function prepareExport(userId: string, id: string) {
     const { bundle, title, folder } = await withDb(async (db) => {
-      await accessTo(db, userId, id);
+      await accessTo(db, userId, id, { need: 'project.export' });
       const b = await buildBundle(db, id);
       const row = (await db.select({ t: project.title, f: project.repoFolder }).from(project).where(eq(project.id, id)).limit(1))[0]!;
       return { bundle: b, title: row.t, folder: row.f };
@@ -967,7 +967,7 @@ export function registerTransferRoutes(app: FastifyInstance): void {
     if (data.byteLength > MAX_UPLOAD) throw new HttpError(413, 'too_large', 'The file is larger than 100 MB.');
     const replace = (request.query as Record<string, unknown>).replace === '1';
     const out = await withDb(async (db) => {
-      await accessTo(db, request.account!.id, id, { edit: true });
+      await accessTo(db, request.account!.id, id, { need: 'project.restore' });
       const a = (await db.select().from(asset).where(and(eq(asset.projectId, id), or(eq(asset.path, rel), eq(asset.lightweightPath, rel)))).limit(1))[0];
       if (!a) throw new HttpError(404, 'not_in_project', 'This file is not in the project\'s file list.');
       const store = blobStore();
@@ -1016,7 +1016,7 @@ export function registerTransferRoutes(app: FastifyInstance): void {
     if (!Array.isArray(body.paths) || body.paths.length > 20000 || body.paths.some((x) => typeof x !== 'string')) throw badRequest('invalid_paths', 'Send { paths: [...] }.');
     const paths = [...new Set((body.paths as string[]).map((x) => cleanPath(x)).filter((x): x is string => !!x))];
     return withDb(async (db) => {
-      await accessTo(db, request.account!.id, id, { edit: true });
+      await accessTo(db, request.account!.id, id, { need: 'project.restore' });
       const store = blobStore();
       const files: { path: string; role: 'master' | 'derived'; assetId: string; masterPath: string; onDisk: number | null; listedSize: number }[] = [];
       for (let i = 0; i < paths.length; i += 400) {

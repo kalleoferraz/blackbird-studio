@@ -691,7 +691,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
     const data = rawBody(request);
     const name = queryString(request, 'name') || 'picture';
     return withDb(async (db) => {
-      const access = await accessToEntity(db, request.account!.id, 'character', id, { edit: true });
+      const access = await accessToEntity(db, request.account!.id, 'character', id, { need: 'characters.picture' });
       const c = (await db.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
       const dir = pictureFolder(c.folder);
       // The picture is the file `Profile.<ext>` in the character's own folder; a new picture replaces the earlier profile file.
@@ -727,7 +727,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
   app.delete('/api/characters/:id/picture', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => {
-      const access = await accessToEntity(db, request.account!.id, 'character', id, { edit: true });
+      const access = await accessToEntity(db, request.account!.id, 'character', id, { need: 'characters.edit' });
       await db.update(character).set({ pictureAssetId: null, updatedAt: new Date() }).where(eq(character.id, id));
       await touchProject(db, access.projectId, request.account!.id);
       return { ok: true };

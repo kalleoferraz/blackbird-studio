@@ -6,11 +6,12 @@ import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
 import { isAdminEmail, normalizeEmail } from '../auth/accounts.js';
 import { createDefaultGroups } from './documents.js';
-import { asset, chapter, character, clip, cue, document, documentGroup, lane, membership, edition, editionMember, note, reference, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
+import { asset, chapter, character, clip, cue, document, documentGroup, lane, membership, edition, editionMember, editionMemberCharacter, note, reference, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
 import { NARRATOR_COLOUR } from '../shared/palette.js';
 import { LANGUAGES, languageProfile } from '../shared/languages.js';
 import { readCoverCrop } from '../shared/cover.js';
 import { accessTo, checkId, levelOf } from './access.js';
+import { isRole, permissionsOf, strongest, type Role } from '../shared/permissions.js';
 import { authenticate } from './auth-routes.js';
 import { blobStore } from '../storage/blob-store.js';
 import { createCharacter } from './characters.js';
@@ -97,6 +98,18 @@ async function cards(q: Q, userId: string, onlyProjectId?: string) {
   const tk = by(tasks);
   const rf = by(references);
   const role = new Map(mine.map((m) => [m.projectId, m.role]));
+  // The role that applies to the media project as a whole: the author's, else the one in the original edition (the strongest if none).
+  const edRoles = await q.select({ projectId: editionMember.projectId, editionId: editionMember.editionId, role: editionMember.role })
+    .from(editionMember).where(and(eq(editionMember.userId, userId), inArray(editionMember.projectId, ids)));
+  const originals = new Map((await q.select({ projectId: edition.projectId, id: edition.id }).from(edition)
+    .where(and(inArray(edition.projectId, ids), eq(edition.isOriginal, true)))).map((e) => [e.projectId, e.id]));
+  const projectRole = (projectId: string): Role => {
+    if (levelOf(role.get(projectId)!) === 'author') return 'author';
+    const mineHere = edRoles.filter((r) => r.projectId === projectId);
+    const orig = mineHere.find((r) => r.editionId === originals.get(projectId));
+    const chosen = orig?.role ?? strongest(mineHere.map((r) => r.role as Role));
+    return isRole(chosen) ? chosen : 'reader';
+  };
   return projects.map((p) => ({
     id: p.id,
     type: p.type,
@@ -104,6 +117,8 @@ async function cards(q: Q, userId: string, onlyProjectId?: string) {
     subtitle: p.subtitle,
     language: p.language,
     role: levelName(role.get(p.id)!),
+    memberRole: projectRole(p.id),
+    permissions: permissionsOf(projectRole(p.id)),
     createdAt: p.createdAt.toISOString(),
     lastEditedAt: p.lastEditedAt ? p.lastEditedAt.toISOString() : null,
     dirtySince: p.dirtySince ? p.dirtySince.toISOString() : null,
@@ -208,7 +223,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     const subtitle = optString(body, 'subtitle', 200, { allowNull: true });
     const language = 'language' in body ? readLanguage(body) : undefined;
     return inTransaction(async (tx) => {
-      await accessTo(tx, request.account!.id, id, { edit: true });
+      await accessTo(tx, request.account!.id, id, { need: 'project.edit' });
       const set: Partial<typeof project.$inferInsert> = { updatedAt: new Date() };
       if (title !== undefined) set.title = title;
       if (subtitle !== undefined) set.subtitle = subtitle === '' ? null : subtitle;
@@ -227,7 +242,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     const body = asBody(request.body);
     const deleteFiles = body.deleteFiles === true;
     const result = await inTransaction(async (tx) => {
-      await accessTo(tx, request.account!.id, id, { edit: true });
+      await accessTo(tx, request.account!.id, id, { need: 'project.delete' });
       const row = (await tx.select().from(project).where(eq(project.id, id)).limit(1))[0]!;
       if (body.confirmTitle !== row.title) throw new HttpError(400, 'confirm_title', 'Type the title of the media project to confirm.');
       // Untangle the cycles first instead of leaving them to the cascades: MySQL refuses a cascade that updates a table
@@ -248,6 +263,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
       await tx.delete(scene).where(inArray(scene.segmentId, segments));
       await tx.delete(segment).where(inArray(segment.chapterId, tx.select({ id: chapter.id }).from(chapter).where(eq(chapter.projectId, id))));
       await tx.delete(chapter).where(eq(chapter.projectId, id));
+      await tx.delete(editionMemberCharacter).where(inArray(editionMemberCharacter.editionId, tx.select({ id: edition.id }).from(edition).where(eq(edition.projectId, id))));
       await tx.delete(character).where(eq(character.projectId, id));
       await tx.update(project).set({ coverAssetId: null }).where(eq(project.id, id));
       await tx.delete(asset).where(eq(asset.projectId, id));
@@ -266,7 +282,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
   app.get('/api/projects/:id/members', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => {
-      await accessTo(db, request.account!.id, id);
+      await accessTo(db, request.account!.id, id, { need: 'members.view' });
       const rows = await db
         .select({ userId: user.id, name: user.displayName, email: user.email, role: membership.role, addedAt: membership.createdAt })
         .from(membership)
@@ -275,10 +291,13 @@ export function registerProjectRoutes(app: FastifyInstance): void {
         .orderBy(asc(membership.createdAt), asc(user.email));
       const roles = await db.select({ userId: editionMember.userId, editionId: editionMember.editionId, role: editionMember.role })
         .from(editionMember).where(eq(editionMember.projectId, id));
+      const assigned = await db.select({ userId: editionMemberCharacter.userId, editionId: editionMemberCharacter.editionId, characterId: editionMemberCharacter.characterId })
+        .from(editionMemberCharacter).where(inArray(editionMemberCharacter.editionId, db.select({ id: edition.id }).from(edition).where(eq(edition.projectId, id))));
       return {
         members: rows.map((r) => ({
           userId: r.userId, name: r.name, email: r.email, role: levelName(r.role), addedAt: r.addedAt.toISOString(),
-          editions: roles.filter((x) => x.userId === r.userId).map((x) => ({ editionId: x.editionId, role: x.role })),
+          editions: roles.filter((x) => x.userId === r.userId).map((x) => ({ editionId: x.editionId, role: x.role,
+            characterIds: assigned.filter((a) => a.userId === r.userId && a.editionId === x.editionId).map((a) => a.characterId) })),
         })),
       };
     });
@@ -289,7 +308,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     const q = String((request.query as { q?: string }).q ?? '').trim();
     return withDb(async (db) => {
-      await accessTo(db, request.account!.id, id, { edit: true });
+      await accessTo(db, request.account!.id, id, { need: 'members.manage' });
       if (q.length < 2) return { users: [], tooShort: true };
       const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
       const members = db.select({ id: membership.userId }).from(membership).where(eq(membership.projectId, id));
@@ -328,10 +347,11 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     const userId = checkId(params.userId);
     const body = asBody(request.body);
     const role = body.role;
-    if (role !== 'author' && role !== 'viewer') throw badRequest('invalid_role');
+    if (role !== 'author' && role !== 'viewer' && role !== 'editor' && role !== 'voice_actor' && role !== 'translator' && role !== 'reviewer') throw badRequest('invalid_role');
     const wantedEdition = body.edition === undefined ? undefined : checkId(body.edition);
+    const characterIds = Array.isArray(body.characterIds) ? [...new Set(body.characterIds.map((c) => checkId(c)))] : [];
     return inTransaction(async (tx) => {
-      await accessTo(tx, request.account!.id, id, { edit: true });
+      await accessTo(tx, request.account!.id, id, { need: 'members.manage' });
       // A role other than author is given in one edition (the original unless another is named).
       const editionId = wantedEdition ?? (await originalEdition(tx, id))?.id;
       if (role !== 'author') {
@@ -339,10 +359,18 @@ export function registerProjectRoutes(app: FastifyInstance): void {
         const ok = await tx.select({ id: edition.id }).from(edition).where(and(eq(edition.id, editionId), eq(edition.projectId, id))).limit(1);
         if (!ok.length) throw new HttpError(404, 'not_found');
       }
+      if (role === 'voice_actor') {
+        if (!characterIds.length) throw new HttpError(400, 'no_characters', 'A voice actor needs at least one character.');
+        const own = await tx.select({ id: character.id }).from(character).where(and(eq(character.projectId, id), inArray(character.id, characterIds)));
+        if (own.length !== characterIds.length) throw new HttpError(404, 'not_found');
+      }
+      const editionRole = role === 'viewer' ? 'reader' : role;
       const setEditionRole = async () => {
-        if (role === 'author') await tx.delete(editionMember).where(and(eq(editionMember.projectId, id), eq(editionMember.userId, userId)));
-        else await tx.insert(editionMember).values({ userId, editionId: editionId!, projectId: id, role: 'reader', createdAt: new Date() })
-          .onDuplicateKeyUpdate({ set: { role: 'reader' } });
+        if (role === 'author') { await tx.delete(editionMember).where(and(eq(editionMember.projectId, id), eq(editionMember.userId, userId))); return; }
+        await tx.insert(editionMember).values({ userId, editionId: editionId!, projectId: id, role: editionRole as 'editor', createdAt: new Date() })
+          .onDuplicateKeyUpdate({ set: { role: editionRole as 'editor' } });
+        await tx.delete(editionMemberCharacter).where(and(eq(editionMemberCharacter.userId, userId), eq(editionMemberCharacter.editionId, editionId!)));
+        if (role === 'voice_actor') await tx.insert(editionMemberCharacter).values(characterIds.map((characterId) => ({ userId, editionId: editionId!, characterId })));
       };
       const existing = (await tx
         .select()
@@ -350,7 +378,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
         .where(and(eq(membership.userId, userId), eq(membership.projectId, id)))
         .limit(1))[0];
       if (existing) {
-        if (levelOf(existing.role) === 'author' && role === 'viewer' && (await authorCount(tx, id)) <= 1) {
+        if (levelOf(existing.role) === 'author' && role !== 'author' && (await authorCount(tx, id)) <= 1) {
           throw new HttpError(409, 'last_author', 'The last author cannot be demoted.');
         }
         await tx
@@ -387,7 +415,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     const fromEdition = (request.query as { edition?: string }).edition;
     const editionId = fromEdition === undefined ? undefined : checkId(fromEdition);
     return inTransaction(async (tx) => {
-      await accessTo(tx, request.account!.id, id, { edit: true });
+      await accessTo(tx, request.account!.id, id, { need: 'members.manage' });
       if (editionId) {
         // Only this edition: the member keeps the others, and loses the media project with the last one.
         await tx.delete(editionMember).where(and(eq(editionMember.editionId, editionId), eq(editionMember.userId, userId), eq(editionMember.projectId, id)));
