@@ -1,0 +1,117 @@
+/**
+ * Linking chapters and segments to the source edition by hand (Bible, section 5, Editions, Linking).
+ * A chapter's (...) menu offers "Link to original": Unlink first, then the source edition's chapters (those already
+ * linked disabled). A segment's menu has the same, only when its chapter is linked, listing that chapter's segments.
+ * Unlinking cascades to everything below: that part becomes an independent fork, unaware of its source.
+ */
+import type { FastifyInstance } from 'fastify';
+import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
+import { touchProject } from '../db/touch.js';
+import { chapter, cue, edition, scene, segment } from '../db/schema.js';
+import { chapterIndexLabel } from '../library/managed.js';
+import { accessToEntity, checkId } from './access.js';
+import { authenticate } from './auth-routes.js';
+import { HttpError, asBody, notFound } from './http.js';
+
+async function chapterRow(q: Q, id: string) {
+  const c = (await q.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0];
+  if (!c) throw notFound();
+  return c;
+}
+
+/** Unlinks the scenes and cues of segments (the parts below lose their source too). */
+async function unlinkBelowSegments(tx: Tx, segmentIds: string[]): Promise<void> {
+  if (!segmentIds.length) return;
+  const scenes = (await tx.select({ id: scene.id }).from(scene).where(inArray(scene.segmentId, segmentIds))).map((s) => s.id);
+  await tx.update(scene).set({ sourceId: null }).where(inArray(scene.segmentId, segmentIds));
+  if (scenes.length) await tx.update(cue).set({ sourceId: null }).where(inArray(cue.sceneId, scenes));
+}
+
+export function registerEditionLinkRoutes(app: FastifyInstance): void {
+  const auth = { preHandler: authenticate() };
+
+  app.get('/api/chapters/:id/link-options', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      await accessToEntity(db, request.account!.id, 'chapter', id);
+      const c = await chapterRow(db, id);
+      const ed = c.editionId ? (await db.select().from(edition).where(eq(edition.id, c.editionId)).limit(1))[0] : undefined;
+      if (!ed?.sourceEditionId) return { available: false, linked: null, options: [] };
+      const theirs = await db.select().from(chapter).where(eq(chapter.editionId, ed.sourceEditionId)).orderBy(asc(chapter.position));
+      const taken = new Set((await db.select({ s: chapter.sourceId }).from(chapter)
+        .where(and(eq(chapter.editionId, ed.id), ne(chapter.id, id), isNotNull(chapter.sourceId)))).map((r) => r.s));
+      const intro = theirs.filter((x) => x.introductory).length;
+      return {
+        available: true, linked: c.sourceId,
+        options: theirs.map((x) => ({ id: x.id, label: `${chapterIndexLabel(x.position, x.introductory, intro)} ${x.title}`, taken: taken.has(x.id) })),
+      };
+    });
+  });
+
+  app.post('/api/chapters/:id/link', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const to = asBody(request.body).sourceId;
+    const sourceId = to === null ? null : checkId(to);
+    return inTransaction(async (tx) => {
+      const access = await accessToEntity(tx, request.account!.id, 'chapter', id, { edit: true });
+      const c = await chapterRow(tx, id);
+      const ed = c.editionId ? (await tx.select().from(edition).where(eq(edition.id, c.editionId)).limit(1))[0] : undefined;
+      if (!ed?.sourceEditionId) throw new HttpError(409, 'no_source', 'This edition has no source edition.');
+      if (sourceId === null) {
+        // Unlinking cascades: the chapter and everything in it forget their source.
+        const segs = (await tx.select({ id: segment.id }).from(segment).where(eq(segment.chapterId, id))).map((s) => s.id);
+        await tx.update(chapter).set({ sourceId: null, updatedAt: new Date() }).where(eq(chapter.id, id));
+        if (segs.length) await tx.update(segment).set({ sourceId: null }).where(inArray(segment.id, segs));
+        await unlinkBelowSegments(tx, segs);
+      } else {
+        const target = (await tx.select().from(chapter).where(eq(chapter.id, sourceId)).limit(1))[0];
+        if (!target || target.editionId !== ed.sourceEditionId) throw notFound();
+        const other = await tx.select({ id: chapter.id }).from(chapter).where(and(eq(chapter.editionId, ed.id), eq(chapter.sourceId, sourceId), ne(chapter.id, id))).limit(1);
+        if (other.length) throw new HttpError(409, 'already_linked', 'Another chapter is already linked to that one.');
+        await tx.update(chapter).set({ sourceId, updatedAt: new Date() }).where(eq(chapter.id, id));
+      }
+      await touchProject(tx, access.projectId, request.account!.id);
+      return { ok: true };
+    });
+  });
+
+  app.get('/api/segments/:id/link-options', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      await accessToEntity(db, request.account!.id, 'segment', id);
+      const s = (await db.select().from(segment).where(eq(segment.id, id)).limit(1))[0];
+      if (!s) throw notFound();
+      const c = await chapterRow(db, s.chapterId);
+      if (!c.sourceId) return { available: false, linked: null, options: [] };
+      const theirs = await db.select().from(segment).where(eq(segment.chapterId, c.sourceId)).orderBy(asc(segment.position));
+      const taken = new Set((await db.select({ s: segment.sourceId }).from(segment)
+        .where(and(eq(segment.chapterId, c.id), ne(segment.id, id), isNotNull(segment.sourceId)))).map((r) => r.s));
+      return { available: true, linked: s.sourceId, options: theirs.map((x) => ({ id: x.id, label: `${x.position} ${x.title}`, taken: taken.has(x.id) })) };
+    });
+  });
+
+  app.post('/api/segments/:id/link', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const to = asBody(request.body).sourceId;
+    const sourceId = to === null ? null : checkId(to);
+    return inTransaction(async (tx) => {
+      const access = await accessToEntity(tx, request.account!.id, 'segment', id, { edit: true });
+      const s = (await tx.select().from(segment).where(eq(segment.id, id)).limit(1))[0]!;
+      const c = await chapterRow(tx, s.chapterId);
+      if (!c.sourceId) throw new HttpError(409, 'chapter_not_linked', 'Link the chapter first.');
+      if (sourceId === null) {
+        await tx.update(segment).set({ sourceId: null, updatedAt: new Date() }).where(eq(segment.id, id));
+        await unlinkBelowSegments(tx, [id]);
+      } else {
+        const target = (await tx.select().from(segment).where(eq(segment.id, sourceId)).limit(1))[0];
+        if (!target || target.chapterId !== c.sourceId) throw notFound();
+        const other = await tx.select({ id: segment.id }).from(segment).where(and(eq(segment.chapterId, c.id), eq(segment.sourceId, sourceId), ne(segment.id, id))).limit(1);
+        if (other.length) throw new HttpError(409, 'already_linked', 'Another segment is already linked to that one.');
+        await tx.update(segment).set({ sourceId, updatedAt: new Date() }).where(eq(segment.id, id));
+      }
+      await touchProject(tx, access.projectId, request.account!.id);
+      return { ok: true };
+    });
+  });
+}

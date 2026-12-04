@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
 import type { Story, StoryChapter } from './types.ts';
@@ -29,6 +29,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
 
   const chapterMenu = (c: StoryChapter, i: number): MenuItem[] => [
     { label: 'Rename', onClick: () => setEditing(c.id) },
+    ...(story.sourceEditionId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="chapters" id={c.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
     { label: 'Add segment', onClick: async () => {
       const s = await run(() => api<Story>('POST', `/api/chapters/${c.id}/segments`, { title: 'New segment' }));
       if (s?.created) { setCollapsed(collapsed.filter((x) => x !== c.id)); setEditing(s.created); onOpenSegment(s.created); } } },
@@ -86,6 +87,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
                 ) : <span className="title" onDoubleClick={() => !readOnly && setEditing(s.id)}>{s.title}</span>}
                 {!readOnly && <MenuButton className="more" title="Segment options" items={[
                   { label: 'Rename', onClick: () => setEditing(s.id) },
+                  ...(c.sourceId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="segments" id={s.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
                   { label: 'Add note…', onClick: () => notes.add({ kind: 'segment', id: s.id }, `segment “${s.title}”`) },
                   { label: 'Move up', disabled: si === 0, onClick: () => void run(() => api<Story>('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position - 1 })) },
                   { label: 'Move down', disabled: si === c.segments.length - 1, onClick: () => void run(() => api<Story>('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position + 1 })) },
@@ -113,4 +115,26 @@ function TitleInput({ value, onDone }: { value: string; onDone: (v: string) => v
   return <input className="title-input" autoFocus value={v} placeholder="Title" onChange={(e) => setV(e.target.value)} onFocus={(e) => e.target.select()}
     onClick={(e) => e.stopPropagation()} onBlur={() => finish(true)}
     onKeyDown={(e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); }} />;
+}
+
+/** The "Link to original" submenu: Unlink first, then the source's chapters or segments (those already linked disabled). */
+function LinkChoices({ kind, id, onDone }: { kind: 'chapters' | 'segments'; id: string; onDone: () => Promise<void> }) {
+  const [o, setO] = useState<{ linked: string | null; options: { id: string; label: string; taken: boolean }[] } | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { void api<NonNullable<typeof o>>('GET', `/api/${kind}/${id}/link-options`).then(setO).catch((e) => setError(errorText(e))); }, [kind, id]);
+  const link = async (sourceId: string | null) => {
+    try { await api('POST', `/api/${kind}/${id}/link`, { sourceId }); await onDone(); } catch (e) { setError(errorText(e)); }
+  };
+  if (error) return <div className="menu-label">{error}</div>;
+  if (!o) return <div className="menu-label">Loading…</div>;
+  return (
+    <div className="link-choices">
+      <button type="button" className="menu-item" disabled={!o.linked} onClick={() => void link(null)}>Unlink</button>
+      <div className="menu-sep" />
+      {o.options.length === 0 && <div className="menu-label">Nothing to link to</div>}
+      {o.options.map((x) => (
+        <button type="button" key={x.id} className={'menu-item' + (o.linked === x.id ? ' checked' : '')} disabled={x.taken || o.linked === x.id}
+          title={x.taken ? 'Already linked to another one' : undefined} onClick={() => void link(x.id)}>{o.linked === x.id ? '✓ ' : ''}{x.label}</button>))}
+    </div>
+  );
 }

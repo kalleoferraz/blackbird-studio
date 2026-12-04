@@ -39,7 +39,7 @@ export interface Edition {
 
 export interface StorySegment { id: string; position: number; title: string; cueCount: number; sourceId?: string | null; toTranslate?: number }
 export interface StoryChapter { id: string; position: number; index: string; title: string; introductory: boolean; segments: StorySegment[]; sourceId?: string | null; toTranslate?: number }
-export interface Story { chapters: StoryChapter[]; created?: string }
+export interface Story { chapters: StoryChapter[]; created?: string; edition?: string; sourceEditionId?: string | null }
 
 export type CueType = 'speech' | 'sfx' | 'music';
 export interface Clip {

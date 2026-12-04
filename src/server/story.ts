@@ -95,8 +95,10 @@ export async function storyOf(q: Q, editionId: string) {
   // Editions: how many cues of each segment wait for translation (chapters and segments show orange while any do).
   const toTranslate = new Map(counts.map((c) => [c.segmentId, Number(c.todo)]));
   const introCount = chapters.filter((c) => c.introductory).length;
+  const ed = (await q.select({ src: edition.sourceEditionId }).from(edition).where(eq(edition.id, editionId)).limit(1))[0];
   return {
     edition: editionId,
+    sourceEditionId: ed?.src ?? null,
     chapters: chapters.map((c) => ({
       id: c.id,
       position: c.position,
