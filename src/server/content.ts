@@ -979,6 +979,8 @@ export async function splitCue(tx: Tx, cueId: string, atMs: number, opts: { text
   await tx.insert(cue).values({
     id, sceneId: current.sceneId, laneId: current.laneId, type: current.type, characterId: current.characterId,
     startMs: current.startMs + atMs, lengthMs: current.lengthMs - atMs, lengthAuto: false, muted: current.muted, textMd: text2, createdAt: now, updatedAt: now,
+    // Editions: both parts keep the cue's source (a translator's split), and its translation state.
+    sourceId: current.sourceId, toTranslate: current.toTranslate,
   });
   let secondChosen: string | null = null;
   for (const k of clips) {
