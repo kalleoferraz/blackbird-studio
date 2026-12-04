@@ -29,6 +29,14 @@ export interface ProjectCard {
 
 export interface Language { code: string; label: string; name: string; flag: string }
 
+/** An edition of a media project (Bible, section 5, Editions). */
+export interface Edition {
+  id: string; language: string; languageLabel: string; flag: string;
+  title: string; subtitle: string | null; nickname: string | null;
+  isOriginal: boolean; sourceEditionId: string | null; folder: string | null; coverAssetId: string | null; createdAt: string;
+  sizeBytes?: number; lastEditedAt?: string | null;
+}
+
 export interface StorySegment { id: string; position: number; title: string; cueCount: number }
 export interface StoryChapter { id: string; position: number; index: string; title: string; introductory: boolean; segments: StorySegment[] }
 export interface Story { chapters: StoryChapter[]; created?: string }

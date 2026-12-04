@@ -1,3 +1,4 @@
+import { registerEditionRoutes } from './edition-routes.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerAdminRoutes } from './admin-routes.js';
 import { registerAuthRoutes } from './auth-routes.js';
@@ -36,6 +37,7 @@ export function buildApp(): FastifyInstance {
   registerTransferRoutes(app);
   registerProjectRoutes(app);
   registerStoryRoutes(app);
+  registerEditionRoutes(app);
   registerCharacterRoutes(app);
   registerVoiceRoutes(app);
   registerLibraryRoutes(app);

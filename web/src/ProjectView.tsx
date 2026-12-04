@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, assetUrl, startDownload, uploadFile } from './api.ts';
 import { go } from './App.tsx';
 import { TYPES } from './Projects.tsx';
-import type { Language, Me, Member, ProjectCard } from './types.ts';
+import type { Edition, Language, Me, Member, ProjectCard } from './types.ts';
+import { QuillIcon } from './icons.tsx';
+import { chooseEdition } from './edition.ts';
 import { ago, formatBytes } from './format.ts';
 import { BlackbirdIcon } from './Brand.tsx';
 import { AccountMenu } from './AccountMenu.tsx';
@@ -20,6 +22,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
   const [p, setP] = useState<ProjectCard | null>(null);
   const [langs, setLangs] = useState<Language[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  const [editions, setEditions] = useState<Edition[]>([]);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -29,6 +32,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
     try {
       setP(await api<ProjectCard>('GET', `/api/projects/${projectId}`));
       setMembers((await api<{ members: Member[] }>('GET', `/api/projects/${projectId}/members`)).members);
+      setEditions((await api<{ editions: Edition[] }>('GET', `/api/projects/${projectId}/editions`)).editions);
     } catch (e: any) { setError(e.status === 404 ? 'This project does not exist, or you are not a member.' : errorText(e)); }
   }, [projectId]);
   useEffect(() => { void load(); void api<{ languages: Language[] }>('GET', '/api/languages').then((r) => setLangs(r.languages)); }, [load]);
@@ -66,6 +70,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
           <button className="primary open-script" onClick={() => go(`/p/${p.id}/s`)}>Open script</button>
         </div>
       </section>
+      <EditionsPanel projectId={p.id} editions={editions} author={author} />
       <MembersPanel projectId={p.id} members={members} me={me} author={author} onChange={load} setError={setError} />
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
@@ -181,5 +186,30 @@ function DeleteProject({ p, onClose }: { p: ProjectCard; onClose: () => void }) 
           try { await api('DELETE', `/api/projects/${p.id}`, { confirmTitle: typed, deleteFiles }); go('/'); } catch (e) { setError(errorText(e)); }
         }}>Delete forever</button></div>
     </Dialog>
+  );
+}
+
+/** The editions of the project: language, title, size and last edit, with a button that opens each one's script. */
+function EditionsPanel({ projectId, editions }: { projectId: string; editions: Edition[]; author: boolean }) {
+  const open = (e: Edition) => { chooseEdition(projectId, e.id); go(`/p/${projectId}/s`); };
+  return (
+    <section className="card editions-card">
+      <h2>Editions</h2>
+      {editions.length === 0 ? <p className="muted">No editions.</p> : (
+        <table className="editions">
+          <thead><tr><th>Language</th><th>Title</th><th className="num">Size</th><th>Last edit</th><th aria-label="Actions" /></tr></thead>
+          <tbody>{editions.map((e) => (
+            <tr key={e.id}>
+              <td className="lang"><span className="flag" aria-hidden="true">{e.flag}</span> {e.languageLabel}</td>
+              <td><span className="ed-title">{e.title}</span>{e.isOriginal && <span className="ed-tag">original</span>}
+                {e.nickname && <div className="muted small">{e.nickname}</div>}</td>
+              <td className="num">{formatBytes(e.sizeBytes ?? 0)}</td>
+              <td>{ago(e.lastEditedAt ?? null)}</td>
+              <td className="ed-actions">
+                <button className="round open-ed" title={`Open the script of ${e.title}`} aria-label={`Open the script of ${e.title}`} onClick={() => open(e)}><QuillIcon /></button>
+              </td>
+            </tr>))}</tbody>
+        </table>)}
+    </section>
   );
 }

@@ -1097,3 +1097,14 @@ body.resizing-v, body.resizing-v * { cursor: ns-resize !important; user-select: 
 .tl-clip-fix { position: absolute; top: 2px; z-index: 2; width: 18px; height: 18px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid #F0503C; background: var(--panel2); color: #F0503C; cursor: pointer; }
 .tl-clip-fix:hover { background: #F0503C; color: var(--on-primary); }
 .tl-clip-fix svg { display: block; }
+
+/* Editions in Project Overview (Bible, section 5, Editions) */
+table.editions { width: 100%; border-collapse: collapse; }
+table.editions th { text-align: left; font-weight: 600; color: var(--muted); font-size: 13px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.editions td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.editions .num { text-align: right; white-space: nowrap; }
+table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 18px; }
+.ed-title { font-weight: 600; } .ed-tag { margin-left: 8px; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+.ed-actions { white-space: nowrap; text-align: right; } .ed-actions > * + * { margin-left: 8px; }
+.round.open-ed { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; padding: 0; }
+.round.open-ed svg { width: 16px; height: 16px; }
