@@ -166,6 +166,9 @@ export const edition = mysqlTable(
     // The edition's library folder under Editions/ ("{lang} - {title}", sanitized); null for the original, whose files sit at the root.
     folder: varchar('folder', { length: 120 }),
     coverAssetId: ulid('cover_asset_id').references((): AnyMySqlColumn => asset.id, { onDelete: 'set null' }),
+    // What the recorded speech takes of this edition taught the speech-length estimate (it depends on the language).
+    speechUnits: double('speech_units').notNull().default(0),
+    speechMs: bigint('speech_ms', { mode: 'number', unsigned: true }).notNull().default(0),
     createdByUserId: ulid('created_by_user_id').references(() => user.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

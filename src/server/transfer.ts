@@ -581,7 +581,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       revision: 0, repoFolder: wanted, documentsReady: true, createdAt: now, updatedAt: now,
     });
     await tx.insert(membership).values({ userId, projectId, role: 'author', createdAt: now });
-    const editionId = await createOriginalEdition(tx, projectId, { title: proj.title, subtitle: proj.subtitle ?? null, language: proj.language }, userId);
+    const editionId = await createOriginalEdition(tx, projectId, { title: proj.title, subtitle: proj.subtitle ?? null, language: proj.language, speechUnits: proj.speechUnits, speechMs: proj.speechMs }, userId);
 
     // The library's file list. The bytes are not in the file, so every asset is marked missing.
     const assetIds = assets.map(() => newUlid());

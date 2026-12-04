@@ -7,7 +7,7 @@ import { basename } from 'node:path';
 import type { Q, Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { closeGap, openGap, PARKED } from '../db/positions.js';
-import { asset, assetPeaks, chapter, character, clip, cue, cueSfx, generation, lane, note, project, segment, scene } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, cueSfx, edition, generation, lane, note, project, segment, scene } from '../db/schema.js';
 import { MIN_CUT_MS, canMerge, cutText, joinEnvelopes, joinText, rebaseEnvelope, splitEnvelope, textCutAt } from '../shared/cue-cut.js';
 import { MIN_CUE_MS, estimateSpeechMs, msPerUnit, speechUnits, type LearnedSpeech } from '../shared/estimate.js';
 import { ripple, type RippleCue } from '../shared/ripple.js';
@@ -51,17 +51,24 @@ const cueColumns = {
 export async function segmentContext(
   tx: Tx,
   segmentId: string,
-): Promise<{ projectId: string; language: string; segmentId: string; speech: LearnedSpeech }> {
+): Promise<{ projectId: string; editionId: string | null; language: string; segmentId: string; speech: LearnedSpeech }> {
+  // The edition's language and learned speaking rate (an edition is in one language); the project's before editions.
   const rows = await tx
-    .select({ projectId: project.id, language: project.language, units: project.speechUnits, ms: project.speechMs })
+    .select({
+      projectId: project.id, editionId: edition.id,
+      language: sql<string>`COALESCE(${edition.language}, ${project.language})`,
+      units: sql<number>`COALESCE(${edition.speechUnits}, ${project.speechUnits})`,
+      ms: sql<number>`COALESCE(${edition.speechMs}, ${project.speechMs})`,
+    })
     .from(segment)
     .innerJoin(chapter, eq(chapter.id, segment.chapterId))
     .innerJoin(project, eq(project.id, chapter.projectId))
+    .leftJoin(edition, eq(edition.id, chapter.editionId))
     .where(eq(segment.id, segmentId))
     .limit(1);
   const row = rows[0];
   if (!row) throw notFound();
-  return { projectId: row.projectId, language: row.language, segmentId, speech: { units: row.units, ms: row.ms } };
+  return { projectId: row.projectId, editionId: row.editionId, language: row.language, segmentId, speech: { units: Number(row.units), ms: Number(row.ms) } };
 }
 
 export async function sceneRow(tx: Tx, sceneId: string) {
@@ -754,11 +761,11 @@ async function followClip(tx: Tx, current: CueRow, clipLengthMs: number): Promis
   if (delta !== 0) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [current.id]);
 }
 
-async function cueProject(tx: Tx, cueId: string): Promise<{ current: CueRow; projectId: string }> {
+async function cueProject(tx: Tx, cueId: string): Promise<{ current: CueRow; projectId: string; editionId: string | null; language: string; speech: LearnedSpeech }> {
   const current = await cueRow(tx, cueId);
   const seg = await sceneRow(tx, current.sceneId);
   const ctx = await segmentContext(tx, seg.segmentId);
-  return { current, projectId: ctx.projectId };
+  return { current, projectId: ctx.projectId, editionId: ctx.editionId, language: ctx.language, speech: ctx.speech };
 }
 
 export interface NewClip {
@@ -912,16 +919,22 @@ export const CLIP_ORIGIN_LIST: readonly string[] = CLIP_ORIGINS;
  * a take far from the current rate (a take left running, a test click) is ignored.
  */
 export async function learnSpeechRate(tx: Tx, cueId: string, clipId: string): Promise<void> {
-  const { current, projectId } = await cueProject(tx, cueId);
+  const { current, projectId, editionId, language, speech } = await cueProject(tx, cueId);
   if (current.type !== 'speech') return;
   const take = (await tx.select({ lengthMs: clip.lengthMs }).from(clip).where(eq(clip.id, clipId)).limit(1))[0];
-  const proj = (await tx.select({ language: project.language, units: project.speechUnits, ms: project.speechMs }).from(project).where(eq(project.id, projectId)).limit(1))[0];
-  if (!take || !proj) return;
-  const units = speechUnits(current.textMd, proj.language);
+  if (!take) return;
+  const units = speechUnits(current.textMd, language);
   if (units <= 0) return;
   const rate = take.lengthMs / units;
-  const now = msPerUnit(proj.language, { units: proj.units, ms: proj.ms });
+  const now = msPerUnit(language, speech);
   if (rate < now * 0.4 || rate > now * 2.5) return;
+  // The rate is learned per edition (its language); the project keeps the totals only before editions.
+  if (editionId) {
+    await tx.update(edition)
+      .set({ speechUnits: sql`${edition.speechUnits} + ${units}`, speechMs: sql`${edition.speechMs} + ${take.lengthMs}` })
+      .where(eq(edition.id, editionId));
+    return;
+  }
   await tx
     .update(project)
     .set({ speechUnits: sql`${project.speechUnits} + ${units}`, speechMs: sql`${project.speechMs} + ${take.lengthMs}` })

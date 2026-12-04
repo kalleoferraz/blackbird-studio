@@ -169,6 +169,13 @@
       "when": 1796407396327,
       "tag": "0023_character_voices",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "5",
+      "when": 1796407464686,
+      "tag": "0024_edition_speech",
+      "breakpoints": true
     }
   ]
 }

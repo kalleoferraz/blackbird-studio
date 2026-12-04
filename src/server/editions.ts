@@ -14,7 +14,7 @@ export type EditionRow = typeof edition.$inferSelect;
 export async function createOriginalEdition(
   q: Q,
   projectId: string,
-  fields: { title: string; subtitle: string | null; language: string },
+  fields: { title: string; subtitle: string | null; language: string; speechUnits?: number; speechMs?: number },
   userId: string | null = null,
 ): Promise<string> {
   const now = new Date();
@@ -22,6 +22,7 @@ export async function createOriginalEdition(
   await q.insert(edition).values({
     id, projectId, language: fields.language, title: fields.title, subtitle: fields.subtitle, nickname: null,
     sourceEditionId: null, isOriginal: true, folder: null, coverAssetId: null, createdByUserId: userId, createdAt: now, updatedAt: now,
+    speechUnits: fields.speechUnits ?? 0, speechMs: fields.speechMs ?? 0,
   });
   return id;
 }
@@ -42,7 +43,7 @@ export async function editionsOf(q: Q, projectId: string): Promise<EditionRow[]>
 export async function ensureOriginalEditions(log?: { info(o: unknown, m?: string): void }): Promise<void> {
   const made = await withDb(async (db) => {
     const withEdition = db.select({ id: edition.projectId }).from(edition);
-    const missing = await db.select({ id: project.id, title: project.title, subtitle: project.subtitle, language: project.language })
+    const missing = await db.select({ id: project.id, title: project.title, subtitle: project.subtitle, language: project.language, speechUnits: project.speechUnits, speechMs: project.speechMs })
       .from(project).where(notInArray(project.id, withEdition));
     for (const p of missing) await createOriginalEdition(db, p.id, p);
     // Chapters made before editions belong to their project's original edition.
