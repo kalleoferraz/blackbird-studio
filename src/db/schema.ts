@@ -316,9 +316,28 @@ export const characterEdition = mysqlTable(
     name: varchar('name', { length: 100 }).notNull(),
     description: text('description'),
     toTranslate: boolean('to_translate').notNull().default(true), // until translated, the source's text shows in orange
+    // The voice this edition uses for the character, one of its voice list (null: none chosen). The original's is on the character row.
+    voiceId: asciiVarchar('voice_id', { length: 64 }),
+    voiceName: varchar('voice_name', { length: 100 }),
+    voiceSource: mysqlEnum('voice_source', ['account', 'public', 'clone', 'designed']),
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.characterId, t.editionId] }), index('character_edition_edition_idx').on(t.editionId)],
+);
+
+/** Every voice a character has had (generated, cloned or chosen), so each edition can pick one from a drop-down. */
+export const characterVoice = mysqlTable(
+  'character_voice',
+  {
+    characterId: ulid('character_id')
+      .notNull()
+      .references(() => character.id, { onDelete: 'cascade' }),
+    voiceId: asciiVarchar('voice_id', { length: 64 }).notNull(),
+    voiceName: varchar('voice_name', { length: 100 }).notNull(),
+    voiceSource: mysqlEnum('voice_source', ['account', 'public', 'clone', 'designed']),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.characterId, t.voiceId] })],
 );
 
 // ---- the tree: chapter > segment > scene / lane > cue > clip -------------------

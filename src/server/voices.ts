@@ -1,8 +1,9 @@
+import { rememberVoice } from './editions.js';
 import type { FastifyInstance } from 'fastify';
 import { and, eq, inArray } from 'drizzle-orm';
 import { inTransaction, withDb } from '../db/client.js';
 import { touchProject } from '../db/touch.js';
-import { asset, character, cue, membership, project, voiceExclusion } from '../db/schema.js';
+import { asset, character, characterEdition, characterVoice, cue, membership, project, voiceExclusion } from '../db/schema.js';
 import { audioTags, spokenText } from '../voice/generate.js';
 import { projectVoiceSettings } from '../voice/settings.js';
 import { ACCOUNT_FILTERS, DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL, OUTPUT_FORMATS, PUBLIC_FILTERS, SPEECH_MODELS, isOutputFormat, type FilterDef } from '../shared/voice.js';
@@ -251,6 +252,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     if (owner) finalId = await client.addShared(owner, voiceId, finalName);
     const row = await inTransaction(async (tx) => {
       await tx.update(character).set({ voiceId: finalId, voiceName: finalName.slice(0, 100), voiceSource: source, updatedAt: new Date() }).where(eq(character.id, id));
+      await rememberVoice(tx, id, { voiceId: finalId, voiceName: finalName, voiceSource: source });
       await touchProject(tx, cur.projectId, request.account!.id);
       return (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
     });
@@ -309,6 +311,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const made = await client.clone(name, await Promise.all(files.map(assetAudio)), { removeNoise, description: `Cloned in Blackbird Studio from ${files.length} sample${files.length === 1 ? '' : 's'} in ${voiceSamplesFolder(cur.folder)}.` });
     const row = await inTransaction(async (tx) => {
       await tx.update(character).set({ voiceId: made.voiceId, voiceName: name, voiceSource: 'clone', updatedAt: new Date() }).where(eq(character.id, id));
+      await rememberVoice(tx, id, { voiceId: made.voiceId, voiceName: name, voiceSource: 'clone' });
       await touchProject(tx, cur.projectId, request.account!.id);
       return (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
     });
@@ -365,6 +368,8 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
       const used = await usersOf(request.account!.id, voiceId);
       await inTransaction(async (tx) => {
         await tx.update(character).set({ voiceName: name, updatedAt: new Date() }).where(eq(character.voiceId, voiceId));
+        await tx.update(characterVoice).set({ voiceName: name }).where(eq(characterVoice.voiceId, voiceId));
+        await tx.update(characterEdition).set({ voiceName: name }).where(eq(characterEdition.voiceId, voiceId));
         for (const p of used.projectIds) await touchProject(tx, p, request.account!.id);
       });
     }
@@ -425,6 +430,9 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     await client.deleteVoice(voiceId);
     await inTransaction(async (tx) => {
       await tx.update(character).set({ voiceId: null, voiceName: null, voiceSource: null, updatedAt: new Date() }).where(eq(character.voiceId, voiceId));
+      // The voice is gone from the account: it leaves every character's list and every edition's choice too.
+      await tx.delete(characterVoice).where(eq(characterVoice.voiceId, voiceId));
+      await tx.update(characterEdition).set({ voiceId: null, voiceName: null, voiceSource: null }).where(eq(characterEdition.voiceId, voiceId));
       for (const p of used.projectIds) await touchProject(tx, p, request.account!.id);
     });
     return { ok: true, charactersCleared: used.characters.length + used.elsewhere };
@@ -587,6 +595,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const voiceId = await client.createDesigned({ name, description, generatedVoiceId: gid, playedNotSelected: played });
     const row = await inTransaction(async (tx) => {
       await tx.update(character).set({ voiceId, voiceName: name, voiceSource: 'designed', updatedAt: new Date() }).where(eq(character.id, id));
+      await rememberVoice(tx, id, { voiceId, voiceName: name, voiceSource: 'designed' });
       await touchProject(tx, cur.projectId, request.account!.id);
       return (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
     });

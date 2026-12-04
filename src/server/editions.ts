@@ -5,7 +5,7 @@
 import { and, asc, eq, notInArray, sql } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { character, characterEdition, edition, editionMember, project } from '../db/schema.js';
+import { character, characterEdition, characterVoice, edition, editionMember, project } from '../db/schema.js';
 import { HttpError } from './http.js';
 
 export type EditionRow = typeof edition.$inferSelect;
@@ -98,4 +98,30 @@ export async function characterTextsIn(q: Q, ed: EditionRow): Promise<Map<string
     out.set(c.id, r ? { name: r.name, description: r.description, toTranslate: r.toTranslate } : { name: c.name, description: c.description, toTranslate: true });
   }
   return out;
+}
+
+export type VoiceSource = 'account' | 'public' | 'clone' | 'designed';
+export interface VoiceChoice { voiceId: string; voiceName: string | null; voiceSource: VoiceSource | null }
+
+/** Adds a voice to the character's list (or refreshes its name), so every edition can choose it. */
+export async function rememberVoice(q: Q, characterId: string, v: VoiceChoice): Promise<void> {
+  const name = (v.voiceName ?? v.voiceId).slice(0, 100);
+  await q.insert(characterVoice).values({ characterId, voiceId: v.voiceId, voiceName: name, voiceSource: v.voiceSource, createdAt: new Date() })
+    .onDuplicateKeyUpdate({ set: { voiceName: name } });
+}
+
+/** The character's voice list, oldest first. */
+export async function voicesOfCharacter(q: Q, characterId: string): Promise<VoiceChoice[]> {
+  const rows = await q.select().from(characterVoice).where(eq(characterVoice.characterId, characterId)).orderBy(asc(characterVoice.createdAt));
+  return rows.map((r) => ({ voiceId: r.voiceId, voiceName: r.voiceName, voiceSource: r.voiceSource }));
+}
+
+/** The voice an edition uses for a character: the character row's in the original, the edition's own choice elsewhere. */
+export async function voiceIn(q: Q, characterId: string, ed: EditionRow): Promise<VoiceChoice | null> {
+  if (!ed.isOriginal) {
+    const r = (await q.select().from(characterEdition).where(and(eq(characterEdition.characterId, characterId), eq(characterEdition.editionId, ed.id))).limit(1))[0];
+    return r?.voiceId ? { voiceId: r.voiceId, voiceName: r.voiceName, voiceSource: r.voiceSource } : null;
+  }
+  const c = (await q.select({ voiceId: character.voiceId, voiceName: character.voiceName, voiceSource: character.voiceSource }).from(character).where(eq(character.id, characterId)).limit(1))[0];
+  return c?.voiceId ? { voiceId: c.voiceId, voiceName: c.voiceName, voiceSource: c.voiceSource } : null;
 }
