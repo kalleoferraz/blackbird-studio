@@ -1,4 +1,5 @@
 import { editionOfEntity, resolveEdition } from './editions.js';
+import { onChapterCreated, onCueCreated, onCueMerged, onCueMoved, onCueRemoving, onCueSplit, onCueStructureChanged, onCueTextChanged, onSceneCreated, onSegmentCreated, onTitleChanged } from './edition-sync.js';
 import { introCountOf } from '../library/managed.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, eq, inArray, sql, desc } from 'drizzle-orm';
@@ -50,6 +51,8 @@ import {
   type ClipOrigin,
   type ClipPatch,
   type CuePatch,
+  cueRow,
+  mergeableNext,
   type CueType,
   splitCue,
   mergeCueWithNext,
@@ -260,6 +263,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       const chapterId = newUlid();
       const now = new Date();
       await tx.insert(chapter).values({ id: chapterId, projectId: id, editionId, position, title, introductory, createdAt: now, updatedAt: now });
+      await onChapterCreated(tx, chapterId);
       return { created: chapterId };
     }, body.edition ?? (request.query as { edition?: string }).edition);
     return reply.code(201).send(result);
@@ -272,7 +276,10 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const introductory = optBool(body, 'introductory');
     return storyWrite(request, 'chapter', id, async (tx, _projectId, editionId) => {
       const current = (await tx.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0]!;
-      if (title !== undefined) await tx.update(chapter).set({ title, updatedAt: new Date() }).where(eq(chapter.id, id));
+      if (title !== undefined && title !== current.title) {
+        await tx.update(chapter).set({ title, updatedAt: new Date() }).where(eq(chapter.id, id));
+        await onTitleChanged(tx, 'chapter', id, title);
+      }
       if (introductory !== undefined && introductory !== current.introductory) {
         const counts = await chapterCounts(tx, editionId, id);
         if (introductory && counts.intro >= MAX_INTRODUCTORY) throw new HttpError(400, 'too_many_chapters', 'At most 26 introductory chapters.');
@@ -321,7 +328,9 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const result = await storyWrite(request, 'chapter', id, async (tx) => {
       const n = await segmentCount(tx, id);
       if (n >= MAX_SEGMENTS) throw new HttpError(400, 'too_many_segments', 'A chapter holds at most 99 segments.');
-      return { created: await createSegment(tx, id, title, n + 1) };
+      const created = await createSegment(tx, id, title, n + 1);
+      await onSegmentCreated(tx, created);
+      return { created };
     });
     return reply.code(201).send(result);
   });
@@ -331,6 +340,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const title = reqString(asBody(request.body), 'title', 200);
     return storyWrite(request, 'segment', id, async (tx) => {
       await tx.update(segment).set({ title, updatedAt: new Date() }).where(eq(segment.id, id));
+      await onTitleChanged(tx, 'segment', id, title);
     });
   });
 
@@ -412,7 +422,11 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   app.post('/api/segments/:id/scenes', small, async (request, reply) => {
     const id = checkId((request.params as { id: string }).id);
     const label = optString(asBody(request.body), 'label', 100, { allowNull: true });
-    const result = await segmentWrite(request, 'segment', id, async (tx) => ({ created: await newScene(tx, id, undefined, label || null) }), true);
+    const result = await segmentWrite(request, 'segment', id, async (tx) => {
+      const created = await newScene(tx, id, undefined, label || null);
+      await onSceneCreated(tx, created);
+      return { created };
+    }, true);
     return reply.code(201).send(result);
   });
 
@@ -451,6 +465,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const afterCueId = body.afterCueId === undefined || body.afterCueId === null ? null : checkId(body.afterCueId);
     const result = await segmentWrite(request, 'scene', id, async (tx) => {
       const created = await insertCue(tx, id, { afterCueId, type: patch.type, characterId: patch.characterId, text: patch.text }, userId(request));
+      await onCueCreated(tx, created, userId(request)); // the editions made from this one get it too
       return { created: created.id };
     });
     return reply.code(201).send(result);
@@ -460,7 +475,11 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     const patch = readCuePatch(asBody(request.body));
     return segmentWrite(request, 'cue', id, async (tx) => {
-      await updateCue(tx, id, patch);
+      const before = await cueRow(tx, id);
+      const after = await updateCue(tx, id, patch);
+      // Editions down the chain: a new text waits for translation there; a new type or character is applied there.
+      if (after.textMd !== before.textMd) await onCueTextChanged(tx, id, after.textMd);
+      await onCueStructureChanged(tx, before, after);
     });
   });
 
@@ -506,7 +525,12 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (atMs === undefined) throw badRequest('invalid_atMs');
     const textAt = optInt(body, 'textAt', 0, 20000);
     const text = 'text' in body ? readCuePatch({ text: body.text }).text : undefined;
-    const result = await segmentWrite(request, 'cue', id, async (tx) => ({ created: await splitCue(tx, id, atMs, { textAt, text }) }));
+    const result = await segmentWrite(request, 'cue', id, async (tx) => {
+      const whole = text ?? (await cueRow(tx, id)).textMd;
+      const created = await splitCue(tx, id, atMs, { textAt, text });
+      await onCueSplit(tx, await cueRow(tx, id), await cueRow(tx, created), whole, userId(request));
+      return { created };
+    });
     return reply.code(201).send(result);
   });
 
@@ -520,7 +544,11 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   app.post('/api/cues/:id/merge-next', small, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    return segmentWrite(request, 'cue', id, (tx) => mergeCueWithNext(tx, id));
+    return segmentWrite(request, 'cue', id, async (tx) => {
+      const gone = await mergeableNext(tx, id);
+      await mergeCueWithNext(tx, id);
+      if (gone) await onCueMerged(tx, await cueRow(tx, id), gone.id, gone.textMd);
+    });
   });
 
   app.post('/api/cues/:id/move', small, async (request) => {
@@ -529,7 +557,8 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const sceneId = checkId(body.sceneId);
     const afterCueId = body.afterCueId === undefined || body.afterCueId === null ? null : checkId(body.afterCueId);
     return segmentWrite(request, 'cue', id, async (tx) => {
-      await moveCue(tx, id, sceneId, afterCueId);
+      const moved = await moveCue(tx, id, sceneId, afterCueId);
+      await onCueMoved(tx, moved);
     }, true);
   });
 
@@ -659,6 +688,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const afterCueId = after === undefined || after === '' ? null : checkId(after);
     const { cueId } = await segmentWrite(request, 'scene', id, async (tx) => {
       const created = await insertCue(tx, id, { afterCueId, type: 'speech', characterId: null, text: '' }, userId(request));
+      await onCueCreated(tx, created, userId(request));
       return { cueId: created.id };
     }) as unknown as { cueId: string };
     try {
@@ -994,6 +1024,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   app.delete('/api/cues/:id', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return segmentWrite(request, 'cue', id, async (tx) => {
+      await onCueRemoving(tx, id); // the linked cues of other editions wait for translation, muted
       await deleteCue(tx, id);
     });
   });
