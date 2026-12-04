@@ -30,6 +30,8 @@ export interface CueRow {
   muted: boolean;
   textMd: string;
   clipId: string | null;
+  sourceId: string | null;
+  toTranslate: boolean;
 }
 
 const cueColumns = {
@@ -44,6 +46,8 @@ const cueColumns = {
   muted: cue.muted,
   textMd: cue.textMd,
   clipId: cue.clipId,
+  sourceId: cue.sourceId,
+  toTranslate: cue.toTranslate,
 };
 
 // ---- loading ----------------------------------------------------------------------
@@ -342,6 +346,8 @@ export interface CuePatch {
   lengthMs?: number;
   lengthAuto?: boolean; // true: re-estimate now (speech) and follow the text again
   muted?: boolean;
+  /** Editions: the cue waits for translation (true) or its translation is done (false). */
+  toTranslate?: boolean;
 }
 
 export async function updateCue(tx: Tx, cueId: string, patch: CuePatch): Promise<CueRow> {
@@ -389,7 +395,7 @@ export async function updateCue(tx: Tx, cueId: string, patch: CuePatch): Promise
   const delta = lengthMs - current.lengthMs;
   await tx
     .update(cue)
-    .set({ type, characterId, laneId, lengthMs, lengthAuto, muted: patch.muted ?? current.muted, textMd: text, updatedAt: new Date() })
+    .set({ type, characterId, laneId, lengthMs, lengthAuto, muted: patch.muted ?? current.muted, toTranslate: patch.toTranslate ?? current.toTranslate, textMd: text, updatedAt: new Date() })
     .where(eq(cue.id, cueId));
   if (delta !== 0) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [cueId]);
   if (laneId !== current.laneId) await pruneLanes(tx, seg.segmentId);

@@ -352,6 +352,8 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     return call('PATCH', `/api/cues/${cue.id}`, body);
   };
   const cancel = () => { if (drafting) { drafting.cancel(); return; } setText(cue.text); setEditing(false); };
+  // A cue of an edition copied from another (Bible, section 5, Editions): it shows whether it waits for translation.
+  const inEdition = !!cue.sourceId || !!cue.toTranslate;
   // Text is saved only with the Save button (or Ctrl/Cmd+Enter). Leaving a cue whose text changed asks first:
   // a press anywhere outside the cue (another cue, a tab, the index, the edition) is held back until the author chooses.
   const root = useRef<HTMLDivElement>(null);
@@ -455,7 +457,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         if (characters.some((c) => c.id === id)) void patch({ type: 'speech', characterId: id });
       }}
       style={isNarr ? ({ '--lane': colour } as CSSProperties) : undefined}
-      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '')} data-cue-id={cue.id} onClick={onCueClick}>
+      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (cue.toTranslate ? ' to-translate' : '')} data-cue-id={cue.id} onClick={onCueClick}>
       <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
       {leaving && (
         <Dialog title="Unsaved text" onClose={() => setLeaving(false)}>
@@ -509,6 +511,9 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
             {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
               { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
               { label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) },
+              ...(inEdition ? [cue.toTranslate
+                ? { label: 'Mark translation as done', onClick: () => void patch({ toTranslate: false }) } as MenuItem
+                : { label: 'Translation done', disabled: true, onClick: () => undefined } as MenuItem] : []),
               ...(around && isMobile ? [
                 { label: 'Add cue above', onClick: around.above } as MenuItem,
                 ...(around.recordAbove ? [{ label: 'Record cue above', onClick: around.recordAbove } as MenuItem] : []),
@@ -544,6 +549,15 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         </div>
         </div>
       </div>
+      {inEdition && !drafting && (
+        <button type="button" className={'xlate' + (cue.toTranslate ? ' todo' : ' done')} disabled={readOnly}
+          title={cue.toTranslate ? 'To translate: click when the translation is done' : 'Translation done (click to mark it to translate again)'}
+          aria-label={cue.toTranslate ? 'Mark translation as done' : 'Mark to translate again'}
+          onClick={(e) => { e.stopPropagation(); void patch({ toTranslate: !cue.toTranslate }); }}>
+          {cue.toTranslate
+            ? <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M10 5.2v6.2" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><circle cx="10" cy="14.6" r="1.3" fill="currentColor" /></svg>
+            : <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M6.2 10.3l2.6 2.6 5-5.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+        </button>)}
     </div>
   );
 }

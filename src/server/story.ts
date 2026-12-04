@@ -148,6 +148,8 @@ async function segmentContent(tx: Q, segmentId: string) {
         muted: c.muted,
         text: c.textMd,
         clipId: c.clipId,
+        sourceId: c.sourceId,
+        toTranslate: c.toTranslate,
         clips: clips.get(c.id) ?? [],
       })),
     });
@@ -179,6 +181,8 @@ function readCuePatch(body: Record<string, unknown>): CuePatch {
   if (auto !== undefined) patch.lengthAuto = auto;
   const muted = optBool(body, 'muted');
   if (muted !== undefined) patch.muted = muted;
+  const toTranslate = optBool(body, 'toTranslate');
+  if (toTranslate !== undefined) patch.toTranslate = toTranslate;
   return patch;
 }
 
