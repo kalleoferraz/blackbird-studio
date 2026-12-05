@@ -4,7 +4,7 @@ import { SoundTouchNode } from '@soundtouchjs/audio-worklet';
 import processorUrl from '@soundtouchjs/audio-worklet/processor?url';
 import { assetUrl } from './api.ts';
 import { envelopeGain, envelopeValue, sourceAt } from '../../src/shared/audio-settings.ts';
-import { posKey, type NavClip, type NavCue } from './nav.ts';
+import { posKey, type NavClip, type NavCue, type NavScene } from './nav.ts';
 import type { PlaybackStore } from './playback.ts';
 import { MasterMeter } from './master-meter.ts';
 
@@ -31,6 +31,9 @@ export class AudioPlayer {
 
   constructor(private store: PlaybackStore) {
     this.unsub = store.subscribe(() => this.onStore());
+    // The script may open already positioned on a cue (the one last selected): load its audio, and the next
+    // cue's, right away, rather than waiting for the first store change.
+    this.onStore();
   }
 
   private onStore() {
@@ -61,7 +64,32 @@ export class AudioPlayer {
     });
   }
   /** While paused: the files of the cues around the playhead are loaded, so playing starts at once. */
-  private warmAround() { for (const { c, clip } of this.around()) this.preload(c.id, clip); }
+  private warmAround() {
+    for (const { c, clip } of this.around()) this.preload(c.id, clip);
+    // The cue right after the one at (or nearest) the playhead, so stepping or starting playback from here is instant too.
+    const d = this.store.current(), pos = this.store.pos;
+    const scene = d && pos ? d.scenes[pos.scene] : undefined;
+    if (!d || !pos || !scene) return;
+    const here = scene.cues.find((c) => pos.ms - c.startMs >= 0 && pos.ms - c.startMs < c.lengthMs) ?? scene.cues[0];
+    if (here) {
+      const n = this.nextCue(d.scenes, pos.scene, here);
+      if (n && n.clip) this.preload(n.c.id, n.clip);
+    }
+  }
+  /** The cue that starts right after `after` (same scene, else the next scene's first), or null past the last one. */
+  private nextCue(scenes: NavScene[], sceneIndex: number, after: NavCue): { c: NavCue; clip: NavClip | null | undefined } | null {
+    const scene = scenes[sceneIndex];
+    if (scene) {
+      let best: NavCue | null = null;
+      for (const c of scene.cues) if (c.startMs > after.startMs && (!best || c.startMs < best.startMs)) best = c;
+      if (best) return { c: best, clip: best.clip };
+    }
+    const next = scenes[sceneIndex + 1];
+    if (!next?.cues.length) return null;
+    let first = next.cues[0]!;
+    for (const c of next.cues) if (c.startMs < first.startMs) first = c;
+    return { c: first, clip: first.clip };
+  }
   /**
    * Playing starts: the cues already under the playhead get their elements, at the right place, and the clock waits
    * (at most 3 s) until they can play. Before, the first moments of the first cue were lost while its file loaded.
@@ -146,6 +174,9 @@ export class AudioPlayer {
       if (t < 0) { if (-t <= WARM_MS) { upcoming.add(c.id); this.preload(c.id, clip); } continue; }
       if (t >= len) continue;
       active.add(c.id);
+      // The next cue is preloaded as soon as this one is sounding, whatever the gap to it (not just within WARM_MS).
+      const n = this.nextCue(d.scenes, pos.scene, c);
+      if (n && n.clip) { upcoming.add(n.c.id); this.preload(n.c.id, n.clip); }
       const want = (clip.offsetMs + sourceAt(clip.speed, clip.speedPoints, t)) / 1000; // a faster take uses more of the file in the same time
       let l = this.live.get(c.id);
       if (l && l.url !== urlOf(clip)) { this.release(l); this.live.delete(c.id); l = undefined; }
@@ -156,8 +187,8 @@ export class AudioPlayer {
         l.el.currentTime = want;
         this.live.set(c.id, l);
         void l.el.play().catch(() => undefined);
-        // A cue starting now whose file cannot play yet holds the clock (at most 3 s), so its first moments are not lost.
-        if (t < 500 && l.el.readyState < 3) this.holdUntilReady([l.el]);
+        // A cue whose file cannot play yet holds the clock (at most 3 s) rather than play silence or stutter.
+        if (l.el.readyState < 3) this.holdUntilReady([l.el]);
       } else {
         if (Math.abs(l.el.currentTime - want) > DRIFT_S) l.el.currentTime = want;
         if (l.el.paused && !l.el.ended) void l.el.play().catch(() => undefined);
