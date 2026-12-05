@@ -2,7 +2,7 @@ import { REVIEW_LABEL, stronger, type Review } from '../../src/shared/review.ts'
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
 import { ExportIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, cutMsForText, splitBody } from './cueCut.ts';
-import { ReviewExportDialog, flaggedCues } from './ReviewExport.tsx';
+import { ReviewExportDialog, ReviewIcon, flaggedCues } from './ReviewExport.tsx';
 import { cueRefsOf, exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
@@ -173,11 +173,15 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
   const capture = useCapture();
   const record = capture ? (afterId: string | null) => capture.record(seg.id, afterId) : undefined;
   const notes = useNotes();
+  const sceneRole = usePerms().role;
+  const sceneStaff = sceneRole === 'author' || sceneRole === 'editor';
   const menu: MenuItem[] = [
     { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
-    { label: 'Balance audio', icon: <BalanceIcon />, disabled: !seg.cues.some((c) => c.clipId), onClick: () => setBalancing(true) },
-    { label: 'Export', icon: <ExportIcon />, disabled: exporting, sub: (close) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] },
+    // Balancing and exporting a scene: authors and editors only.
+    ...(sceneStaff ? [
+      { label: 'Balance audio', icon: <BalanceIcon />, disabled: !seg.cues.some((c) => c.clipId), onClick: () => setBalancing(true) } as MenuItem,
+      { label: 'Export', icon: <ExportIcon />, disabled: exporting, sub: (close: () => void) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] } as MenuItem] : []),
     { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
     { label: 'Delete scene', danger: true, disabled: total === 1, onClick: () => setConfirm({
       title: 'Delete scene', label: 'Delete',
@@ -217,7 +221,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
         {exporting && <span className="seg-exporting">Exporting…</span>}
         {!readOnly && <MenuButton className="icon" items={menu} title="Scene">⋯</MenuButton>}
         <Message text={exportFailed} title="Export failed" onClose={() => setExportFailed('')} />
-        {exportAsk && <ReviewExportDialog cues={seg.cues} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
+        {exportAsk && <ReviewExportDialog cues={seg.cues} characters={characters} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
         {balancing && <BalanceDialog scope={`All lanes of scene ${seg.label || index + 1}`} onClose={() => setBalancing(false)}
           run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>}
           automate={async (cueIds) => {
@@ -584,7 +588,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
             {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
               { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
               ...(notes.readOnly ? [] : [{ label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) } as MenuItem]),
-              ...(canFlag ? ['sep' as const, ...markItems] : []),
+              ...(canFlag ? [{ label: review ? `Flag: ${REVIEW_LABEL[review]}` : 'Flag to review', sub: (close: () => void) => <MenuList items={markItems} onDone={close} /> } as MenuItem] : []),
               ...(around && isMobile && !readOnly ? [ 
                 { label: 'Add cue above', onClick: around.above } as MenuItem,
                 ...(around.recordAbove ? [{ label: 'Record cue above', onClick: around.recordAbove } as MenuItem] : []),
@@ -643,17 +647,6 @@ function editNextCue(id: string) {
   if (next) window.dispatchEvent(new CustomEvent(EDIT_CUE, { detail: next }));
 }
 
-/** The icon of a review flag: removed (crossed out), translation (!), audio (a sound wave), consistency (arrows). */
-function ReviewIcon({ review }: { review: Review }) {
-  return (
-    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="10" cy="10" r="8.5" strokeWidth="1.8" />
-      {review === 'translation' && <><path d="M10 5.2v6.2" strokeWidth="2.2" /><circle cx="10" cy="14.6" r="1.3" fill="currentColor" stroke="none" /></>}
-      {review === 'removed' && <path d="M6.5 6.5l7 7M13.5 6.5l-7 7" strokeWidth="2" />}
-      {review === 'audio' && <path d="M5.5 10v0M8 7.5v5M10.5 5.5v9M13 7.5v5M15 9.5v1" strokeWidth="1.8" />}
-      {review === 'consistency' && <path d="M6 8h8l-2.2-2.2M14 12H6l2.2 2.2" strokeWidth="1.7" />}
-    </svg>);
-}
 
 /** Flagging a cue by hand: what needs a look, in a few words (optional). */
 function FlagDialog({ review, onFlag, onClose }: { review: Review; onFlag: (comment: string) => void; onClose: () => void }) {
@@ -666,4 +659,13 @@ function FlagDialog({ review, onFlag, onClose }: { review: Review; onFlag: (comm
         <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary">Flag</button></div>
       </form>
     </Dialog>);
+}
+
+/** Menu items drawn inside a submenu panel (headings, separators and buttons, as in a Menu). */
+function MenuList({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
+  return <>{items.map((it, i) => it === 'sep' ? <div key={i} className="menu-sep" />
+    : 'heading' in it ? <div key={i} className="menu-label">{it.heading}</div>
+    : 'onClick' in it ? <button key={i} type="button" className={'menu-item' + (it.danger ? ' danger' : '')} disabled={it.disabled} onClick={() => { onDone(); it.onClick(); }}>
+        <span className="menu-check">{it.checked ? '✓' : ''}</span>{it.label}</button>
+    : null)}</>;
 }

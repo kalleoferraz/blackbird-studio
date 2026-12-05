@@ -1187,7 +1187,18 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .avatar.xlate-face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: rgba(242, 106, 61, .35); pointer-events: none; }
 .cue.review-translation .cue-text, .cue.review-translation textarea.cue-text { color: var(--alert-text, #F26A3D); }
 .cue.review-removed .cue-text { text-decoration: line-through; opacity: .6; }
-.review-list { margin: 6px 0 12px; padding-left: 18px; max-height: 300px; overflow: auto; font-size: 13px; } .review-tag { font-size: 11px; margin-right: 6px; }
+.cue.review-removed .cue-text, .cue.review-removed div.cue-text, .cue.review-removed textarea.cue-text, .tl-cue.review-removed .tl-text { color: var(--danger); }
+.cue.review-audio .cue-text, .cue.review-audio div.cue-text, .cue.review-audio textarea.cue-text, .tl-cue.review-audio .tl-text { color: #6aa9ff; }
+.cue.review-consistency .cue-text, .cue.review-consistency div.cue-text, .cue.review-consistency textarea.cue-text, .tl-cue.review-consistency .tl-text { color: #e5c04a; }
+.cue.review-translation div.cue-text, .tl-cue.review-translation .tl-text { color: var(--alert-text, #F26A3D); }
+.review-table { max-height: 300px; overflow: auto; margin: 6px 0 12px; border: 1px solid var(--line); border-radius: 6px; }
+.review-entry { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 6px 8px; font-size: 12px; }
+.review-entry:last-child { border-bottom: 0; } .review-entry:hover { background: var(--panel2); }
+.re-line1 { display: flex; align-items: center; gap: 8px; min-width: 0; } .re-icon { display: inline-flex; flex: none; }
+.re-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; } .re-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.re-line2 { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); padding-left: 24px; } .re-line2 b { color: var(--text); font-weight: 600; margin-right: 6px; }
+.review-entry.r-translation .re-icon { color: var(--alert-text, #F26A3D); } .review-entry.r-removed .re-icon { color: var(--danger); } .review-entry.r-audio .re-icon { color: #6aa9ff; } .review-entry.r-consistency .re-icon { color: #e5c04a; }
+.cue.flash { box-shadow: 0 0 0 2px var(--primary); transition: box-shadow .3s; }
 .review-tag.r-translation { color: var(--alert-text, #F26A3D); } .review-tag.r-removed { color: var(--danger); } .review-tag.r-audio { color: #6aa9ff; } .review-tag.r-consistency { color: #e5c04a; }
 .cue .xlate.solved.r-translation { color: var(--alert-text, #F26A3D); } .cue .xlate.r-removed { color: var(--danger); } .cue .xlate.r-audio { color: #6aa9ff; } .cue .xlate.r-consistency { color: #e5c04a; }
 /* The Library tab's sections: Edition, Project, Characters */

@@ -1,18 +1,62 @@
-import { REVIEW_LABEL } from '../../src/shared/review.ts';
-import type { Cue } from './types.ts';
+import { REVIEW_LABEL, type Review } from '../../src/shared/review.ts';
+import { formatClock, formatSeconds } from './format.ts';
+import type { Character, Cue } from './types.ts';
 import { Dialog } from './ui.tsx';
 
 /** The cues of a scene that still have a review flag. */
 export const flaggedCues = (cues: readonly Cue[]) => cues.filter((c) => c.review);
 
-/** Before a scene is exported with points still to review: lists them and asks whether to go on. */
-export function ReviewExportDialog({ cues, onGo, onClose }: { cues: readonly Cue[]; onGo: () => void; onClose: () => void }) {
+const WHY: Record<string, string> = { text: 'the text changed', voice: 'the voice changed', character: 'the character changed', type: 'the type changed', 'source-take': "the source's take changed" };
+
+/** What a cue's flag asks for, in one line: the nature, its cause, and a comment set by hand. */
+export function reviewLine(cue: Cue): string {
+  if (!cue.review) return '';
+  const info = (cue.reviewInfo ?? {}) as { changes?: string[]; why?: string; comment?: string; sourceText?: string };
+  const what = cue.review === 'translation' ? 'To translate'
+    : cue.review === 'removed' ? 'Removed in the source edition'
+    : cue.review === 'audio' ? `Check the take${info.why ? `: ${WHY[info.why] ?? info.why}` : ''}`
+    : `Check consistency${info.changes?.length ? `: ${info.changes.join(', ')} changed in the source` : ''}`;
+  return info.comment ? `${what} · “${info.comment}”` : what;
+}
+
+/** The icon of a review flag: removed (crossed out), translation (!), audio (a sound wave), consistency (arrows). */
+export function ReviewIcon({ review, size = 20 }: { review: Review; size?: number }) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="10" cy="10" r="8.5" strokeWidth="1.8" />
+      {review === 'translation' && <><path d="M10 5.2v6.2" strokeWidth="2.2" /><circle cx="10" cy="14.6" r="1.3" fill="currentColor" stroke="none" /></>}
+      {review === 'removed' && <path d="M6.5 6.5l7 7M13.5 6.5l-7 7" strokeWidth="2" />}
+      {review === 'audio' && <path d="M5.5 10v0M8 7.5v5M10.5 5.5v9M13 7.5v5M15 9.5v1" strokeWidth="1.8" />}
+      {review === 'consistency' && <path d="M6 8h8l-2.2-2.2M14 12H6l2.2 2.2" strokeWidth="1.7" />}
+    </svg>);
+}
+
+/** Shows a cue of the script on screen: scrolled into view and briefly highlighted. */
+export function focusCue(id: string) {
+  const el = document.querySelector<HTMLElement>(`.cue[data-cue-id="${id}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1600);
+}
+
+/**
+ * Before a scene is exported with points still to review: a small table of them (flag, start, length and what it
+ * asks; then the character and the cue's text) and whether to go on. A click on an entry closes it and shows the cue.
+ */
+export function ReviewExportDialog({ cues, characters, onGo, onClose }: { cues: readonly Cue[]; characters: readonly Character[]; onGo: () => void; onClose: () => void }) {
   const flagged = flaggedCues(cues);
+  const who = (c: Cue) => c.type === 'speech' ? characters.find((x) => x.id === c.characterId)?.name ?? 'No character' : c.type === 'sfx' ? 'SFX' : 'Music';
   return (
     <Dialog title="Export anyway?" onClose={onClose}>
-      <p>Are you sure? There are points to review in this scene:</p>
-      <ul className="review-list">{flagged.map((c) => (
-        <li key={c.id}><b className={'review-tag r-' + c.review}>{REVIEW_LABEL[c.review!]}</b> {c.text.replace(/\s+/g, ' ').trim().slice(0, 80) || '(no text)'}</li>))}</ul>
+      <p>Are you sure? There are points to review in this scene.</p>
+      <div className="review-table">{flagged.map((c) => (
+        <button key={c.id} type="button" className={'review-entry r-' + c.review} title="Show this cue" onClick={() => { onClose(); setTimeout(() => focusCue(c.id), 50); }}>
+          <span className="re-line1"><span className="re-icon"><ReviewIcon review={c.review!} size={16} /></span>
+            <span className="re-time">{formatClock(c.startMs)} · {formatSeconds(c.lengthMs)}</span>
+            <span className="re-what">{REVIEW_LABEL[c.review!]}: {reviewLine(c)}</span></span>
+          <span className="re-line2"><b>{who(c)}</b> {c.text.replace(/\s+/g, ' ').trim() || '(no text)'}</span>
+        </button>))}</div>
       <div className="row end"><button onClick={onClose}>Cancel</button><button className="primary" autoFocus onClick={() => { onClose(); onGo(); }}>Export</button></div>
     </Dialog>
   );

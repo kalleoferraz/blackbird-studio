@@ -70,6 +70,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const [clipsSetting, setShowClips] = useLocalState('rs.timelineClips', false);
   // A viewer gets no red regions: the switch is hidden and the regions are off.
   const perms = usePerms();
+  // Exporting the scene and the lane levels and balance: authors and editors only.
+  const staff = perms.role === 'author' || perms.role === 'editor';
   const viewOnly = !perms.can('script.edit') && !perms.can('script.translate') && !perms.can('take.add');
   const showClips = clipsSetting && !viewOnly;
   const justOn = useRef(false);
@@ -751,9 +753,9 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     <section className="timeline" ref={sectionRef} style={{ height }} data-testid="timeline" onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { over.current = false; }}>
       <div className="tl-divider" onPointerDown={startResize} title="Drag to resize" />
       <div className="tl-head">
-        {exporting ? <span className="tl-export busy" title="Exporting…"><ExportIcon /></span>
+        {!staff ? null : exporting ? <span className="tl-export busy" title="Exporting…"><ExportIcon /></span>
           : <MenuButton className="tl-export" items={exportItems} title="Export this scene"><ExportIcon /></MenuButton>}
-        {exportAsk && <ReviewExportDialog cues={scene.cues} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
+        {exportAsk && <ReviewExportDialog cues={scene.cues} characters={characters} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
         <b>Timeline</b>
         <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
         <span className="grow" />
@@ -770,13 +772,13 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <div className="tl-inner" style={{ width: labelW + width }}>
           <div className="tl-labels" style={{ width: labelW }}>
             <div className="tl-corner" style={{ height: RULER_H }}>
-              <button type="button" className="tl-bal-btn" data-testid="balance-all" disabled={readOnly || !scene.cues.length}
-                title="Balance audio of all lanes" aria-label="Balance audio of all lanes" onClick={() => setBalance({ laneIds: null, scope: 'All lanes of this segment' })}><BalanceIcon /><span>Balance audio…</span></button>
+              {staff && <button type="button" className="tl-bal-btn" data-testid="balance-all" disabled={readOnly || !scene.cues.length}
+                title="Balance audio of all lanes" aria-label="Balance audio of all lanes" onClick={() => setBalance({ laneIds: null, scope: 'All lanes of this segment' })}><BalanceIcon /><span>Balance audio…</span></button>}
             </div>
             {lanes.map((l, i) => {
               const ms = <LaneMuteSolo lane={l} readOnly={readOnly} run={(body) => void runOnCue('PATCH', `/api/lanes/${l.id}`, body)} />;
               return <div key={l.id} className={'tl-label' + (silent.has(l.id) ? ' silent' : '')} style={{ height: laneH[i] }} title={l.title}>
-                <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />
+                {staff && <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />}
                 <i style={{ background: laneColour(l.colour) }} /><span className="tl-label-title">{l.title}</span>
                 {(!readOnly || l.muted || l.solo) && ms}
                 {editCue?.laneId === l.id && <div className="tl-lane-grip" onPointerDown={startLaneResize} onDoubleClick={() => setEditH(0)} title="Drag to make the lane taller or shorter for editing the automation (double-click: the standard height)"><i /></div>}
@@ -1075,7 +1077,7 @@ const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top,
   }, [clip?.assetId, clip?.hasPeaks, clip?.status]);
   const stats = useMemo(() => (clip && peaks ? cueLevelStats(peaks, clip, Math.min(lengthMs, clipMs)) : null), [peaks, clip, lengthMs, clipMs]);
   return (
-    <div className={'tl-cue' + (now ? ' now' : '') + (sel ? ' sel' : '') + (multi ? ' multi' : '') + (past ? ' past' : '') + (dragging ? ' dragging' : '') + (clip ? '' : ' empty') + (cue.muted ? ' muted' : '') + (silent ? ' silent' : '') + (editing ? ' audio-edit' : '')} data-cue-id={cue.id}
+    <div className={'tl-cue' + (now ? ' now' : '') + (sel ? ' sel' : '') + (multi ? ' multi' : '') + (past ? ' past' : '') + (dragging ? ' dragging' : '') + (clip ? '' : ' empty') + (cue.muted ? ' muted' : '') + (silent ? ' silent' : '') + (editing ? ' audio-edit' : '') + (cue.review ? ' review-' + cue.review : '')} data-cue-id={cue.id}
       style={{ left, width, top: top + 3, height: h, '--c': colour } as React.CSSProperties}
       onPointerDown={editing ? undefined : onMove} onContextMenu={onMenu} title={cue.text || cue.type}
       onDoubleClick={() => { if (clip && !readOnly && !editing) onEditAudio(); }}>
