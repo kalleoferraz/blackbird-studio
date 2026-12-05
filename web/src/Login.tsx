@@ -4,6 +4,11 @@ import type { Me } from './types.ts';
 import { BlackbirdIcon } from './Brand.tsx';
 import { errorText, Message, PasswordInput } from './ui.tsx';
 
+/** The domain added to a bare user name typed in the login's email field. */
+const LOGIN_DOMAIN = 'blackbirdstudio.com';
+/** "editor" becomes "editor@blackbirdstudio.com"; anything with an @ (or empty) is left as typed. */
+const completeEmail = (v: string) => { const t = v.trim(); return t && !t.includes('@') ? `${t}@${LOGIN_DOMAIN}` : v; };
+
 export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -12,14 +17,16 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { onLogin(await api<Me>('POST', '/api/login', { email, password })); }
+    const full = completeEmail(email);
+    setEmail(full);
+    try { onLogin(await api<Me>('POST', '/api/login', { email: full, password })); }
     catch (err: any) { setError(err.status === 429 ? 'Too many attempts. Try again later.' : err.status === 401 ? 'Email or password is wrong.' : errorText(err)); }
     finally { setBusy(false); }
   };
   return (
     <form className="card narrow" onSubmit={submit}>
       <h1 className="brand"><BlackbirdIcon />Blackbird Studio</h1>
-      <label>Email<input type="email" autoFocus autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <label>Email<input type="text" inputMode="email" autoCapitalize="none" spellCheck={false} autoFocus autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => setEmail(completeEmail(email))} /></label>
       <label>Password<PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       <Message text={error} onClose={() => setError('')} />
       <button className="primary" disabled={busy || !email || !password}>Sign in</button>
