@@ -1150,6 +1150,11 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .edition-btn .ed-nick { margin-left: 6px; font-weight: 400; color: var(--muted); font-size: 12px; }
 .edition-btn svg { flex: none; color: var(--muted); }
 .edition-menu { min-width: 240px; }
+.vt-flag { position: relative; display: inline-flex; margin: 0 4px 0 2px; font-size: 14px; line-height: 1; cursor: default; }
+.vt-flag-pop { display: flex; position: fixed; z-index: 90; pointer-events: none; align-items: center; gap: 12px; padding: 8px 12px; min-width: 200px;
+  background: var(--panel2); border: 1px solid #4a3c3e; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); white-space: nowrap; }
+.vt-flag-pop .ed-flag { font-size: 24px; } .vt-flag-pop .ed-text { display: flex; flex-direction: column; }
+.vt-flag-pop .ed-title { font-size: 1.05rem; font-weight: 600; color: var(--text); } .vt-flag-pop .ed-nick { color: var(--muted); font-size: 12px; }
 .edition-item { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 6px; }
 .edition-item:hover { background: #33282a; } .edition-item.on { background: #2b2224; }
 .edition-item .ed-flag { font-size: 24px; }

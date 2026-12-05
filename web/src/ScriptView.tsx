@@ -220,7 +220,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       <button type="button" className="edition-btn" title={`${shown.languageLabel} · ${shown.title}${shown.nickname ? ` (${shown.nickname})` : ''}`} aria-haspopup="menu" aria-expanded={!!edMenu}
         onClick={(e) => setEdMenu(edMenu ? null : e.currentTarget)}>
         <span className="ed-flag" aria-hidden="true">{shown.flag}</span>
-        <span className="ed-name">{shown.title}{shown.nickname && <span className="ed-nick">{shown.nickname}</span>}</span>
+        <span className="ed-name">{shown.nickname || shown.title}</span>
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {edMenu && <Menu anchor={edMenu} items={[]} className="edition-menu" onClose={() => setEdMenu(null)}>
@@ -722,7 +722,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             onChanged={() => { void loadProject(); void loadNotes(); window.dispatchEvent(new Event('library-changed')); }} onError={setError} />}
         </div>
         {/* Dragging needs the groups as they are: not while a narrow window shows them as one. */}
-        <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={tabsStory!} segments={segments}
+        <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={tabsStory!} editions={editions} segments={segments}
           onSegment={(t, id) => {
             if (storeOf(t).rec) { setError('Stop the recording first.'); return; }
             if (t.segmentId !== id) openSegment(id);

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import './tabs.css';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent } from 'react';
 import { Menu, type MenuItem } from './ui.tsx';
@@ -6,6 +7,7 @@ import { scriptPathCandidates, where } from './nav.ts';
 import { plainIndex } from './format.ts';
 import type { PlaybackStore } from './playback.ts';
 import { ColumnsIcon, PageIcon, QuillIcon } from './icons.tsx';
+import type { Edition } from './types.ts';
 import { canAddScript, canClose, canMove, cutsIn, fitTabs, groupsOf, MAX_GROUPS, onlyAction, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
 import type { DocGroup, SegmentContent, Story } from './types.ts';
 
@@ -18,7 +20,9 @@ const DRAG = 'application/x-view-tab';
  * The header of the centre: a tab for each open view, in one group or, while split, a group above each column; at the
  * end a button for another view of the script and one to split.
  */
-export function ViewTabs({ views, groups, style, visible, story, segments, documents, dirty, storeOf, split, onMove, onPick, onSegment, onScene, onClose, onAdd }: {
+export function ViewTabs({ views, groups, style, visible, story, segments, documents, dirty, storeOf, split, onMove, onPick, onSegment, onScene, onClose, onAdd, editions = [] }: {
+  /** The project's editions: with script views of two editions open, each script tab shows its edition's flag. */
+  editions?: Edition[];
   views: Views; story: Story; documents: DocGroup[]; dirty: ReadonlySet<string>; storeOf: (t: ScriptTab) => PlaybackStore;
   /** The groups as shown, and their columns. */
   groups: ViewTab[][]; style?: CSSProperties;
@@ -34,6 +38,8 @@ export function ViewTabs({ views, groups, style, visible, story, segments, docum
   /** A place chosen from a tab's path. */
   onSegment: (t: ScriptTab, segmentId: string) => void; onScene: (t: ScriptTab, sceneId: string) => void;
 }) {
+  const scriptEditions = new Set(views.tabs.flatMap((t) => (t.kind === 'script' && t.editionId ? [t.editionId] : [])));
+  const mixed = scriptEditions.size > 1;
   const bar = useRef<HTMLDivElement>(null);
   const fit = useCallback(() => { bar.current?.querySelectorAll<HTMLElement>('.vt-list').forEach(fitList); }, []);
   useLayoutEffect(fit);
@@ -144,7 +150,7 @@ export function ViewTabs({ views, groups, style, visible, story, segments, docum
                     closeList();
                     onPick(t);
                   }}>
-                    {t.kind === 'script' ? <><QuillIcon /><ScriptLabel tab={t} on={on} store={storeOf(t)} story={story} onPath={fit} /></>
+                    {t.kind === 'script' ? <><QuillIcon />{mixed && <EditionFlag edition={editions.find((e) => e.id === t.editionId)} />}<ScriptLabel tab={t} on={on} store={storeOf(t)} story={story} onPath={fit} /></>
                       : <span className="vt-doc" title={title}>
                         {dirty.has(t.docId) && <span className="vt-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes">●</span>}
                         <PageIcon /><span className="vt-title">{title}</span></span>}
@@ -251,4 +257,20 @@ function ScriptLabel({ tab, on, store, story, onPath }: { tab: ScriptTab; on: bo
       <PathBar candidates={candidates} label={candidates[0]!.join(' › ')} />
     </span>
   );
+}
+
+/** A script tab's edition, as its flag; hovering shows the edition as the edition menu does (over everything). */
+function EditionFlag({ edition }: { edition?: Edition }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  if (!edition) return null;
+  return (
+    <span className="vt-flag" aria-label={`${edition.languageLabel} · ${edition.title}`}
+      onPointerEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ x: r.left - 6, y: r.bottom + 6 }); }} onPointerLeave={() => setAt(null)}>
+      {edition.flag}
+      {at && createPortal(
+        <span className="vt-flag-pop" role="tooltip" style={{ left: at.x, top: at.y }}>
+          <span className="ed-flag" aria-hidden="true">{edition.flag}</span>
+          <span className="ed-text"><span className="ed-title">{edition.title}</span>{edition.nickname && <span className="ed-nick">{edition.nickname}</span>}</span>
+        </span>, document.body)}
+    </span>);
 }
