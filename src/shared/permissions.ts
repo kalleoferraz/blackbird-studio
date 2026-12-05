@@ -47,14 +47,14 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   author: PERMISSIONS,
   editor: EDITOR,
   voice_actor: [
-    'project.view', 'snapshot.save', 'characters.picture', 'take.add', 'take.edit',
+    'project.view', 'characters.picture', 'take.add', 'take.edit',
     'notes.comment', 'notes.task', 'notes.check', 'documents.view',
   ],
   translator: [
-    'project.view', 'snapshot.save', 'script.translate', 'notes.comment', 'notes.task', 'notes.check', 'documents.view',
+    'project.view', 'script.translate', 'notes.comment', 'notes.task', 'notes.check', 'documents.view',
   ],
   reviewer: [
-    'project.view', 'snapshot.save', 'notes.comment', 'notes.task', 'notes.check', 'notes.reference', 'documents.view',
+    'project.view', 'notes.comment', 'notes.task', 'notes.check', 'notes.reference', 'documents.view',
   ],
   reader: ['project.view'],
 };

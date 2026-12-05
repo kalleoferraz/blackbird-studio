@@ -202,7 +202,7 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
                 ? put(e.target.value === 'reader' ? 'viewer' : e.target.value, ed.id)
                 : run(() => api('DELETE', `/api/projects/${projectId}/members/${m.userId}?edition=${ed.id}`)))}>
                 <option value="" disabled={only} title={only ? 'Their only edition: use Remove to take them out of the project' : undefined}>—</option>
-                {['reader', 'editor', 'translator', 'voice_actor', 'reviewer'].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                {['editor', 'reviewer', 'translator', 'voice_actor', 'reader'].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
               </select>
               {mine === 'voice_actor' && <button className="linklike member-faces" title="Change the characters" onClick={pickVoices}>{faces?.length ? faces : 'Pick characters'}</button>}</td>;
           })}
@@ -214,7 +214,7 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
       {author && <div className="add-member">
         <div className="row">
           <select value={role} onChange={(e) => { setRole(e.target.value); setPicked([]); }} aria-label="Role">
-            {['editor', 'translator', 'voice_actor', 'reviewer', 'viewer', 'author'].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
+            {['editor', 'reviewer', 'translator', 'voice_actor', 'viewer', 'author'].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
           {role !== 'author' && editions.length > 1 && <select value={editionId} onChange={(e) => setEditionId(e.target.value)} aria-label="Edition">
             <option value="">{editionName(editions.find((e) => e.isOriginal)?.id ?? '') || 'Original'} (original)</option>
             {editions.filter((e) => !e.isOriginal).map((e) => <option key={e.id} value={e.id}>{editionName(e.id)}</option>)}</select>}
