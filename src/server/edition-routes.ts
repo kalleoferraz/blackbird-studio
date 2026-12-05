@@ -221,7 +221,7 @@ export function registerEditionRoutes(app: FastifyInstance): void {
         .innerJoin(scene, eq(scene.id, cue.sceneId))
         .innerJoin(segment, eq(segment.id, scene.segmentId))
         .innerJoin(chapter, eq(chapter.id, segment.chapterId))
-        .where(and(eq(chapter.editionId, ed.id), eq(cue.toTranslate, true)))
+        .where(and(eq(chapter.editionId, ed.id), eq(cue.review, 'translation')))
         .orderBy(chapter.position, segment.position, scene.position, cue.startMs);
       const sourceIds = rows.map((r) => r.sourceId).filter((x): x is string => !!x);
       const sources = new Map<string, string>();
@@ -230,7 +230,7 @@ export function registerEditionRoutes(app: FastifyInstance): void {
       }
       const chars = await db.select({ id: character.id, name: character.name })
         .from(characterEdition).innerJoin(character, eq(character.id, characterEdition.characterId))
-        .where(and(eq(characterEdition.editionId, ed.id), eq(characterEdition.toTranslate, true)))
+        .where(and(eq(characterEdition.editionId, ed.id), eq(characterEdition.review, 'translation'), eq(characterEdition.removed, false)))
         .orderBy(character.name);
       return {
         cues: rows.map((r) => ({ id: r.id, type: r.type, segmentId: r.segmentId, chapter: r.chapterTitle, segment: r.segmentTitle, scene: r.scenePos, startMs: r.startMs,
@@ -264,7 +264,7 @@ export function registerEditionRoutes(app: FastifyInstance): void {
         .innerJoin(chapter, eq(chapter.id, segment.chapterId))
         .innerJoin(character, eq(character.id, cue.characterId))
         .leftJoin(characterEdition, and(eq(characterEdition.characterId, cue.characterId), eq(characterEdition.editionId, ed.id)))
-        .where(and(eq(chapter.editionId, ed.id), eq(cue.type, 'speech'), inArray(cue.characterId, mine), sql`${cue.clipId} is null`))
+        .where(and(eq(chapter.editionId, ed.id), eq(cue.type, 'speech'), inArray(cue.characterId, mine), or(sql`${cue.clipId} is null`, eq(cue.review, 'audio'))))
         .orderBy(chapter.position, segment.position, scene.position, cue.startMs);
       return {
         cues: rows.map((r) => ({ id: r.id, segmentId: r.segmentId, chapter: r.chapterTitle, segment: r.segmentTitle, scene: r.scenePos, startMs: r.startMs,

@@ -1,5 +1,6 @@
+import { isReview, type Review } from '../shared/review.js';
 import { editionOfEntity, resolveEdition } from './editions.js';
-import { onChapterCreated, onCueCreated, onCueMerged, onCueMoved, onCueRemoving, onCueSplit, onCueStructureChanged, onCueTextChanged, onSceneCreated, onSegmentCreated, onTitleChanged } from './edition-sync.js';
+import { onChapterCreated, onCueCreated, onCueMerged, onCueMoved, onCueRemoving, onCueSplit, onCueStructureChanged, onCueTextChanged, onCueTimingChanged, onSceneCreated, onSegmentCreated, onTitleChanged } from './edition-sync.js';
 import { introCountOf } from '../library/managed.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, eq, inArray, sql, desc } from 'drizzle-orm';
@@ -86,7 +87,7 @@ export async function storyOf(q: Q, editionId: string) {
   const segmentIds = segments.map((s) => s.id);
   const counts = segmentIds.length
     ? await q
-        .select({ segmentId: scene.segmentId, n: count(cue.id), todo: sql<number>`COALESCE(SUM(${cue.toTranslate}), 0)` })
+        .select({ segmentId: scene.segmentId, n: count(cue.id), todo: sql<number>`COALESCE(SUM(${cue.review} = 'translation'), 0)` })
         .from(scene)
         .leftJoin(cue, eq(cue.sceneId, scene.id))
         .where(inArray(scene.segmentId, segmentIds))
@@ -159,7 +160,8 @@ async function segmentContent(tx: Q, segmentId: string) {
         text: c.textMd,
         clipId: c.clipId,
         sourceId: c.sourceId,
-        toTranslate: c.toTranslate,
+        review: c.review,
+        reviewInfo: c.reviewInfo,
         clips: clips.get(c.id) ?? [],
       })),
     });
@@ -191,8 +193,13 @@ function readCuePatch(body: Record<string, unknown>): CuePatch {
   if (auto !== undefined) patch.lengthAuto = auto;
   const muted = optBool(body, 'muted');
   if (muted !== undefined) patch.muted = muted;
-  const toTranslate = optBool(body, 'toTranslate');
-  if (toTranslate !== undefined) patch.toTranslate = toTranslate;
+  if (body.reviewClear === true) patch.reviewClear = true;
+  if ('review' in body) {
+    if (body.review !== null && !isReview(body.review)) throw badRequest('invalid_review');
+    patch.review = body.review as Review | null;
+    const comment = optString(body, 'reviewComment', 2000);
+    if (comment) patch.reviewComment = comment;
+  }
   return patch;
 }
 
@@ -479,10 +486,11 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   app.patch('/api/cues/:id', { ...auth, bodyLimit: 65536 }, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     const patch = readCuePatch(asBody(request.body));
-    // Text and the translation flag are a translator's; any other change is the script's.
-    const textOnly = Object.keys(patch).every((k) => k === 'text' || k === 'toTranslate');
+    // Text and the review flag are a translator's; any other change is the script's.
+    const textOnly = Object.keys(patch).every((k) => k === 'text' || k === 'review' || k === 'reviewComment' || k === 'reviewClear');
     return segmentWrite(request, 'cue', id, async (tx) => {
       const before = await cueRow(tx, id);
+      if (patch.review) patch.reviewBy = (await tx.select({ n: user.displayName }).from(user).where(eq(user.id, userId(request))).limit(1))[0]?.n;
       const after = await updateCue(tx, id, patch);
       // Editions down the chain: a new text waits for translation there; a new type or character is applied there.
       if (after.textMd !== before.textMd) await onCueTextChanged(tx, id, after.textMd);
@@ -508,6 +516,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     }
     return segmentWrite(request, 'cue', id, async (tx) => {
       await placeCue(tx, id, place);
+      await onCueTimingChanged(tx, id);
     });
   });
 

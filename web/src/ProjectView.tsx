@@ -285,11 +285,11 @@ function WorkPanel({ projectId, edition, mode, embedded }: { projectId: string; 
     sg.cues.push(q); sg.words += w; ch.count++; ch.words += w;
   }
   const head = (key: string, cls: string, title: string, count: number, words?: number) => (
-    <tr key={key} className={'xl-head ' + cls}><th colSpan={2}>
+    <div key={key} className={'xl-head ' + cls}>
       <button type="button" className="xl-toggle" aria-expanded={opened.has(key)} onClick={() => toggle(key)}>
         <span className={'xl-caret' + (opened.has(key) ? ' open' : '')} aria-hidden="true">▸</span>{title}
         <span className="xl-sum">{count} {verb}{words === undefined ? '' : mode === 'translate' ? ` · ${words.toLocaleString()} word${words === 1 ? '' : 's'}` : ` · ${spokenTime(words)}`}</span>
-      </button></th></tr>);
+      </button></div>);
   const goIcon = <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>;
   return (
     <section className={embedded ? 'translate-card xl-edition' : 'card translate-card'}>
@@ -298,21 +298,21 @@ function WorkPanel({ projectId, edition, mode, embedded }: { projectId: string; 
             <span className="muted small">{list ? ` · ${total} left` : ''}</span></h3>
         : <h2>{mode === 'translate' ? 'To translate' : 'To record'} <span className="muted small">{edition.flag} {edition.title}{list ? ` · ${total} left` : ''}</span></h2>}
       {!list ? <p className="muted small">Loading…</p> : total === 0 ? <p className="muted">{mode === 'translate' ? 'Nothing left to translate.' : 'Nothing left to record.'}</p> : (
-        <div className="xl-scroll"><table className="table"><tbody>
+        <div className="xl-scroll">
           {list.characters.length > 0 && head('chars', 'xl-ch', 'Characters', list.characters.length)}
           {opened.has('chars') && list.characters.map((c) => (
-            <tr key={c.id} className="xl-row" onClick={() => goTo({ characterId: c.id })}><td className="xl-text">{c.name}</td>
-              <td className="xl-go"><button className="icon-btn" title="Open this character" aria-label={`Open ${c.name}`} onClick={(e) => { e.stopPropagation(); goTo({ characterId: c.id }); }}>{goIcon}</button></td></tr>))}
+            <div key={c.id} className="xl-row" onClick={() => goTo({ characterId: c.id })}><span className="xl-text">{c.name}</span>
+              <span className="xl-go"><button className="icon-btn" title="Open this character" aria-label={`Open ${c.name}`} onClick={(e) => { e.stopPropagation(); goTo({ characterId: c.id }); }}>{goIcon}</button></span></div>))}
           {chapters.flatMap((ch) => [
             head(ch.key, 'xl-ch', ch.title, ch.count, ch.words),
             ...(!opened.has(ch.key) ? [] : ch.segments.flatMap((sg) => [
               head(sg.key, 'xl-seg', sg.title, sg.cues.length, sg.words),
               ...(!opened.has(sg.key) ? [] : sg.cues.map((q) => (
-                <tr key={q.id} className="xl-row" onClick={() => goTo({ segmentId: q.segmentId, cueId: q.id })}><td className="xl-text"><span className="xl-scene" title={`Scene ${q.scene}`}>{q.scene}</span>{q.character && <b className="xl-who" style={{ color: q.colour }}>{q.character}</b>}{excerpt(textOf(q))}</td>
-                  <td className="xl-go"><button className="icon-btn" title="Go to this cue in the script" aria-label="Go to this cue" onClick={(e) => { e.stopPropagation(); goTo({ segmentId: q.segmentId, cueId: q.id }); }}>{goIcon}</button></td></tr>))),
+                <div key={q.id} className="xl-row" onClick={() => goTo({ segmentId: q.segmentId, cueId: q.id })}><span className="xl-text"><span className="xl-scene" title={`Scene ${q.scene}`}>{q.scene}</span>{q.character && <b className="xl-who" style={{ color: q.colour }}>{q.character}</b>}{excerpt(textOf(q))}</span>
+                  <span className="xl-go"><button className="icon-btn" title="Go to this cue in the script" aria-label="Go to this cue" onClick={(e) => { e.stopPropagation(); goTo({ segmentId: q.segmentId, cueId: q.id }); }}>{goIcon}</button></span></div>))),
             ])),
           ])}
-        </tbody></table></div>)}
+        </div>)}
     </section>
   );
 }

@@ -3,25 +3,25 @@
  *
  * Every change in an edition reaches its descendant editions through the linked parts (source_id), recursively;
  * a part removed or unlinked in an edition ends the chain there. Editing an edition never changes its source.
- * - Text (a cue's text, a chapter's or segment's title): the linked parts are marked to translate and get the task
- *   "Original changed. Check translation" with the new text. Every saved edit adds its own task.
- * - Type, character, scene or order: applied to the linked cues without marking them, with a "Check consistency" task.
- * - Timing is private to each edition and never passes.
- * - New chapters, segments, scenes and cues are created in the descendants, cues marked to translate.
- * - A removed cue: the linked cues are marked to translate and muted, with the comment "Removed from original edition".
+ * Linked cues get review flags (src/shared/review.ts), not notes:
+ * - A cue's text: translation (with the new source text). A chapter's or segment's title: a task with the new title.
+ * - Type, character, scene or order: applied to the linked cues, flagged consistency (a new character: audio too).
+ * - Timing is private to each edition and never passes; a change flags consistency.
+ * - An sfx or music cue's chosen take: audio.
+ * - New chapters, segments, scenes and cues are created in the descendants, cues flagged translation.
+ * - A removed cue: the linked cues are muted and flagged removed.
  * - Merges and splits: see onCueMerged and onCueSplit.
  */
 import { asc, eq } from 'drizzle-orm';
 import type { Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { chapter, character, cue, edition, note, scene, segment } from '../db/schema.js';
-import { cueRow, createSegment, insertCue, moveCue, newScene, sceneCues, updateCue, type CueRow } from './content.js';
+import { cueRow, createSegment, insertCue, moveCue, newScene, raiseReview, sceneCues, updateCue, type CueRow } from './content.js';
 import { openGap } from '../db/positions.js';
 
 type Target = { cueId?: string; chapterId?: string; segmentId?: string; sceneId?: string };
 
 const CHECK_TRANSLATION = 'Original changed. Check translation';
-const CHECK_CONSISTENCY = 'Check consistency';
 
 async function projectOfCue(tx: Tx, cueId: string): Promise<string> {
   const r = await tx.select({ p: chapter.projectId }).from(cue).innerJoin(scene, eq(scene.id, cue.sceneId))
@@ -44,31 +44,34 @@ async function linkedCues(tx: Tx, cueId: string): Promise<CueRow[]> {
 
 // ---- cues ---------------------------------------------------------------------------------------------------------
 
-/** The text of a cue changed: every linked cue down the chain waits for translation, with a task naming the new text. */
+/** The text of a cue changed: every linked cue down the chain waits for translation, keeping the new source text. */
 export async function onCueTextChanged(tx: Tx, cueId: string, newText: string): Promise<void> {
   for (const c of await linkedCues(tx, cueId)) {
-    await tx.update(cue).set({ toTranslate: true, updatedAt: new Date() }).where(eq(cue.id, c.id));
-    await systemNote(tx, await projectOfCue(tx, c.id), { cueId: c.id }, 'task', `${CHECK_TRANSLATION}\n\nNew Text: ${newText}`);
+    await raiseReview(tx, c.id, 'translation', { sourceText: newText });
     await onCueTextChanged(tx, c.id, newText);
   }
 }
 
-async function characterName(tx: Tx, id: string | null): Promise<string> {
-  if (!id) return 'none';
-  return (await tx.select({ n: character.name }).from(character).where(eq(character.id, id)).limit(1))[0]?.n ?? 'unknown';
-}
-
-/** Type or character changed: applied down the chain without marking, each linked cue with a "Check consistency" task. */
+/** Type or character changed: applied down the chain and flagged (a new character puts a chosen take in doubt too). */
 export async function onCueStructureChanged(tx: Tx, before: CueRow, after: CueRow): Promise<void> {
   const changes: string[] = [];
-  if (before.type !== after.type) changes.push(`type from ${before.type} to ${after.type}`);
-  if (before.characterId !== after.characterId) changes.push(`character from ${await characterName(tx, before.characterId)} to ${await characterName(tx, after.characterId)}`);
+  if (before.type !== after.type) changes.push('type');
+  if (before.characterId !== after.characterId) changes.push('character');
   if (!changes.length) return;
   for (const c of await linkedCues(tx, before.id)) {
     const was = c;
     const now = await updateCue(tx, c.id, { type: after.type, characterId: after.characterId });
-    await systemNote(tx, await projectOfCue(tx, c.id), { cueId: c.id }, 'task', `${CHECK_CONSISTENCY}\n\nChanged ${changes.join(' and ')} in the original edition.`);
+    await raiseReview(tx, c.id, 'consistency', { changes });
+    if (now.clipId) await raiseReview(tx, c.id, 'audio', { why: changes.includes('character') ? 'character' : 'type' });
     await onCueStructureChanged(tx, was, now);
+  }
+}
+
+/** A cue's length or start changed in its scene: the linked cues keep their own timing, flagged for consistency. */
+export async function onCueTimingChanged(tx: Tx, cueId: string): Promise<void> {
+  for (const c of await linkedCues(tx, cueId)) {
+    await raiseReview(tx, c.id, 'consistency', { changes: ['timing'] });
+    await onCueTimingChanged(tx, c.id);
   }
 }
 
@@ -95,7 +98,7 @@ async function linkedCueIn(tx: Tx, sceneId: string, sourceCueId: string | null):
   return null;
 }
 
-/** A cue moved to another scene or another place in order: its linked cues follow, with a "Check consistency" task. */
+/** A cue moved to another scene or another place in order: its linked cues follow, flagged for consistency. */
 export async function onCueMoved(tx: Tx, moved: CueRow): Promise<void> {
   const prev = await previousInScene(tx, moved);
   for (const c of await linkedCues(tx, moved.id)) {
@@ -104,7 +107,7 @@ export async function onCueMoved(tx: Tx, moved: CueRow): Promise<void> {
     if (!targetScene) continue; // the scene is not linked in that edition: the cue stays where it is
     const after = await linkedCueIn(tx, targetScene, prev);
     const now = await moveCue(tx, c.id, targetScene, after);
-    await systemNote(tx, await projectOfCue(tx, c.id), { cueId: c.id }, 'task', `${CHECK_CONSISTENCY}\n\nThe cue was moved in the original edition.`);
+    await raiseReview(tx, c.id, 'consistency', { changes: ['moved'] });
     await onCueMoved(tx, now);
   }
 }
@@ -116,33 +119,32 @@ export async function onCueCreated(tx: Tx, created: CueRow, userId: string): Pro
   for (const s of scenes) {
     const after = await linkedCueIn(tx, s.id, prev);
     const copy = await insertCue(tx, s.id, { afterCueId: after, type: created.type, characterId: created.characterId, text: created.textMd }, userId);
-    await tx.update(cue).set({ sourceId: created.id, toTranslate: true }).where(eq(cue.id, copy.id));
+    await tx.update(cue).set({ sourceId: created.id, review: 'translation', reviewInfo: { sourceText: created.textMd } }).where(eq(cue.id, copy.id));
     await onCueCreated(tx, await cueRow(tx, copy.id), userId);
   }
 }
 
-/** A cue about to be removed: its linked cues wait for translation, muted, with a comment. They keep the source ID. */
+/** A cue about to be removed: its linked cues are muted and flagged removed. They keep the source ID. */
 export async function onCueRemoving(tx: Tx, cueId: string): Promise<void> {
   for (const c of await linkedCues(tx, cueId)) {
-    await tx.update(cue).set({ toTranslate: true, muted: true, updatedAt: new Date() }).where(eq(cue.id, c.id));
-    await systemNote(tx, await projectOfCue(tx, c.id), { cueId: c.id }, 'comment', 'Removed from original edition');
+    await tx.update(cue).set({ muted: true, updatedAt: new Date() }).where(eq(cue.id, c.id));
+    await raiseReview(tx, c.id, 'removed');
   }
 }
 
 /**
  * A cue was split in two (`first` keeps its ID; `second` is new) and had the text `whole` before. Each linked cue is
- * split the same way: it takes the first part's text, a copy after it the second's, both waiting for translation. A
- * linked cue already translated also gets the task "Split from '…'".
+ * split the same way: it takes the first part's text, a copy after it the second's, both waiting for translation, and
+ * a split in doubt for consistency.
  */
 export async function onCueSplit(tx: Tx, first: CueRow, second: CueRow, whole: string, userId: string): Promise<void> {
   for (const c of await linkedCues(tx, first.id)) {
-    const translated = !c.toTranslate;
-    await updateCue(tx, c.id, { text: first.textMd, toTranslate: true });
+    await updateCue(tx, c.id, { text: first.textMd });
     const copy = await insertCue(tx, c.sceneId, { afterCueId: c.id, type: c.type, characterId: c.characterId, text: second.textMd }, userId);
-    await tx.update(cue).set({ sourceId: second.id, toTranslate: true }).where(eq(cue.id, copy.id));
-    if (translated) {
-      const projectId = await projectOfCue(tx, c.id);
-      for (const id of [c.id, copy.id]) await systemNote(tx, projectId, { cueId: id }, 'task', `Split from '${quote(whole)}'`);
+    await tx.update(cue).set({ sourceId: second.id }).where(eq(cue.id, copy.id));
+    for (const [id, text] of [[c.id, first.textMd], [copy.id, second.textMd]] as const) {
+      await raiseReview(tx, id, 'consistency', { changes: ['split'], whole });
+      await raiseReview(tx, id, 'translation', { sourceText: text });
     }
     await onCueSplit(tx, await cueRow(tx, c.id), await cueRow(tx, copy.id), whole, userId);
   }
@@ -151,19 +153,19 @@ export async function onCueSplit(tx: Tx, first: CueRow, second: CueRow, whole: s
 /**
  * Two cues were merged (`merged` keeps the first's ID; the second, `goneId`, had the text `goneText`). A linked cue of
  * the first that is still untranslated takes the merged text, and the linked cue of the second goes; a translated one
- * waits for translation with the task "Merged in original" (the second's linked cue stays, linked to the merged cue).
+ * is flagged for translation (the second's linked cue stays, linked to the merged cue).
  */
 export async function onCueMerged(tx: Tx, merged: CueRow, goneId: string, goneText: string): Promise<void> {
   const seconds = await linkedCues(tx, goneId);
   for (const c of await linkedCues(tx, merged.id)) {
     const mate = seconds.find((s) => s.sceneId === c.sceneId);
-    if (!c.toTranslate || (mate && !mate.toTranslate)) {
-      const projectId = await projectOfCue(tx, c.id);
-      await tx.update(cue).set({ toTranslate: true, updatedAt: new Date() }).where(eq(cue.id, c.id));
-      await systemNote(tx, projectId, { cueId: c.id }, 'task', `Merged in original\n\nMerged with '${quote(goneText)}'`);
+    if (c.review !== 'translation' || (mate && mate.review !== 'translation')) {
+      await raiseReview(tx, c.id, 'consistency', { changes: ['merge'], mergedWith: quote(goneText) });
+      await raiseReview(tx, c.id, 'translation', { sourceText: merged.textMd });
       if (mate) {
-        await tx.update(cue).set({ sourceId: merged.id, toTranslate: true }).where(eq(cue.id, mate.id));
-        await systemNote(tx, projectId, { cueId: mate.id }, 'task', `Merged in original\n\nMerged with '${quote(merged.textMd)}'`);
+        await tx.update(cue).set({ sourceId: merged.id }).where(eq(cue.id, mate.id));
+        await raiseReview(tx, mate.id, 'consistency', { changes: ['merge'], mergedWith: quote(merged.textMd) });
+        await raiseReview(tx, mate.id, 'translation', { sourceText: merged.textMd });
       }
       continue;
     }

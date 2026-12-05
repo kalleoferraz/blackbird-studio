@@ -1,3 +1,4 @@
+import type { Review } from '../shared/review.js';
 /**
  * Editions (Bible, section 5, Editions): every media project has one original edition, and any number of
  * editions copied from a source edition. This module holds the data rules; the routes come with the screens.
@@ -82,21 +83,21 @@ export async function resolveEdition(q: Q, projectId: string, wanted: unknown): 
   return all[0];
 }
 
-/** A character's name and description as an edition shows them; toTranslate while the edition has not translated them. */
-export interface CharacterTexts { name: string; description: string | null; toTranslate: boolean }
+/** A character's name and description as an edition shows them, its review flag there and whether it was removed there. */
+export interface CharacterTexts { name: string; description: string | null; review: Review | null; removed: boolean }
 
 /** The translated texts of the project's characters in an edition (the original reads the character rows). */
 export async function characterTextsIn(q: Q, ed: EditionRow): Promise<Map<string, CharacterTexts>> {
   const out = new Map<string, CharacterTexts>();
-  const base = await q.select({ id: character.id, name: character.name, description: character.description }).from(character)
+  const base = await q.select({ id: character.id, name: character.name, description: character.description, removedInOriginal: character.removedInOriginal }).from(character)
     .where(eq(character.projectId, ed.projectId));
-  for (const c of base) out.set(c.id, { name: c.name, description: c.description, toTranslate: false });
+  for (const c of base) out.set(c.id, { name: c.name, description: c.description, review: null, removed: c.removedInOriginal });
   if (ed.isOriginal) return out;
   const rows = await q.select().from(characterEdition).where(eq(characterEdition.editionId, ed.id));
   for (const c of base) {
     const r = rows.find((x) => x.characterId === c.id);
     // No row yet (a character added after the edition was made): the original's text, waiting for translation.
-    out.set(c.id, r ? { name: r.name, description: r.description, toTranslate: r.toTranslate } : { name: c.name, description: c.description, toTranslate: true });
+    out.set(c.id, r ? { name: r.name, description: r.description, review: r.review, removed: r.removed } : { name: c.name, description: c.description, review: 'translation', removed: false });
   }
   return out;
 }
@@ -135,4 +136,21 @@ export async function editionOfEntity(q: Q, kind: 'chapter' | 'segment', id: str
   const e = rows[0]?.e;
   if (e) return e;
   return (await resolveEdition(q, projectId, undefined)).id;
+}
+
+/**
+ * A character's name or description changed in an edition: in the editions made from it, down the chain, the
+ * character waits for translation (a stronger flag stays). Removed there: nothing to do.
+ */
+export async function flagCharacterDown(tx: Q, editionId: string, characterId: string, next: Review): Promise<void> {
+  const children = await tx.select().from(edition).where(eq(edition.sourceEditionId, editionId));
+  for (const ed of children) {
+    const texts = (await characterTextsIn(tx, ed as EditionRow)).get(characterId);
+    if (!texts || texts.removed) continue;
+    const order = ['removed', 'translation', 'audio', 'consistency'];
+    const review = texts.review && order.indexOf(texts.review) < order.indexOf(next) ? texts.review : next;
+    await tx.insert(characterEdition).values({ characterId, editionId: ed.id, name: texts.name, description: texts.description, review, updatedAt: new Date() })
+      .onDuplicateKeyUpdate({ set: { review, updatedAt: new Date() } });
+    await flagCharacterDown(tx, ed.id, characterId, next);
+  }
 }

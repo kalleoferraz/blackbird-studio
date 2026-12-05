@@ -1,10 +1,13 @@
+import { isReview, type Review } from '../shared/review.js';
+import { ULID_PATTERN } from '../db/ids.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { inTransaction, withDb, type Tx, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
-import { chapter, character, characterEdition, cue, editionMemberCharacter, lane, scene, segment, user } from '../db/schema.js';
-import { characterTextsIn, resolveEdition, voiceIn, voicesOfCharacter } from './editions.js';
+import { chapter, character, characterEdition, clip, cue, edition, editionMemberCharacter, lane, scene, segment, user } from '../db/schema.js';
+import { characterTextsIn, flagCharacterDown, originalEdition, type EditionRow, resolveEdition, voiceIn, voicesOfCharacter } from './editions.js';
+import { raiseReview } from './content.js';
 import { COLOUR_PATTERN, nextColour } from '../shared/palette.js';
 import { accessTo, accessToEntity, checkId, editionAccess, requireAny } from './access.js';
 import { deleteTargetNotes } from './notes.js';
@@ -59,6 +62,7 @@ export async function createCharacter(
     voiceDirection: null,
     voiceSettings: null,
     folder: folderName(input.name, existing.map((e) => e.folder)),
+    removedInOriginal: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -122,10 +126,11 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
       return {
         edition: ed.id,
         editionIsOriginal: ed.isOriginal,
-        characters: rows.map((r) => {
+        // A character removed in this edition is not listed here (other editions may still use it).
+        characters: rows.filter((r) => !texts.get(r.id)?.removed).map((r) => {
           const t = texts.get(r.id);
           return {
-            ...characterView(r), ...(t ? { name: t.name, description: t.description, toTranslate: t.toTranslate } : {}),
+            ...characterView(r), ...(t ? { name: t.name, description: t.description, review: t.review, toTranslate: t.review === 'translation' } : {}),
             ...(ed.isOriginal ? {} : { voice: voices.get(r.id) ?? null }),
             cueCount: cueCount.get(r.id) ?? 0,
           };
@@ -159,9 +164,10 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
       if (ed.isOriginal) await tx.update(character).set({ ...set, updatedAt: new Date() }).where(eq(character.id, id));
       else {
         const texts = (await characterTextsIn(tx, ed)).get(id)!;
-        await tx.insert(characterEdition).values({ characterId: id, editionId: ed.id, name: texts.name, description: texts.description, toTranslate: texts.toTranslate, ...set, updatedAt: new Date() })
+        await tx.insert(characterEdition).values({ characterId: id, editionId: ed.id, name: texts.name, description: texts.description, review: texts.review, ...set, updatedAt: new Date() })
           .onDuplicateKeyUpdate({ set: { ...set, updatedAt: new Date() } });
       }
+      await flagGeneratedSpeeches(tx, ed.id, id);
       await touchProject(tx, access.projectId, request.account!.id);
       return { chosen: set.voiceId };
     });
@@ -194,15 +200,19 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
     const voiceDirection = optString(body, 'voiceDirection', 2000, { allowNull: true });
     const voiceSettings = 'voiceSettings' in body ? parseVoiceSettings(body.voiceSettings) : undefined;
     const toTranslate = optBool(body, 'toTranslate');
+    if ('review' in body && body.review !== null && !isReview(body.review)) throw badRequest('invalid_review');
+    const review: Review | null | undefined = 'review' in body ? (body.review as Review | null) : toTranslate === undefined ? undefined : toTranslate ? 'translation' : null;
     const wantedEdition = body.edition ?? (request.query as { edition?: string }).edition;
     return inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'character', id);
+      // The member's role in the edition worked on applies (a translator's is in the translated edition).
+      const askedEdition = typeof wantedEdition === 'string' && ULID_PATTERN.test(wantedEdition) ? wantedEdition : undefined;
+      const access = await accessToEntity(tx, request.account!.id, 'character', id, { edition: askedEdition });
       const current = (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
       const ed = wantedEdition === undefined ? null : await resolveEdition(tx, access.projectId, wantedEdition);
       // A translator may translate a character's name and description in an edition, nothing else.
-      const translating = !!ed && !ed.isOriginal && Object.keys(body).every((k) => ['name', 'description', 'toTranslate', 'edition'].includes(k));
+      const translating = !!ed && !ed.isOriginal && Object.keys(body).every((k) => ['name', 'description', 'toTranslate', 'review', 'edition'].includes(k));
       requireAny(access, translating ? ['characters.edit', 'script.translate'] : ['characters.edit']);
-      let translated: { name?: string; description?: string | null; toTranslate?: boolean } | null = null;
+      let translated: { name?: string; description?: string | null; review: Review | null } | null = null;
       if (ed && !ed.isOriginal) {
         // Name and description belong to the edition; the character row (and its folder) keep the original's.
         const texts = (await characterTextsIn(tx, ed)).get(id)!;
@@ -210,7 +220,7 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
           name: name ?? texts.name,
           description: description !== undefined ? description : texts.description,
           // Editing the texts translates them; the flag can also be set or cleared directly.
-          toTranslate: toTranslate ?? (name !== undefined || description !== undefined ? false : texts.toTranslate),
+          review: review !== undefined ? review : (name !== undefined || description !== undefined) && texts.review === 'translation' ? null : texts.review,
         };
         await tx.insert(characterEdition).values({ characterId: id, editionId: ed.id, ...next, updatedAt: new Date() })
           .onDuplicateKeyUpdate({ set: { ...next, updatedAt: new Date() } });
@@ -235,33 +245,71 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
       }
       await touchProject(tx, access.projectId, request.account!.id);
       const view = characterView((await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!);
-      return translated ? { ...view, name: translated.name, description: translated.description, toTranslate: translated.toTranslate } : view;
+      // New voice settings put the generated speeches in doubt.
+      if (voiceSettings !== undefined || voiceDirection !== undefined) {
+        const where = ed ?? (await originalEdition(tx, access.projectId));
+        if (where) await flagGeneratedSpeeches(tx, where.id, id);
+      }
+      // New texts here wait for translation in the editions made from this one.
+      if ((name !== undefined && name !== (translated ? undefined : current.name)) || description !== undefined) {
+        const from = ed ?? (await originalEdition(tx, access.projectId));
+        if (from) await flagCharacterDown(tx, from.id, id, 'translation');
+      }
+      return translated ? { ...view, name: translated.name, description: translated.description, review: translated.review, toTranslate: translated.review === 'translation' } : view;
     });
   });
 
   app.delete('/api/characters/:id', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
+    const wantedEdition = (request.query as { edition?: string }).edition;
     return inTransaction(async (tx) => {
-      const access = await accessToEntity(tx, request.account!.id, 'character', id, { need: 'characters.edit' });
+      const askedEdition = typeof wantedEdition === 'string' && ULID_PATTERN.test(wantedEdition) ? wantedEdition : undefined;
+      const access = await accessToEntity(tx, request.account!.id, 'character', id, { need: 'characters.edit', edition: askedEdition });
       const current = (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
       if (current.isNarrator) throw new HttpError(400, 'narrator_required', 'The Narrator cannot be removed.');
-      const assigned = await tx.select({ u: user.displayName }).from(editionMemberCharacter).innerJoin(user, eq(user.id, editionMemberCharacter.userId)).where(eq(editionMemberCharacter.characterId, id));
+      // Removed in one edition (Bible, section 5, Editions: review flags): the editions made from it keep the
+      // character, flagged removed; the row goes only when no edition uses it any more.
+      const ed = await resolveEdition(tx, access.projectId, wantedEdition);
+      const assigned = await tx.select({ u: user.displayName }).from(editionMemberCharacter).innerJoin(user, eq(user.id, editionMemberCharacter.userId))
+        .where(and(eq(editionMemberCharacter.characterId, id), eq(editionMemberCharacter.editionId, ed.id)));
       if (assigned.length) throw new HttpError(409, 'assigned', `${assigned.map((a) => a.u).join(', ')} ${assigned.length === 1 ? 'is a voice actor' : 'are voice actors'} for this character. Change that in the members table first.`);
-      const usage = await usageOf(tx, id);
-      if (usage.cues > 0) {
-        throw new HttpError(409, 'in_use', `Used by ${usage.cues} cue${usage.cues === 1 ? '' : 's'} in ${usage.segments} segment${usage.segments === 1 ? '' : 's'}.`, { usage });
+      const used = (await tx.select({ n: sql<number>`COUNT(${cue.id})` }).from(cue)
+        .innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId))
+        .where(and(eq(chapter.editionId, ed.id), eq(cue.characterId, id))))[0]?.n ?? 0;
+      if (Number(used) > 0) throw new HttpError(409, 'in_use', `Used by ${used} cue${Number(used) === 1 ? '' : 's'} in this edition.`);
+      if (ed.isOriginal) await tx.update(character).set({ removedInOriginal: true, updatedAt: new Date() }).where(eq(character.id, id));
+      else {
+        const texts = (await characterTextsIn(tx, ed)).get(id)!;
+        await tx.insert(characterEdition).values({ characterId: id, editionId: ed.id, name: texts.name, description: texts.description, review: texts.review, removed: true, updatedAt: new Date() })
+          .onDuplicateKeyUpdate({ set: { removed: true, updatedAt: new Date() } });
       }
+      await flagCharacterDown(tx, ed.id, id, 'removed');
+      // Still used by an edition: it stays.
+      const all = await tx.select().from(edition).where(eq(edition.projectId, access.projectId));
+      for (const e of all) if (!(await characterTextsIn(tx, e as EditionRow)).get(id)?.removed) { await touchProject(tx, access.projectId, request.account!.id); return null; }
+      const usage = await usageOf(tx, id);
+      if (usage.cues > 0) { await touchProject(tx, access.projectId, request.account!.id); return null; }
       await tx.delete(lane).where(eq(lane.characterId, id)); // lanes left empty by earlier edits
       await deleteTargetNotes(tx, 'character', [id]); // the character's notes go with it
+      await tx.delete(characterEdition).where(eq(characterEdition.characterId, id));
       await tx.delete(character).where(and(eq(character.id, id)));
       await touchProject(tx, access.projectId, request.account!.id);
       return current;
     }).then(async (gone) => {
       // Its voice stays in the ElevenLabs account, renamed as unused when the app created it.
-      if (gone.voiceId) {
+      if (gone?.voiceId) {
         try { const { client } = await elevenLabs(); await withDb((db) => retireVoice(db, client, gone, request.log)); } catch { /* no key */ }
       }
       return { ok: true };
     });
   });
+}
+
+/** A character's voice changed in an edition: its speeches there that play a generated take are flagged audio. */
+async function flagGeneratedSpeeches(tx: Tx, editionId: string, characterId: string): Promise<void> {
+  const rows = await tx.select({ id: cue.id }).from(cue)
+    .innerJoin(clip, eq(clip.id, cue.clipId))
+    .innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId))
+    .where(and(eq(chapter.editionId, editionId), eq(cue.characterId, characterId), eq(clip.origin, 'generated')));
+  for (const r of rows) await raiseReview(tx, r.id, 'audio', { why: 'voice' });
 }

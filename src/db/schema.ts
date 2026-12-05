@@ -1,3 +1,4 @@
+import type { ReviewInfo } from '../shared/review.js';
 /**
  * Blackbird Script Studio: Drizzle schema (MySQL).
  *
@@ -309,6 +310,8 @@ export const character = mysqlTable(
       .references(() => project.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 100 }).notNull(),
     isNarrator: boolean('is_narrator').notNull().default(false), // the Narrator of the media project; cannot be removed
+    // Removed in the original edition; the row stays while another edition still uses the character.
+    removedInOriginal: boolean('removed_in_original').notNull().default(false),
     defaultColour: asciiChar('default_colour', { length: 7 }).notNull(), // #rrggbb
     pictureAssetId: ulid('picture_asset_id').references(() => asset.id, { onDelete: 'restrict' }),
     description: text('description'),
@@ -341,7 +344,11 @@ export const characterEdition = mysqlTable(
       .references(() => edition.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 100 }).notNull(),
     description: text('description'),
-    toTranslate: boolean('to_translate').notNull().default(true), // until translated, the source's text shows in orange
+    // What waits to be reviewed on the character in this edition (src/shared/review.ts); translation until translated.
+    review: mysqlEnum('review', ['removed', 'translation', 'audio', 'consistency']).default('translation'),
+    reviewInfo: json('review_info').$type<ReviewInfo>(),
+    // Removed in this edition (it stays for the editions that still use it).
+    removed: boolean('removed').notNull().default(false),
     // The voice this edition uses for the character, one of its voice list (null: none chosen). The original's is on the character row.
     voiceId: asciiVarchar('voice_id', { length: 64 }),
     voiceName: varchar('voice_name', { length: 100 }),
@@ -468,9 +475,11 @@ export const cue = mysqlTable(
     // A muted cue keeps its audio but does not play it with the script.
     muted: boolean('muted').notNull().default(false),
     textMd: text('text_md').notNull(), // speech: Markdown spoken text; sfx and music: a one-line description
-    // Editions: the linked cue in the source edition (it may point to a removed cue), and whether the cue waits for translation.
+    // Editions: the linked cue in the source edition (it may point to a removed cue).
     sourceId: ulid('source_id'),
-    toTranslate: boolean('to_translate').notNull().default(false),
+    // What waits to be reviewed on the cue, the strongest only (src/shared/review.ts), with details for that nature.
+    review: mysqlEnum('review', ['removed', 'translation', 'audio', 'consistency']),
+    reviewInfo: json('review_info').$type<ReviewInfo>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

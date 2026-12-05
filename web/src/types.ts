@@ -1,3 +1,4 @@
+import type { Review } from '../../src/shared/review.ts';
 import type { CoverCrop } from '../../src/shared/cover.ts';
 import type { Permission, Role } from '../../src/shared/permissions.ts';
 export interface Me {
@@ -64,8 +65,10 @@ export interface Clip {
 export interface Cue {
   id: string; laneId: string; type: CueType; characterId: string | null;
   startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clipId: string | null; clips: Clip[];
-  /** Editions: the linked cue in the source edition, and whether the cue waits for translation. */
-  sourceId?: string | null; toTranslate?: boolean;
+  /** Editions: the linked cue in the source edition. */
+  sourceId?: string | null;
+  /** What waits to be reviewed on the cue (src/shared/review.ts), with details for that nature. */
+  review?: Review | null; reviewInfo?: Record<string, unknown> | null;
 }
 export interface Scene { id: string; position: number; label: string | null; startMs: number; lengthMs: number; cues: Cue[] }
 export interface Lane { id: string; title: string; colour: string; characterId: string | null; position: number; auto: boolean;
@@ -86,6 +89,7 @@ export interface Character {
   folder: string | null; pictureAssetId: string | null; cueCount?: number;
   /** Editions: name and description are not translated in this edition yet (the source's text shows, in orange). */
   toTranslate?: boolean;
+  review?: Review | null;
   /** The ElevenLabs voice (Bible, decision log 2026-11-20). */
   voice?: { id: string; name: string; source: 'account' | 'public' | 'clone' | 'designed' | null } | null;
   /** "Voice Settings": directions added to every generation as audio tags. */

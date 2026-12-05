@@ -1,3 +1,4 @@
+import { REVIEWS, type Review, type ReviewInfo } from '../shared/review.js';
 import { editionFolderName } from './edition-routes.js';
 import { characterTextsIn, createOriginalEdition, editionsOf, resolveEdition, voiceIn } from './editions.js';
 import type { FastifyInstance } from 'fastify';
@@ -125,7 +126,8 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
                   lengthAuto: c.lengthAuto,
                   muted: c.muted,
                   text: c.textMd,
-                  ...(edNo > 0 ? { source: src(c.sourceId), toTranslate: c.toTranslate } : {}),
+                  ...(edNo > 0 ? { source: src(c.sourceId) } : {}),
+                  ...(c.review ? { review: c.review, reviewInfo: c.reviewInfo ?? null } : {}),
                   sfx: (() => {
                     const x = sfxOf.get(c.id);
                     return x ? { prompt: x.prompt, durationMs: x.durationMs, loop: x.looped, promptInfluence: Number(x.promptInfluence), model: x.model } : null;
@@ -179,7 +181,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
       source: e.sourceEditionId === null ? null : editionNo.get(e.sourceEditionId) ?? null, folder: e.folder,
       cover: e.coverAssetId === null ? null : assetNo.get(e.coverAssetId) ?? null, speechUnits: e.speechUnits, speechMs: e.speechMs, createdAt: iso(e.createdAt),
       ...(i === 0 ? {} : {
-        characters: chars.map((c, ci) => ({ name: texts.get(c.id)?.name ?? c.name, description: texts.get(c.id)?.description ?? null, toTranslate: texts.get(c.id)?.toTranslate ?? true,
+        characters: chars.map((c, ci) => ({ name: texts.get(c.id)?.name ?? c.name, description: texts.get(c.id)?.description ?? null, review: texts.get(c.id)?.review ?? null, removed: texts.get(c.id)?.removed ?? false,
           voice: voices[ci] ? { id: voices[ci]!.voiceId, name: voices[ci]!.voiceName, source: voices[ci]!.voiceSource } : null })),
         chapters: await storyOut(e.id, i),
       }),
@@ -322,7 +324,7 @@ interface ParsedGeneration {
   kind: 'speech' | 'sfx' | 'music' | 'voice_change'; model: string; voiceId: string | null; textSent: string | null; direction: string | null; settings: unknown;
   sourceTake: number | null; sourceAsset: number | null; outputFormat: string; context: boolean; requestId: string | null; characterCost: number | null; createdAt: Date | null;
 }
-interface ParsedCue { lane: number; type: 'speech' | 'sfx' | 'music'; character: number | null; startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clips: ParsedClip[]; sfx: ParsedSfx | null; source?: number[] | null; toTranslate?: boolean }
+interface ParsedCue { lane: number; type: 'speech' | 'sfx' | 'music'; character: number | null; startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clips: ParsedClip[]; sfx: ParsedSfx | null; source?: number[] | null; review?: Review | null; reviewInfo?: ReviewInfo | null }
 interface ParsedSfx { prompt: string; durationMs: number | null; loop: boolean; promptInfluence: number; model: string }
 function parseSfx(v: unknown, w: string): ParsedSfx | null {
   if (v === undefined || v === null) return null;
@@ -466,7 +468,10 @@ export function parseBundle(raw: unknown) {
             lane: int(qo.lane, `${wq}.lane`, 0, Math.max(0, lanes.length - 1)), type: oneOf(qo.type, `${wq}.type`, ['speech', 'sfx', 'music'] as const),
             character: charRef(qo.character, `${wq}.character`), startMs: int(qo.startMs, `${wq}.startMs`, 0, MAX_SCENE_MS), lengthMs: int(qo.lengthMs, `${wq}.lengthMs`, 100, MAX_SCENE_MS),
             lengthAuto: bool(qo.lengthAuto, `${wq}.lengthAuto`), muted: qo.muted === undefined ? false : bool(qo.muted, `${wq}.muted`), text: str(qo.text, `${wq}.text`, 60_000, 0), clips, sfx: parseSfx(qo.sfx, `${wq}.sfx`),
-            source: optPath(qo.source, `${wq}.source`, 4), toTranslate: qo.toTranslate === undefined ? false : bool(qo.toTranslate, `${wq}.toTranslate`),
+            source: optPath(qo.source, `${wq}.source`, 4),
+            // Files from before review flags carry toTranslate.
+            review: qo.review !== undefined && qo.review !== null ? oneOf(qo.review, `${wq}.review`, REVIEWS) : qo.toTranslate === true ? 'translation' : null,
+            reviewInfo: qo.reviewInfo && typeof qo.reviewInfo === 'object' ? qo.reviewInfo as ReviewInfo : null,
           };
         });
         cueTotal += cues.length;
@@ -506,7 +511,9 @@ export function parseBundle(raw: unknown) {
       characters: i === 0 ? [] : arr(o.characters ?? [], `${w}.characters`, 500).map((c, ci) => {
         const wc = `${w}.characters[${ci}]`, co = obj(c, wc);
         const v = co.voice === null || co.voice === undefined ? null : obj(co.voice, `${wc}.voice`);
-        return { name: str(co.name, `${wc}.name`, 100), description: optStr(co.description, `${wc}.description`, 60_000), toTranslate: bool(co.toTranslate ?? true, `${wc}.toTranslate`),
+        return { name: str(co.name, `${wc}.name`, 100), description: optStr(co.description, `${wc}.description`, 60_000),
+          review: co.review !== undefined ? (co.review === null ? null : oneOf(co.review, `${wc}.review`, REVIEWS)) : bool(co.toTranslate ?? true, `${wc}.toTranslate`) ? 'translation' as const : null,
+          removed: co.removed === undefined ? false : bool(co.removed, `${wc}.removed`),
           voice: v ? { id: str(v.id, `${wc}.voice.id`, 64), name: optStr(v.name, `${wc}.voice.name`, 100), source: v.source === null || v.source === undefined ? null : oneOf(v.source, `${wc}.voice.source`, ['account', 'public', 'clone', 'designed'] as const) } : null };
       }),
       chapters: i === 0 ? chapters : parseStory(o.chapters ?? [], `${w}.chapters`),
@@ -734,7 +741,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
           if (sc.cues.length) {
             await tx.insert(cue).values(sc.cues.map((q, qi) => ({
               id: ids[qi]!, sceneId, laneId: laneIds[q.lane]!, type: q.type, characterId: charId(q.character), clipId: null,
-              startMs: q.startMs, lengthMs: q.lengthMs, lengthAuto: q.lengthAuto, muted: q.muted, textMd: q.text, toTranslate: q.toTranslate ?? false, createdAt: now, updatedAt: now,
+              startMs: q.startMs, lengthMs: q.lengthMs, lengthAuto: q.lengthAuto, muted: q.muted, textMd: q.text, review: q.review ?? null, reviewInfo: q.reviewInfo ?? null, createdAt: now, updatedAt: now,
             })));
           }
           for (const [qi, q] of sc.cues.entries()) {
@@ -776,7 +783,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       });
       for (const [ci, c] of e.characters.entries()) {
         if (!charIds[ci]) continue;
-        await tx.insert(characterEdition).values({ characterId: charIds[ci]!, editionId: eid, name: c.name, description: c.description, toTranslate: c.toTranslate,
+        await tx.insert(characterEdition).values({ characterId: charIds[ci]!, editionId: eid, name: c.name, description: c.description, review: c.review, removed: c.removed,
           voiceId: c.voice?.id ?? null, voiceName: c.voice?.name ?? null, voiceSource: c.voice?.source ?? null, updatedAt: now });
       }
       await insertStory(e.chapters, eid, i);

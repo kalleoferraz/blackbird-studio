@@ -35,7 +35,8 @@ describe('project file with editions', () => {
     const q = en.chapters[0]!.segments[0]!.scenes[0]!.cues[0]!;
     assert.equal(q.text, 'Once upon a time');
     assert.deepEqual(q.source, [0, 0, 0, 0]);
-    assert.equal(q.toTranslate, true);
+    assert.equal(q.review, 'translation'); // an older file's toTranslate becomes a translation flag
+    assert.equal(en.characters[0]!.review, null);
     assert.equal(p.notes[0]!.target!.edition, 1);
   });
 

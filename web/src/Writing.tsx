@@ -1,12 +1,14 @@
+import { REVIEW_LABEL, stronger, type Review } from '../../src/shared/review.ts';
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
 import { ExportIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, cutMsForText, splitBody } from './cueCut.ts';
+import { ReviewExportDialog, flaggedCues } from './ReviewExport.tsx';
 import { cueRefsOf, exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
 import { formatClock, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
-import { CHARACTER_DRAG, Confirm, Dialog, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
+import { CHARACTER_DRAG, Confirm, Dialog, Menu, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
 import { useNav, useStoreValue } from './playback.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
@@ -151,7 +153,9 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
   const [balancing, setBalancing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState('');
-  const runExport = (format: ExportFormat) => {
+  const [exportAsk, setExportAsk] = useState<ExportFormat | null>(null);
+  const runExport = (format: ExportFormat, sure = false) => {
+    if (!sure && flaggedCues(seg.cues).length) { setExportAsk(format); return; }
     setExporting(true);
     exportScene(format, seg, index, place, characters, [...lanes.values()], cueRefsOf(notes.forTarget))
       .catch((e) => setExportFailed(errorText(e)))
@@ -213,6 +217,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
         {exporting && <span className="seg-exporting">Exporting…</span>}
         {!readOnly && <MenuButton className="icon" items={menu} title="Scene">⋯</MenuButton>}
         <Message text={exportFailed} title="Export failed" onClose={() => setExportFailed('')} />
+        {exportAsk && <ReviewExportDialog cues={seg.cues} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
         {balancing && <BalanceDialog scope={`All lanes of scene ${seg.label || index + 1}`} onClose={() => setBalancing(false)}
           run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>}
           automate={async (cueIds) => {
@@ -290,6 +295,8 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const voice = useVoiceStatus();
   const notes = useNotes();
   const perms = usePerms();
+  // Authors, editors and the edition's translators mark translations done; to everyone else the mark only informs.
+  const translates = perms.role === 'author' || perms.role === 'editor' || perms.role === 'translator';
   // Text and the translation flag belong to editors and translators; takes to those who may add them to this cue (a voice actor: their own).
   const canText = !readOnly || perms.can('script.translate');
   const canTake = perms.can('take.add') && perms.ownsCue(cue);
@@ -358,7 +365,6 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   };
   const cancel = () => { if (drafting) { drafting.cancel(); return; } setText(cue.text); setEditing(false); };
   // A cue of an edition copied from another (Bible, section 5, Editions): it shows whether it waits for translation.
-  const inEdition = !!cue.sourceId || !!cue.toTranslate;
   // Text is saved only with the Save button (or Ctrl/Cmd+Enter). Leaving a cue whose text changed asks first:
   // a press anywhere outside the cue (another cue, a tab, the index, the edition) is held back until the author chooses.
   const root = useRef<HTMLDivElement>(null);
@@ -396,12 +402,25 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     if (await call('POST', `/api/cues/${cue.id}/split`, splitBody(atMs, { text, textAt: at }))) setEditing(false);
   };
   /** Saves the text; Enter on the last cue of a scene goes on to a new Narrator cue. */
+  const [askDone, setAskDone] = useState(false);
   const save = async (more: boolean) => {
     if (drafting) { await drafting.save(text, more && isLast); return; }
-    if (text !== cue.text && !(await patch({ text }))) return;
+    const changed = text !== cue.text;
+    if (changed && !(await patch({ text }))) return;
     setEditing(false);
-    if (more && isLast) startDraft();
+    const goOn = () => { if (!more) return; if (isLast) startDraft(); else editNextCue(cue.id); };
+    // New text in a cue still to translate: is the translation finished? Going on waits for the answer.
+    if (changed && cue.review === 'translation' && translates) { afterAsk.current = goOn; setAskDone(true); return; }
+    goOn();
   };
+  const afterAsk = useRef<() => void>(() => undefined);
+  const answered = (done: boolean) => { setAskDone(false); if (done) void patch({ review: null }); const next = afterAsk.current; afterAsk.current = () => undefined; next(); };
+  // Ctrl/Cmd+Enter in the cue before opens this one's text.
+  useEffect(() => {
+    const open = (e: Event) => { if ((e as CustomEvent<string>).detail === cue.id && canText) { setEditing(true); document.querySelector(`[data-cue-id="${cue.id}"]`)?.scrollIntoView({ block: 'nearest' }); } };
+    window.addEventListener(EDIT_CUE, open);
+    return () => window.removeEventListener(EDIT_CUE, open);
+  }, [cue.id, canText]); // eslint-disable-line react-hooks/exhaustive-deps
   const commitLen = () => {
     const ms = editLen === null ? null : parseLength(editLen);
     setEditLen(null);
@@ -450,6 +469,53 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   // A character dragged from the Characters tab onto the cue: the cue becomes that character's speech.
   const [dropHere, setDropHere] = useState(false);
   const canDrop = (e: RDragEvent) => !readOnly && e.dataTransfer.types.includes(CHARACTER_DRAG);
+  // The review mark (src/shared/review.ts): the cue's flag, or a faint check; a click lists what can be done with it.
+  const [markMenu, setMarkMenu] = useState<HTMLElement | null>(null);
+  const review = cue.review ?? null;
+  const canFlag = canText && translates;
+  const info = (cue.reviewInfo ?? {}) as { sourceText?: string; changes?: string[]; why?: string; solved?: Review; solvedAt?: string; comment?: string; by?: string; byHand?: boolean };
+  const [flagging, setFlagging] = useState<Review | null>(null);
+  const WHY: Record<string, string> = { text: 'the text changed', voice: 'the voice changed', character: 'the character changed', type: 'the type changed', 'source-take': "the source's take changed" };
+  // The details of a flag (or of one solved): what caused it, the comment, who set it.
+  const details = [
+    info.byHand ? `Flagged by hand${info.by ? ` by ${info.by}` : ''}` : '',
+    info.comment ? `“${info.comment}”` : '',
+    info.sourceText ? `Source text: “${info.sourceText.replace(/\s+/g, ' ').trim().slice(0, 120)}”` : '',
+    info.changes?.length ? `Changed in the source: ${info.changes.join(', ')}` : '',
+    info.why ? `Why: ${WHY[info.why] ?? info.why}` : '',
+    info.solvedAt ? `Solved ${new Date(info.solvedAt).toLocaleString()}` : '',
+  ].filter(Boolean).join('\n');
+  const reviewWhat = review === 'translation' ? (translates ? 'To translate (click when translation is done)' : 'This cue was marked for translation or update')
+    : review === 'removed' ? 'Removed in the source edition'
+    : review === 'audio' ? `The take may no longer fit${info.why ? ` (${({ text: 'the text changed', voice: 'the voice changed', character: 'the character changed', type: 'the type changed', 'source-take': "the source's take changed" } as Record<string, string>)[info.why] ?? info.why})` : ''}`
+    : review === 'consistency' ? `Check consistency${info.changes?.length ? ` (${info.changes.join(', ')} changed in the source)` : ''}`
+    : info.solved ? `${REVIEW_LABEL[info.solved]} solved` : 'Flag to review';
+  const markTitle = details ? `${reviewWhat}\n${details}` : reviewWhat;
+  const markItems: MenuItem[] = [
+    ...(review ? [
+      { heading: REVIEW_LABEL[review] } as MenuItem,
+      ...(info.comment ? [{ heading: `“${info.comment.slice(0, 80)}”` } as MenuItem] : []),
+      ...(review === 'translation' && info.sourceText ? [{ heading: `Source: “${info.sourceText.replace(/\s+/g, ' ').trim().slice(0, 60)}”` } as MenuItem] : []),
+      { label: review === 'translation' ? 'Translation done' : 'Reviewed', disabled: !canFlag, onClick: () => void patch({ review: null }) } as MenuItem,
+      'sep' as const] : []),
+    { heading: 'Flag to review' },
+    ...(['consistency', 'audio', 'translation', 'removed'] as const).map((r): MenuItem => ({
+      label: REVIEW_LABEL[r], checked: review === r, disabled: !canFlag || review === r || stronger(review, r),
+      onClick: () => setFlagging(r) })),
+    ...(review || info.solved ? ['sep' as const, { label: 'Clear flag', disabled: !canFlag, onClick: () => void patch({ reviewClear: true }) } as MenuItem] : []),
+  ];
+  const xlateMark = !drafting && (<>
+        <button type="button" className={'xlate' + (review ? ' todo r-' + review : info.solved ? ' done solved r-' + info.solved : ' done idle')}
+          title={markTitle} aria-label={reviewWhat} aria-haspopup="menu"
+          onClick={(e) => { e.stopPropagation(); setMarkMenu(markMenu ? null : e.currentTarget); }}>
+          {review ? <ReviewIcon review={review} />
+            : <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M6.2 10.3l2.6 2.6 5-5.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+        </button></>);
+  // One menu, though the mark is drawn twice (beside the cue, and beside the time on a phone).
+  const markMenuEl = <>
+    {markMenu && <span onClick={(e) => e.stopPropagation()}><Menu anchor={markMenu} items={markItems} onClose={() => setMarkMenu(null)} /></span>}
+    {flagging && <span onClick={(e) => e.stopPropagation()}><FlagDialog review={flagging} onClose={() => setFlagging(null)}
+      onFlag={(comment) => { setFlagging(null); void patch({ review: flagging, ...(comment ? { reviewComment: comment } : {}) }); }} /></span>}</>;
   return (
     <div ref={root} draggable={!readOnly && !editing && !drafting}
       onDragStart={(e) => { if ((e.target as HTMLElement).closest('textarea, input')) return; dragCue.id = cue.id; e.dataTransfer.setData(CUE_DRAG, cue.id); e.dataTransfer.effectAllowed = 'move'; }}
@@ -464,7 +530,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         if (characters.some((c) => c.id === id)) void patch({ type: 'speech', characterId: id });
       }}
       style={isNarr ? ({ '--lane': colour } as CSSProperties) : undefined}
-      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (cue.toTranslate ? ' to-translate' : '') + (inEdition && !drafting ? ' xlated' : '')} data-cue-id={cue.id} onClick={onCueClick}>
+      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (cue.review ? ' review-' + cue.review : '')} data-cue-id={cue.id} onClick={onCueClick}>
       <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
       {leaving && (
         <Dialog title="Unsaved text" onClose={() => setLeaving(false)}>
@@ -487,7 +553,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
               if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-              // Enter breaks the line; Ctrl/Cmd+Enter saves (on an empty draft it just drops it).
+              // Enter breaks the line; Ctrl/Cmd+Enter saves and goes on to the next cue's text (on an empty draft it just drops it).
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (drafting && !text.trim()) cancel(); else void save(true); }
             }} />
         ) : (
@@ -518,9 +584,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
             {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
               { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
               ...(notes.readOnly ? [] : [{ label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) } as MenuItem]),
-              ...(inEdition ? [cue.toTranslate
-                ? { label: 'Mark translation as done', onClick: () => void patch({ toTranslate: false }) } as MenuItem
-                : { label: 'Translation done', disabled: true, onClick: () => undefined } as MenuItem] : []),
+              ...(canFlag ? ['sep' as const, ...markItems] : []),
               ...(around && isMobile && !readOnly ? [ 
                 { label: 'Add cue above', onClick: around.above } as MenuItem,
                 ...(around.recordAbove ? [{ label: 'Record cue above', onClick: around.recordAbove } as MenuItem] : []),
@@ -543,6 +607,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
           <div className={'times' + (showAudio ? ' with-audio' : '')}>
             <span className="start" title="Start within the scene">{formatClock(cue.startMs)}</span>
             <div className="len-row">
+              {xlateMark && <span className="xlate-mobile">{xlateMark}</span>}
               {editLen !== null ? (
                 <input className="len-input" autoFocus value={editLen} onChange={(e) => setEditLen(e.target.value)} onBlur={commitLen}
                   onKeyDown={(e) => { if (e.key === 'Enter') commitLen(); if (e.key === 'Escape') setEditLen(null); }} />
@@ -555,15 +620,50 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         </div>
         </div>
       </div>
-      {inEdition && !drafting && (
-        <button type="button" className={'xlate' + (cue.toTranslate ? ' todo' : ' done')} disabled={!canText}
-          title={cue.toTranslate ? 'To translate: click when the translation is done' : 'Translation done (click to mark it to translate again)'}
-          aria-label={cue.toTranslate ? 'Mark translation as done' : 'Mark to translate again'}
-          onClick={(e) => { e.stopPropagation(); void patch({ toTranslate: !cue.toTranslate }); }}>
-          {cue.toTranslate
-            ? <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M10 5.2v6.2" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><circle cx="10" cy="14.6" r="1.3" fill="currentColor" /></svg>
-            : <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M6.2 10.3l2.6 2.6 5-5.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-        </button>)}
+      {xlateMark}
+      {markMenuEl}
+      {askDone && <span onClick={(e) => e.stopPropagation()}><Dialog title="Translation done?" onClose={() => answered(false)}>
+        <p>Is the translation of this cue finished, so it can be checked as translated?</p>
+        <div className="row end">
+          <button onClick={() => answered(false)}>No, not yet</button>
+          <button className="primary" autoFocus onClick={() => answered(true)}>Yes, translation done</button>
+        </div>
+      </Dialog></span>}
     </div>
   );
+}
+
+/** Asks the cue with this id (window event detail) to open its text for editing. */
+const EDIT_CUE = 'rs-edit-cue';
+/** Opens the text of the cue after this one in the script on screen. */
+function editNextCue(id: string) {
+  const all = [...document.querySelectorAll<HTMLElement>('.cue[data-cue-id]')];
+  const i = all.findIndex((el) => el.dataset.cueId === id);
+  const next = i >= 0 ? all[i + 1]?.dataset.cueId : undefined;
+  if (next) window.dispatchEvent(new CustomEvent(EDIT_CUE, { detail: next }));
+}
+
+/** The icon of a review flag: removed (crossed out), translation (!), audio (a sound wave), consistency (arrows). */
+function ReviewIcon({ review }: { review: Review }) {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="10" cy="10" r="8.5" strokeWidth="1.8" />
+      {review === 'translation' && <><path d="M10 5.2v6.2" strokeWidth="2.2" /><circle cx="10" cy="14.6" r="1.3" fill="currentColor" stroke="none" /></>}
+      {review === 'removed' && <path d="M6.5 6.5l7 7M13.5 6.5l-7 7" strokeWidth="2" />}
+      {review === 'audio' && <path d="M5.5 10v0M8 7.5v5M10.5 5.5v9M13 7.5v5M15 9.5v1" strokeWidth="1.8" />}
+      {review === 'consistency' && <path d="M6 8h8l-2.2-2.2M14 12H6l2.2 2.2" strokeWidth="1.7" />}
+    </svg>);
+}
+
+/** Flagging a cue by hand: what needs a look, in a few words (optional). */
+function FlagDialog({ review, onFlag, onClose }: { review: Review; onFlag: (comment: string) => void; onClose: () => void }) {
+  const [comment, setComment] = useState('');
+  return (
+    <Dialog title={`Flag to review: ${REVIEW_LABEL[review]}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); onFlag(comment.trim()); }}>
+        <label>What should be looked at? (optional)<textarea rows={3} autoFocus value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onFlag(comment.trim()); } }} /></label>
+        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary">Flag</button></div>
+      </form>
+    </Dialog>);
 }

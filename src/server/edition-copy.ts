@@ -47,7 +47,7 @@ export async function copyEdition(tx: Tx, source: EditionRow, target: EditionRow
   const cueMap = new Map(cues.map((c) => [c.id, newUlid()]));
   await insertAll(cues, (part) => tx.insert(cue).values(part.map((c) => ({
     ...c, id: cueMap.get(c.id)!, sceneId: sceneMap.get(c.sceneId)!, laneId: laneMap.get(c.laneId)!, clipId: null,
-    sourceId: c.id, toTranslate: true, createdAt: now, updatedAt: now,
+    sourceId: c.id, review: 'translation' as const, createdAt: now, updatedAt: now,
   }))));
 
   // Sound effects and music keep the source's chosen take, as a pointer to the same file.
@@ -81,7 +81,7 @@ export async function copyEdition(tx: Tx, source: EditionRow, target: EditionRow
     const t = texts.get(c.id);
     const v = await voiceIn(tx, c.id, source);
     await tx.insert(characterEdition).values({
-      characterId: c.id, editionId: target.id, name: t?.name ?? '', description: t?.description ?? null, toTranslate: true,
+      characterId: c.id, editionId: target.id, name: t?.name ?? '', description: t?.description ?? null, review: 'translation' as const,
       voiceId: v?.voiceId ?? null, voiceName: v?.voiceName ?? null, voiceSource: v?.voiceSource ?? null, updatedAt: now,
     });
   }

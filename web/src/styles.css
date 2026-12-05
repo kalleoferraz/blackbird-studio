@@ -28,26 +28,26 @@ button.primary { background: var(--primary); border-color: var(--primary); color
 .char-card.not-mine { opacity: .25; transition: opacity .2s; } .char-card.not-mine:hover { opacity: .5; }
 .lib-empty { font-size: 12px; font-style: italic; color: var(--muted); opacity: .7; padding: 4px 0 2px 12px; }
 .translate-card .xl-scroll { max-height: 420px; overflow: auto; } .translate-card h2 .muted { font-weight: 400; margin-left: 8px; }
-.xl-head th { text-align: left; padding: 0; }
+.xl-head { border-top: 1px solid var(--line); }
 .xl-toggle { display: flex; align-items: baseline; gap: 6px; width: 100%; border: 0; background: none; padding: 6px 4px; text-align: left; border-radius: 4px; }
 .xl-toggle:hover { background: var(--panel2); }
 .xl-caret { display: inline-block; width: 12px; color: var(--muted); transition: transform .15s; } .xl-caret.open { transform: rotate(90deg); }
 .xl-ch .xl-toggle { font-size: 13px; font-weight: 700; color: var(--primary); margin-top: 4px; }
 .xl-seg .xl-toggle { font-size: 12px; font-weight: 600; color: var(--text); padding-left: 20px; }
 .xl-sum { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
-.translate-card .xl-row td { padding-top: 1px; padding-bottom: 1px; font-size: 12px; line-height: 1.3; }
+.translate-card .xl-row { display: flex; align-items: center; gap: 6px; padding: 1px 4px; font-size: 12px; line-height: 1.3; border-radius: 4px; }
 .translate-card .xl-row .icon-btn { padding: 2px 5px; }
 .translate-card .xl-row { cursor: pointer; }
-.translate-card .xl-row:hover td { background: var(--primary); color: var(--on-primary); }
+.translate-card .xl-row:hover { background: var(--primary); color: var(--on-primary); }
 .translate-card .xl-row:hover .xl-scene, .translate-card .xl-row:hover .icon-btn { color: var(--on-primary); }
 .translate-card .xl-row:hover .icon-btn { background: transparent; border-color: transparent; }
-.xl-text { padding-left: 40px !important; }
+.xl-text { padding-left: 36px; }
 .xl-edition + .xl-edition { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 .xl-ed-head { font-size: 14px; margin: 4px 0 6px; } .xl-playing { font-weight: 400; color: var(--muted); }
 .xl-who { margin-right: 8px; font-weight: 600; }
 .translate-card .xl-row:hover .xl-who { color: var(--on-primary) !important; }
 .xl-scene { display: inline-block; min-width: 18px; margin-right: 8px; color: var(--muted); font-size: 10px; text-align: right; }
-.xl-text { width: 100%; } .xl-go { text-align: right; }
+.xl-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .xl-go { flex: none; }
 button.icon-btn { padding: 5px 7px; display: inline-flex; align-items: center; justify-content: center; }
 button.danger { color: var(--danger); } button.danger.solid { background: var(--danger); color: var(--on-primary); border-color: var(--danger); }
 input, select, textarea { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; width: 100%; }
@@ -1162,15 +1162,34 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .burger-badge { position: absolute; left: -4px; bottom: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--alert); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 /* Editions: a cue to translate shows an orange circle with "!" at its right; once done it fades into a check. */
 .cue { position: relative; }
-.cue.xlated { grid-template-columns: minmax(0, 1fr) 124px 30px; }
-@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .cue.xlated { grid-template-columns: minmax(0, 1fr) 108px 30px; } }
-.cue .xlate { grid-column: 3; grid-row: 1; align-self: center; flex: none; width: 30px; height: 30px; margin-left: -4px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; transition: opacity .25s, color .25s; }
+.cue .xlate { align-self: center; flex: none; width: 30px; height: 30px; margin-left: -4px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; transition: opacity .25s, color .25s; }
 .cue .xlate.todo { color: var(--alert-text, #F26A3D); }
 .cue .xlate.done { color: var(--muted); opacity: .35; } .cue .xlate.done:hover { opacity: .8; }
 .cue .xlate:disabled { cursor: default; }
-@media (max-width: 600px) { .cue.xlated { grid-template-columns: minmax(0, 1fr) 108px; } .cue .xlate { position: absolute; right: 2px; top: 2px; width: 24px; height: 24px; margin: 0; } }
+.scene { padding-right: 36px; }
+.cue > .xlate { position: absolute; right: -36px; top: 50%; transform: translateY(-50%); }
+.cue .xlate.idle { opacity: 0; } .cue .xlate.idle:hover, .cue .xlate.idle:focus-visible { opacity: .45; }
+.cue .xlate.solved { opacity: .6; filter: saturate(.5) brightness(.35); } .cue .xlate.solved:hover { opacity: .9; filter: saturate(.65) brightness(.45); }
+.xlate-mobile { display: none; }
+/* No room at the right of the cues: the mark goes beside the time, shown only when flagged or solved. */
+@media (max-width: 900px) {
+  .scene { padding-right: 0; }
+  .cue > .xlate { display: none; }
+  .xlate-mobile { display: inline-flex; margin-right: 4px; }
+  .xlate-mobile .xlate { width: 22px; height: 22px; margin: 0; }
+  .xlate-mobile .xlate svg { width: 18px; height: 18px; }
+  .xlate-mobile .xlate.idle { display: none; }
+}
 .story-index .to-translate .title, .story-index .to-translate .idx { color: var(--alert-text, #F26A3D); }
-.char-name.to-translate, .char-view-name.to-translate { color: var(--alert-text, #F26A3D); }
+.char-view-desc.to-translate, input.to-translate, textarea.to-translate { color: var(--alert-text, #F26A3D); }
+.avatar.xlate-face, .avatar.removed-face { position: relative; }
+.avatar.removed-face { opacity: .45; } .avatar.removed-face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--danger) calc(50% - 1.5px), var(--danger) calc(50% + 1.5px), transparent calc(50% + 1.5px)); pointer-events: none; }
+.avatar.xlate-face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: rgba(242, 106, 61, .35); pointer-events: none; }
+.cue.review-translation .cue-text, .cue.review-translation textarea.cue-text { color: var(--alert-text, #F26A3D); }
+.cue.review-removed .cue-text { text-decoration: line-through; opacity: .6; }
+.review-list { margin: 6px 0 12px; padding-left: 18px; max-height: 300px; overflow: auto; font-size: 13px; } .review-tag { font-size: 11px; margin-right: 6px; }
+.review-tag.r-translation { color: var(--alert-text, #F26A3D); } .review-tag.r-removed { color: var(--danger); } .review-tag.r-audio { color: #6aa9ff; } .review-tag.r-consistency { color: #e5c04a; }
+.cue .xlate.solved.r-translation { color: var(--alert-text, #F26A3D); } .cue .xlate.r-removed { color: var(--danger); } .cue .xlate.r-audio { color: #6aa9ff; } .cue .xlate.r-consistency { color: #e5c04a; }
 /* The Library tab's sections: Edition, Project, Characters */
 .library-sections { display: flex; flex-direction: column; gap: 6px; }
 .lib-section-head { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 6px 2px; font-weight: 600; text-align: left; cursor: pointer; color: var(--text); }
@@ -1179,7 +1198,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .lib-character > summary { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; list-style: none; }
 .lib-character > summary::-webkit-details-marker { display: none; }
 .lib-char-pic { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: none; } .lib-char-pic.faded { opacity: .45; } .lib-char-pic.none { display: inline-block; }
-.lib-character .to-translate { color: var(--alert-text, #F26A3D); }
+
 .lib-character .library { padding-left: 14px; }
 .char-files-group { margin: 4px 0 8px; } .char-files-group + .char-files-group { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; } .char-files-group > .muted { margin: 2px 0; }
 .tree-icon.pointer { position: relative; opacity: .75; } .tree-icon .pointer-mark { position: absolute; right: -4px; bottom: -3px; background: var(--panel); border-radius: 50%; color: var(--primary); }

@@ -15,8 +15,10 @@ import { usePerms } from './permissions.tsx';
 /** What the Characters tab is editing: null = the list; {} = a new character; {character} = that character. */
 export type CharacterDialogState = null | { character?: Character; then?: (c: Character) => void };
 
-export function CharacterEditor({ projectId, state, characters, readOnly, showBack, placeholder, onRemove, onClose, onSaved, onError, onAssetChanged, notes, onOpenCue }: {
+export function CharacterEditor({ projectId, state, characters, readOnly, translateOnly, showBack, placeholder, onRemove, onClose, onSaved, onError, onAssetChanged, notes, onOpenCue }: {
   projectId: string; state: NonNullable<CharacterDialogState>; characters: Character[]; readOnly: boolean;
+  /** A translator in a translated edition: only the name and description can be changed. */
+  translateOnly?: boolean;
   /** A back button above the form: on a phone only (the tab header is hidden there). */
   showBack: boolean;
   /** URL of the faded stand-in image for a character without a picture. */
@@ -87,7 +89,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   };
   const save = async (updateLanes?: boolean) => {
     try {
-      const body = { name: name.trim(), colour, description: description.trim() || null };
+      const body = translateOnly ? { name: name.trim(), description: description.trim() || null } : { name: name.trim(), colour, description: description.trim() || null };
       const saved = current
         ? await api<Character>('PATCH', `/api/characters/${current.id}${editionParam(projectId)}`, { ...body, ...(updateLanes !== undefined ? { updateLanes } : {}) })
         : await api<Character>('POST', `/api/projects/${projectId}/characters`, body);
@@ -113,7 +115,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
   const pictureButton = (
     <>
       <div className={'picture-wrap' + (editingNow ? ' editing' : '')}>
-        <button type="button" className="avatar xl picture-pick" style={{ borderColor: shownColour }} onClick={() => fileInput.current?.click()}
+        <button type="button" className={'avatar xl picture-pick' + (current?.toTranslate ? ' xlate-face' : '')} style={{ borderColor: shownColour }} onClick={() => fileInput.current?.click()}
           title={shownPicture ? 'Replace image' : 'Choose image'}>
           {shownPicture ? <img src={shownPicture} alt="" />
             : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={shownName} colour={shownColour} /></>}
@@ -132,24 +134,24 @@ export function CharacterEditor({ projectId, state, characters, readOnly, showBa
           <div className="char-view">
             <div className="picture-side">{pictureButton}</div>
             <div className="char-view-text">
-              <div className={'char-view-name' + (current.toTranslate ? ' to-translate' : '')} title={current.toTranslate ? 'Not translated in this edition yet' : undefined}>{current.name}</div>
-              {current.description && <div className="char-view-desc">{current.description}</div>}
+              <div className="char-view-name">{current.name}</div>
+              {current.description && <div className={'char-view-desc' + (current.toTranslate ? ' to-translate' : '')}>{current.description}</div>}
             </div>
           </div>
           <Message text={error} onClose={() => setError('')} />
           <div className="char-notes"><CharacterNoteIcons characterId={current.id} /></div>
-          {!readOnly && <div className="row char-view-actions">
-            <button type="button" onClick={startEdit}>Edit</button>
+          {(!readOnly || translateOnly) && <div className="row char-view-actions">
+            <button type="button" onClick={startEdit}>{translateOnly ? 'Translate' : 'Edit'}</button>
             <button type="button" onClick={() => noteInfo.add({ kind: 'character', id: current.id }, `character “${current.name}”`)}>Add note</button>
           </div>}
         </>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); if (colourChanged) setAskLanes(true); else void save(); }}>
-          <div className="picture-top">{pictureButton}</div>
-          <label>Name<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label>Default colour</label>
-          <ColourPicker value={colour} onChange={setColour} />
-          <label>Description (Markdown, optional)<textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+          {!translateOnly && <div className="picture-top">{pictureButton}</div>}
+          <label>Name<input autoFocus className={current?.toTranslate ? 'to-translate' : undefined} value={name} onChange={(e) => setName(e.target.value)} /></label>
+          {!translateOnly && <><label>Default colour</label>
+          <ColourPicker value={colour} onChange={setColour} /></>}
+          <label>Description (Markdown, optional)<textarea rows={4} className={current?.toTranslate ? 'to-translate' : undefined} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
           <Message text={error} onClose={() => setError('')} />
           <div className="row end"><button type="button" onClick={cancelEdit}>Cancel</button><button className="primary" disabled={!name.trim()}>Save</button></div>
         </form>
@@ -189,7 +191,9 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   const isMine = (id: string) => voiceActor && perms.characterIds.includes(id);
   const orderedCharacters = voiceActor ? [...characters.filter((c) => isMine(c.id)), ...characters.filter((c) => !isMine(c.id))] : characters;
   const ownEditor = !!editor?.character && isMine(editor.character.id);
-  const editorOpen = !readOnly || ownEditor;
+  // A translator opens any character of a translated edition, to translate its name and description only.
+  const translator = perms.role === 'translator' && !!edition && !edition.isOriginal;
+  const editorOpen = !readOnly || ownEditor || (translator && !!editor?.character);
   const removeNotes = remove ? notes.filter((n) => !n.rootNoteId && n.target?.kind === 'character' && n.target.id === remove.id).length : 0;
   // An image called profile_placeholder in the Characters folder stands in (faded) for characters without a picture.
   const [placeholder, setPlaceholder] = useState<string | null>(null);
@@ -227,14 +231,14 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
       {tab === 'library' && <LibrarySections edition={edition ?? null} characters={allCharacters} placeholder={placeholder}
         libProps={{ projectId, readOnly, onError, onAssetChanged, notes, onOpenCue }} focus={libFocus} onFocused={onLibFocused} />}
       {tab === 'characters' && editor && editorOpen && (
-        <CharacterEditor key={editor.character?.id ?? 'new'} projectId={projectId} state={editor} characters={allCharacters} readOnly={readOnly && !ownEditor}
+        <CharacterEditor key={editor.character?.id ?? 'new'} projectId={projectId} state={editor} characters={allCharacters} readOnly={readOnly && !ownEditor} translateOnly={readOnly && !ownEditor && translator}
           showBack={false} placeholder={placeholder} onRemove={setRemove} onClose={onCloseEditor} onSaved={onEditorSaved} onError={onError}
           onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />)}
       {tab === 'characters' && !(editor && editorOpen) && (
         <div className="panel-body">
           <div className="char-grid">
             {orderedCharacters.map((c) => {
-              const open = !readOnly || isMine(c.id);
+              const open = !readOnly || isMine(c.id) || translator;
               return (
               <div key={c.id} className={'char-card' + (open ? ' clickable' : '') + (voiceActor && !isMine(c.id) ? ' not-mine' : '')} title={open ? 'Edit character' : undefined}
                 role={open ? 'button' : undefined} tabIndex={open ? 0 : undefined}
@@ -242,11 +246,11 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
                 draggable={!readOnly}
                 onDragStart={(e) => { e.dataTransfer.setData(CHARACTER_DRAG, c.id); e.dataTransfer.effectAllowed = 'copy'; }}
                 onKeyDown={(e) => { if (open && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDialog({ character: c }); } }}>
-                <span className="avatar tile" style={{ borderColor: c.colour }}>
+                <span className={'avatar tile' + (c.review === 'removed' ? ' removed-face' : c.toTranslate ? ' xlate-face' : '')} style={{ borderColor: c.colour }} title={c.review === 'removed' ? 'Removed in the source edition' : c.toTranslate ? 'Not translated in this edition yet' : undefined}>
                   {c.pictureAssetId ? <img src={assetUrl(c.pictureAssetId, true)} alt="" />
                     : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={c.name} colour={c.colour} /></>}
                 </span>
-                <div className={'char-name' + (c.toTranslate ? ' to-translate' : '')} title={c.toTranslate ? 'Not translated in this edition yet' : undefined}>{c.name}</div>
+                <div className="char-name">{c.name}</div>
                 <div className="char-notes"><CharacterNoteIcons characterId={c.id} /></div>
               </div>); })}
             {!readOnly && (
@@ -259,7 +263,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
         </div>)}
       {remove && <Confirm title="Remove character" danger confirmLabel="Remove" message={`Remove ${remove.name}?${removeNotes ? ` Its ${removeNotes === 1 ? 'note is' : `${removeNotes} notes are`} deleted too.` : ''}`}
         onConfirm={async () => {
-          try { await api('DELETE', `/api/characters/${remove.id}`); onCharacters(); if (editor) onCloseEditor(); }
+          try { await api('DELETE', `/api/characters/${remove.id}${editionParam(projectId)}`); onCharacters(); if (editor) onCloseEditor(); }
           catch (e: any) { onError(e.code === 'in_use' ? `${remove.name} is still used: ${e.message}` : errorText(e)); }
         }} onClose={() => setRemove(null)} />}
     </aside>
@@ -295,7 +299,7 @@ function LibrarySections({ edition, characters, placeholder, libProps, focus, on
           <summary>
             {c.pictureAssetId ? <img className="lib-char-pic" src={assetUrl(c.pictureAssetId, true)} alt="" />
               : placeholder ? <img className="lib-char-pic faded" src={placeholder} alt="" /> : <span className="lib-char-pic none" style={{ background: c.colour }} />}
-            <span className={c.toTranslate ? 'to-translate' : ''}>{c.name}</span>
+            <span>{c.name}</span>
           </summary>
           {c.folder && <CharacterFiles folder={c.folder} libProps={libProps} />}
         </details>)))}

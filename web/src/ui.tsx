@@ -198,7 +198,15 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
   }, [onClose]);
   return createPortal(
     <div className="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={'dialog' + (wide ? ' wide' : '')} role="dialog" aria-label={title}>
+      <div className={'dialog' + (wide ? ' wide' : '')} role="dialog" aria-label={title} onKeyDown={(e) => {
+        // Left and right move between the dialog's buttons while one has the focus.
+        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !(e.target instanceof HTMLButtonElement)) return;
+        const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+        const i = buttons.indexOf(e.target);
+        if (i < 0) return;
+        e.preventDefault();
+        buttons[(i + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+      }}>
         <h2>{title}</h2>
         {children}
       </div>

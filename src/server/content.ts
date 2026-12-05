@@ -13,6 +13,7 @@ import { MIN_CUE_MS, estimateSpeechMs, msPerUnit, speechUnits, type LearnedSpeec
 import { ripple, type RippleCue } from '../shared/ripple.js';
 import { LEVEL_MAX_DB, LEVEL_MIN_DB, MAX_VOLUME_POINTS, sourceAt, type VolumePoint } from '../shared/audio-settings.js';
 import { HttpError, badRequest, notFound } from './http.js';
+import { stronger, type Review, type ReviewInfo } from '../shared/review.js';
 
 export type CueType = 'speech' | 'sfx' | 'music';
 export const MAX_SCENE_MS = 99 * 60 * 1000; // 99 minutes within a scene (Bible, section 5, Limits)
@@ -31,7 +32,8 @@ export interface CueRow {
   textMd: string;
   clipId: string | null;
   sourceId: string | null;
-  toTranslate: boolean;
+  review: Review | null;
+  reviewInfo: ReviewInfo | null;
 }
 
 const cueColumns = {
@@ -47,7 +49,8 @@ const cueColumns = {
   textMd: cue.textMd,
   clipId: cue.clipId,
   sourceId: cue.sourceId,
-  toTranslate: cue.toTranslate,
+  review: cue.review,
+  reviewInfo: cue.reviewInfo,
 };
 
 // ---- loading ----------------------------------------------------------------------
@@ -346,8 +349,13 @@ export interface CuePatch {
   lengthMs?: number;
   lengthAuto?: boolean; // true: re-estimate now (speech) and follow the text again
   muted?: boolean;
-  /** Editions: the cue waits for translation (true) or its translation is done (false). */
-  toTranslate?: boolean;
+  /** Set by hand: a flag to review (raised only above a weaker one), or null to clear it (a weaker one waiting under it comes back). */
+  review?: Review | null;
+  /** With a flag set by hand: why (a comment), and who set it. */
+  reviewComment?: string;
+  reviewBy?: string;
+  /** Clears the flag and everything known about it, solved or waiting. */
+  reviewClear?: boolean;
 }
 
 export async function updateCue(tx: Tx, cueId: string, patch: CuePatch): Promise<CueRow> {
@@ -395,8 +403,13 @@ export async function updateCue(tx: Tx, cueId: string, patch: CuePatch): Promise
   const delta = lengthMs - current.lengthMs;
   await tx
     .update(cue)
-    .set({ type, characterId, laneId, lengthMs, lengthAuto, muted: patch.muted ?? current.muted, toTranslate: patch.toTranslate ?? current.toTranslate, textMd: text, updatedAt: new Date() })
+    .set({ type, characterId, laneId, lengthMs, lengthAuto, muted: patch.muted ?? current.muted, textMd: text, updatedAt: new Date() })
     .where(eq(cue.id, cueId));
+  if (patch.reviewClear) await tx.update(cue).set({ review: null, reviewInfo: null }).where(eq(cue.id, cueId));
+  else if (patch.review === null) await clearReview(tx, cueId);
+  else if (patch.review) await raiseReview(tx, cueId, patch.review, { byHand: true, ...(patch.reviewComment ? { comment: patch.reviewComment } : {}), ...(patch.reviewBy ? { by: patch.reviewBy } : {}) });
+  // New text makes the chosen take doubtful: audio, under a stronger flag if there is one.
+  if (patch.text !== undefined && patch.text !== current.textMd && current.clipId) await raiseReview(tx, cueId, 'audio', { why: 'text' });
   if (delta !== 0) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [cueId]);
   if (laneId !== current.laneId) await pruneLanes(tx, seg.segmentId);
   return cueRow(tx, cueId);
@@ -821,6 +834,7 @@ export async function addClip(tx: Tx, cueId: string, input: NewClip): Promise<st
   if (input.choose ?? true) {
     await tx.update(cue).set({ clipId: id, updatedAt: new Date() }).where(eq(cue.id, cueId));
     await followClip(tx, current, lengthMs);
+    await settleAudio(tx, cueId);
   }
   return id;
 }
@@ -911,6 +925,7 @@ export async function chooseClip(tx: Tx, cueId: string, clipId: string | null): 
   if (!row) throw new HttpError(400, 'invalid_clip');
   await tx.update(cue).set({ clipId, updatedAt: new Date() }).where(eq(cue.id, cueId));
   await followClip(tx, current, row.lengthMs);
+  await settleAudio(tx, cueId);
 }
 
 /** Removes a take. The audio file stays in the library. */
@@ -984,7 +999,7 @@ export async function splitCue(tx: Tx, cueId: string, atMs: number, opts: { text
     id, sceneId: current.sceneId, laneId: current.laneId, type: current.type, characterId: current.characterId,
     startMs: current.startMs + atMs, lengthMs: current.lengthMs - atMs, lengthAuto: false, muted: current.muted, textMd: text2, createdAt: now, updatedAt: now,
     // Editions: both parts keep the cue's source (a translator's split), and its translation state.
-    sourceId: current.sourceId, toTranslate: current.toTranslate,
+    sourceId: current.sourceId, review: current.review, reviewInfo: current.reviewInfo,
   });
   let secondChosen: string | null = null;
   for (const k of clips) {
@@ -1149,4 +1164,53 @@ export async function mergeCueWithNext(tx: Tx, cueId: string): Promise<void> {
   // A second take that started elsewhere in the file than where the first ended makes the cue longer or shorter: the later cues follow.
   const delta = lengthMs - (a.lengthMs + b.lengthMs);
   if (delta !== 0) await applyRipple(tx, a.sceneId, b.startMs + b.lengthMs, delta, [a.id]);
+}
+
+// ---- review flags (src/shared/review.ts) ----------------------------------------------------------------------
+
+/**
+ * Raises a cue's review flag to `next`: a weaker or equal flag is replaced; under a stronger one, `next` waits in the
+ * details (`pending`, the strongest of those waiting) and comes back when the stronger one is cleared.
+ */
+export async function raiseReview(tx: Tx, cueId: string, next: Review, info: ReviewInfo = {}): Promise<void> {
+  const row = (await tx.select({ review: cue.review, info: cue.reviewInfo }).from(cue).where(eq(cue.id, cueId)).limit(1))[0];
+  if (!row) return;
+  const was = (row.info ?? {}) as ReviewInfo & { pending?: Review };
+  if (stronger(row.review, next)) {
+    if (!stronger(was.pending, next)) await tx.update(cue).set({ reviewInfo: { ...was, pending: next } }).where(eq(cue.id, cueId));
+    return;
+  }
+  const pending = stronger(was.pending, next) ? was.pending : row.review && row.review !== next ? row.review : undefined;
+  await tx.update(cue).set({ review: next, reviewInfo: { ...info, ...(pending ? { pending } : {}) } }).where(eq(cue.id, cueId));
+}
+
+/** Clears a cue's flag; a weaker one waiting under it becomes the flag. */
+export async function clearReview(tx: Tx, cueId: string): Promise<void> {
+  const row = (await tx.select({ info: cue.reviewInfo }).from(cue).where(eq(cue.id, cueId)).limit(1))[0];
+  const cur = (await tx.select({ review: cue.review }).from(cue).where(eq(cue.id, cueId)).limit(1))[0]?.review ?? null;
+  const pending = ((row?.info ?? {}) as { pending?: Review }).pending;
+  // Solved: no flag, but the nature it had stays known (the check mark keeps showing).
+  await tx.update(cue).set({ review: pending ?? null, reviewInfo: pending ? {} : cur ? { ...withoutPending(row?.info), solved: cur, solvedAt: new Date().toISOString() } : row?.info ?? null }).where(eq(cue.id, cueId));
+}
+
+/** A take was chosen: an audio flag is settled (and one waiting under a stronger flag is dropped). An sfx or music
+ * cue's linked cues down the chain get an audio flag: the source's sound changed. */
+async function settleAudio(tx: Tx, cueId: string): Promise<void> {
+  const me = (await tx.select({ type: cue.type }).from(cue).where(eq(cue.id, cueId)).limit(1))[0];
+  if (me && me.type !== 'speech') {
+    const flagDown = async (id: string): Promise<void> => {
+      for (const l of await tx.select({ id: cue.id }).from(cue).where(eq(cue.sourceId, id))) { await raiseReview(tx, l.id, 'audio', { why: 'source-take' }); await flagDown(l.id); }
+    };
+    await flagDown(cueId);
+  }
+  const row = (await tx.select({ review: cue.review, info: cue.reviewInfo }).from(cue).where(eq(cue.id, cueId)).limit(1))[0];
+  if (!row) return;
+  const info = (row.info ?? {}) as ReviewInfo & { pending?: Review };
+  if (row.review === 'audio') await clearReview(tx, cueId);
+  else if (info.pending === 'audio') { const { pending: _p, ...rest } = info; await tx.update(cue).set({ reviewInfo: rest }).where(eq(cue.id, cueId)); }
+}
+
+function withoutPending(info: ReviewInfo | null | undefined): ReviewInfo {
+  const { pending: _p, solved: _s, solvedAt: _a, ...rest } = (info ?? {}) as ReviewInfo & { pending?: unknown; solved?: unknown; solvedAt?: unknown };
+  return rest;
 }

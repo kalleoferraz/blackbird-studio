@@ -564,6 +564,23 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   };
 
   const [integrations, setIntegrations] = useState(false);
+  // The burger's counter: authors and editors see the changes since the last snapshot; a voice actor the speeches
+  // still to record in this edition (microphone), a translator what is still to translate (pencil).
+  const staff = perms.role === 'author' || perms.role === 'editor';
+  const workKind = perms.role === 'voice_actor' ? 'record' : perms.role === 'translator' ? 'translate' : null;
+  const [workLeft, setWorkLeft] = useState(0);
+  useEffect(() => {
+    if (!workKind || !editionNow) { setWorkLeft(0); return; }
+    let live = true;
+    void api<{ cues: unknown[]; characters?: unknown[] }>('GET', `/api/editions/${editionNow}/${workKind === 'record' ? 'to-record' : 'to-translate'}`)
+      .then((r) => { if (live) setWorkLeft(r.cues.length + (r.characters?.length ?? 0)); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [workKind, editionNow, story]);
+  const workTitle = workKind === 'record' ? `${workLeft} speech${workLeft === 1 ? '' : 'es'} to record` : `${workLeft} to translate`;
+  const workHint = workKind && workLeft > 0 ? <WorkCount n={workLeft} kind={workKind} title={workTitle} /> : undefined;
+  const changes = project?.dirtySince ? project.changesSinceSnapshot : 0;
+  const burgerBadge = staff ? (changes > 0 && <span className="burger-badge" title={`${changes} saved change${changes === 1 ? '' : 's'} since the last snapshot`}>{changes > 99 ? '99+' : changes}</span>)
+    : workKind && workLeft > 0 ? <span className="burger-badge" title={workTitle}>{workLeft > 99 ? '99+' : workLeft}</span> : null;
   const saveSnapshot = async () => {
     setSaving(true); setSaved(''); setError('');
     try { await api('POST', `/api/projects/${projectId}/snapshot`, {}); setSaved('Snapshot saved.'); await loadProject(); }
@@ -606,10 +623,10 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
               if (v === 'characters' && mview === 'characters' && dialog) closeEditor(!!dialog.then);
               else { showView(v); if (v === 'script' && docId) closeDocument(); }
             }, {
-            readOnly: !perms.can('snapshot.save'), saving, status: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), onSnapshot: () => void saveSnapshot(), onIntegrations: () => setIntegrations(true),
+            readOnly: !staff, workHint, saving, status: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), onSnapshot: () => void saveSnapshot(), onIntegrations: () => setIntegrations(true),
             onProject: () => go(`/p/${projectId}`), onProjects: () => go('/'), onAccount, onLogout })}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-            {project.dirtySince && project.changesSinceSnapshot > 0 && <span className="burger-badge" title={`${project.changesSinceSnapshot} saved change${project.changesSinceSnapshot === 1 ? '' : 's'} since the last snapshot`}>{project.changesSinceSnapshot > 99 ? '99+' : project.changesSinceSnapshot}</span>}
+            {burgerBadge}
           </MenuButton>
         </header>
       ) : (
@@ -620,15 +637,15 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         {viewOnly && <span className="muted small">view only</span>}
         {editionPicker}
         <MenuButton className="m-menu" title="Menu" items={[
-          { label: 'Project Overview', onClick: () => go(`/p/${projectId}`) },
+          { label: 'Project Overview', hint: workHint, onClick: () => go(`/p/${projectId}`) },
           { label: 'All projects', onClick: () => go('/') },
           'sep',
-          ...(!perms.can('snapshot.save') ? [] : [{ label: saving ? 'Saving…' : 'Save snapshot', hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving, onClick: () => void saveSnapshot() } as MenuItem]),
-          { label: 'Integrations', onClick: () => setIntegrations(true) },
-          'sep', ...accountItems(onAccount, onLogout),
+          ...(!staff ? [] : [{ label: saving ? 'Saving…' : 'Save snapshot', hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving, onClick: () => void saveSnapshot() } as MenuItem,
+            { label: 'Integrations', onClick: () => setIntegrations(true) } as MenuItem, 'sep' as const]),
+          ...accountItems(onAccount, onLogout),
         ]}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-            {project.dirtySince && project.changesSinceSnapshot > 0 && <span className="burger-badge" title={`${project.changesSinceSnapshot} saved change${project.changesSinceSnapshot === 1 ? '' : 's'} since the last snapshot`}>{project.changesSinceSnapshot > 99 ? '99+' : project.changesSinceSnapshot}</span>}
+            {burgerBadge}
         </MenuButton>
       </header>)}
       {capture.target && <RecordCuePanel {...capture.panel} />}
@@ -750,17 +767,16 @@ const MOBILE_VIEWS: { id: MobileView; label: string }[] = [
 
 /** The phone's menu: which panel fills the screen, then the actions the desktop top bar has. */
 function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
-  readOnly: boolean; saving: boolean; status: ReactNode; onSnapshot: () => void; onIntegrations: () => void; onProject: () => void; onProjects: () => void; onAccount: () => void; onLogout: () => void;
+  readOnly: boolean; workHint?: ReactNode; saving: boolean; status: ReactNode; onSnapshot: () => void; onIntegrations: () => void; onProject: () => void; onProjects: () => void; onAccount: () => void; onLogout: () => void;
 }): MenuItem[] {
   return [
     ...MOBILE_VIEWS.map((v): MenuItem => ({ label: v.label, checked: v.id === current, onClick: () => show(v.id) })),
     'sep',
-    { label: 'Project Overview', onClick: o.onProject },
+    { label: 'Project Overview', hint: o.workHint, onClick: o.onProject },
     { label: 'All projects', onClick: o.onProjects },
     'sep',
-    ...(o.readOnly ? [] : [{ label: o.saving ? 'Saving…' : 'Save snapshot', hint: o.status, disabled: o.saving, onClick: o.onSnapshot } as MenuItem]),
-    { label: 'Integrations', onClick: o.onIntegrations },
-    'sep',
+    ...(o.readOnly ? [] : [{ label: o.saving ? 'Saving…' : 'Save snapshot', hint: o.status, disabled: o.saving, onClick: o.onSnapshot } as MenuItem,
+      { label: 'Integrations', onClick: o.onIntegrations } as MenuItem, 'sep' as const]),
     ...accountItems(o.onAccount, o.onLogout),
   ];
 }
@@ -815,4 +831,14 @@ function Splitter({ side, width, onChange }: { side: 'left' | 'right'; width: nu
   };
   return <div className={'splitter sp-' + side} style={side === 'left' ? { left: `calc(var(--lw) - 3px)` } : { right: `calc(var(--rw) - 3px)` }}
     onPointerDown={start} onDoubleClick={() => onChange(side === 'left' ? 280 : 320)} title="Drag to resize (double-click to reset)" />;
+}
+
+/** A count of work left, as a small badge: a microphone for speeches to record, a pencil for what is to translate. */
+function WorkCount({ n, kind, title }: { n: number; kind: 'record' | 'translate'; title: string }) {
+  return (
+    <span className="change-count" title={title} aria-label={title}>
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {kind === 'record' ? <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></> : <path d="M4 20h4L19 9l-4-4L4 16v4z" />}</svg>
+      {n > 999 ? '999+' : n}
+    </span>);
 }

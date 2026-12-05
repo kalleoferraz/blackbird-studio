@@ -20,6 +20,7 @@ import { cutsFor, withCuts } from './compress-region.ts';
 import { Confirm, InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
 import { ExportIcon, MergeIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, mergeablePairs, splitBody } from './cueCut.ts';
+import { ReviewExportDialog, flaggedCues } from './ReviewExport.tsx';
 import { cueRefsOf, exportScene, type ExportFormat } from './sceneExport.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
@@ -731,7 +732,9 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   // Export of the scene shown, as from the scene's menu in the script.
   const notesForTarget = useNotes().forTarget;
   const [exporting, setExporting] = useState(false);
-  const runExport = (format: ExportFormat) => {
+  const [exportAsk, setExportAsk] = useState<ExportFormat | null>(null);
+  const runExport = (format: ExportFormat, sure = false) => {
+    if (!sure && flaggedCues(scene.cues).length) { setExportAsk(format); return; }
     setExporting(true);
     exportScene(format, scene, sceneIndex, { projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }, characters, content.lanes, cueRefsOf(notesForTarget))
       .catch((e) => onError(errorText(e)))
@@ -750,6 +753,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       <div className="tl-head">
         {exporting ? <span className="tl-export busy" title="Exporting…"><ExportIcon /></span>
           : <MenuButton className="tl-export" items={exportItems} title="Export this scene"><ExportIcon /></MenuButton>}
+        {exportAsk && <ReviewExportDialog cues={scene.cues} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
         <b>Timeline</b>
         <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
         <span className="grow" />
