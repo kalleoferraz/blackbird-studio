@@ -40,6 +40,17 @@ export function focusCue(id: string) {
   setTimeout(() => el.classList.remove('flash'), 1600);
 }
 
+/** One flagged cue in two lines: the flag, start, length and what it asks; the character and the cue's text. */
+export function ReviewEntry({ cue: c, who, onOpen }: { cue: Pick<Cue, 'review' | 'reviewInfo' | 'startMs' | 'lengthMs' | 'text'>; who: string; onOpen: () => void }) {
+  return (
+    <button type="button" className={'review-entry r-' + c.review} title="Show this cue" onClick={onOpen}>
+      <span className="re-line1"><span className="re-icon"><ReviewIcon review={c.review!} size={16} /></span>
+        <span className="re-time">{formatClock(c.startMs)} · {formatSeconds(c.lengthMs)}</span>
+        <span className="re-what"><b className="re-nature">{REVIEW_LABEL[c.review!]}:</b> {reviewLine(c as Cue)}</span></span>
+      <span className="re-line2"><b>{who}</b> {c.text.replace(/\s+/g, ' ').trim() || '(no text)'}</span>
+    </button>);
+}
+
 /**
  * Before a scene is exported with points still to review: a small table of them (flag, start, length and what it
  * asks; then the character and the cue's text) and whether to go on. A click on an entry closes it and shows the cue.
@@ -51,12 +62,7 @@ export function ReviewExportDialog({ cues, characters, onGo, onClose }: { cues: 
     <Dialog title="Export anyway?" onClose={onClose}>
       <p>Are you sure? There are points to review in this scene.</p>
       <div className="review-table">{flagged.map((c) => (
-        <button key={c.id} type="button" className={'review-entry r-' + c.review} title="Show this cue" onClick={() => { onClose(); setTimeout(() => focusCue(c.id), 50); }}>
-          <span className="re-line1"><span className="re-icon"><ReviewIcon review={c.review!} size={16} /></span>
-            <span className="re-time">{formatClock(c.startMs)} · {formatSeconds(c.lengthMs)}</span>
-            <span className="re-what">{REVIEW_LABEL[c.review!]}: {reviewLine(c)}</span></span>
-          <span className="re-line2"><b>{who(c)}</b> {c.text.replace(/\s+/g, ' ').trim() || '(no text)'}</span>
-        </button>))}</div>
+        <ReviewEntry key={c.id} cue={c} who={who(c)} onOpen={() => { onClose(); setTimeout(() => focusCue(c.id), 50); }} />))}</div>
       <div className="row end"><button onClick={onClose}>Cancel</button><button className="primary" autoFocus onClick={() => { onClose(); onGo(); }}>Export</button></div>
     </Dialog>
   );

@@ -11,6 +11,7 @@ import { nextColour } from '../../src/shared/palette.ts';
 import { Initials } from './characterArt.tsx';
 import { CharacterVoice } from './CharacterVoice.tsx';
 import { usePerms } from './permissions.tsx';
+import { FlagIcon, FlaggedPanel } from './Flagged.tsx';
 
 /** What the Characters tab is editing: null = the list; {} = a new character; {character} = that character. */
 export type CharacterDialogState = null | { character?: Character; then?: (c: Character) => void };
@@ -203,7 +204,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
       setPlaceholder(f ? assetUrl(f.id, f.hasLightweight) : null);
     }).catch(() => undefined);
   };
-  const [storedTab, setTab] = useLocalState<'characters' | 'library' | 'notes'>('rs.rightTab', 'characters');
+  const [storedTab, setTab] = useLocalState<'characters' | 'flagged' | 'library' | 'notes'>('rs.rightTab', 'characters');
   const tab = mobileTab ?? storedTab;
   // Looked at again whenever the tab changes, so a placeholder uploaded in the Library shows when you come back here.
   useEffect(loadPlaceholder, [projectId, tab]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -217,15 +218,17 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
       {folded && (
         <div className="panel-strip">
           <button type="button" className="fold" aria-label="Expand the right panel" title="Expand" onClick={() => onFold?.(false)}><ChevronIcon /></button>
-          {([['characters', 'Characters', <PersonIcon />], ['library', 'Library', <FolderIcon />], ['notes', 'Notes', <NoteIcon />]] as const).map(([id, name, icon]) => (
+          {([['characters', 'Characters', <PersonIcon />], ['flagged', 'Flagged', <FlagIcon />], ['library', 'Library', <FolderIcon />], ['notes', 'Notes', <NoteIcon />]] as const).map(([id, name, icon]) => (
             <button key={id} type="button" className={tab === id ? 'on' : ''} aria-label={name} title={name} onClick={() => { setTab(id); onFold?.(false); }}>{icon}</button>))}
         </div>)}
       <div className="tabs">
         {onFold && <button type="button" className="fold" aria-label="Collapse the right panel" title="Collapse" onClick={() => onFold(true)}><ChevronIcon right /></button>}
         <button className={tab === 'characters' ? 'on' : ''} onClick={() => { setTab('characters'); if (editor) onCloseEditor(); }}>Characters</button>
+        <button className={tab === 'flagged' ? 'on' : ''} onClick={() => setTab('flagged')}>Flagged</button>
         <button className={tab === 'library' ? 'on' : ''} onClick={() => setTab('library')}>Library</button>
         <button className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>Notes</button>
       </div>
+      {tab === 'flagged' && <FlaggedPanel editionId={edition?.id ?? null} characters={allCharacters} story={story} onOpenCue={(c) => onOpenCue(c as FileCue)} />}
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}
         request={noteRequest} onChanged={onNotesChanged} onError={onError} />}
       {tab === 'library' && <LibrarySections edition={edition ?? null} characters={allCharacters} placeholder={placeholder}

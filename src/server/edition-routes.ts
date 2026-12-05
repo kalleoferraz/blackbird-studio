@@ -240,6 +240,26 @@ export function registerEditionRoutes(app: FastifyInstance): void {
     });
   });
 
+  // Every cue with a review flag in an edition, in story order, with its place, timing, text and flag.
+  app.get('/api/editions/:id/flagged', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const ed = (await db.select().from(edition).where(eq(edition.id, id)).limit(1))[0];
+      if (!ed) throw notFound();
+      await editionAccess(db, request.account!.id, ed.projectId, ed.id);
+      const rows = await db
+        .select({ id: cue.id, type: cue.type, characterId: cue.characterId, text: cue.textMd, startMs: cue.startMs, lengthMs: cue.lengthMs, review: cue.review, reviewInfo: cue.reviewInfo,
+          chapterId: chapter.id, chapter: chapter.title, segmentId: segment.id, segment: segment.title, segmentPos: segment.position, sceneId: scene.id, scene: scene.position, sceneLabel: scene.label })
+        .from(cue)
+        .innerJoin(scene, eq(scene.id, cue.sceneId))
+        .innerJoin(segment, eq(segment.id, scene.segmentId))
+        .innerJoin(chapter, eq(chapter.id, segment.chapterId))
+        .where(and(eq(chapter.editionId, ed.id), sql`${cue.review} is not null`))
+        .orderBy(chapter.position, segment.position, scene.position, cue.startMs);
+      return { cues: rows };
+    });
+  });
+
   // A voice actor's speeches still without a take in an edition, in story order, with their length.
   app.get('/api/editions/:id/to-record', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
