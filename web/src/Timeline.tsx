@@ -142,8 +142,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 
   // Ctrl (or Cmd) with Up/Down or +/-: the level of the selected cue's take (or the one playing) in 0.5 dB steps; with Shift
   // also, a point of its volume envelope at the playhead. Presses are applied one after another, each on the latest content.
-  const keyState = useRef({ content, scene, selId, curCue, readOnly, multi });
-  keyState.current = { content, scene, selId, curCue, readOnly, multi };
+  const keyState = useRef({ content, scene, selId, curCue, readOnly, multi, expanded: audioEdit?.cueId ?? null });
+  keyState.current = { content, scene, selId, curCue, readOnly, multi, expanded: audioEdit?.cueId ?? null };
   const keyQueue = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -192,7 +192,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     return () => document.removeEventListener('keydown', key);
   }, [store, onContent, onError]);
 
-  // C: the selected cue (or the one playing) is split at the playhead, when the playhead is inside it; otherwise nothing happens.
+  // C: the cue expanded for automation is split at the playhead, when the playhead is inside it; otherwise nothing happens.
   const runRef = useRef<(m: string, u: string, b?: unknown) => Promise<void>>(async () => undefined);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -200,7 +200,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       const el = e.target as HTMLElement | null;
       if (el?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('.backdrop')) return;
       const k = keyState.current, pos = store?.pos;
-      const c = k.scene.cues.find((q) => q.id === (k.selId ?? k.curCue));
+      const c = k.expanded ? k.scene.cues.find((q) => q.id === k.expanded) : undefined;
       if (k.readOnly || !c || !pos || store?.currentSceneId() !== k.scene.id || !canCutAt(c, pos.ms - c.startMs)) return;
       e.preventDefault();
       void runRef.current('POST', `/api/cues/${c.id}/split`, splitBody(pos.ms - c.startMs));
@@ -382,7 +382,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   runRef.current = runOnCue;
   // Where the paused playhead crosses a cue, the line splits it there; where two cues of the same audio file meet, they can be merged.
   const headMs = useStoreValue(store, (s) => (!s.playing && s.pos && s.currentSceneId() === scene.id ? s.pos.ms : -1), -1);
-  const cuttable = readOnly || headMs < 0 ? [] : scene.cues.filter((c) => canCutAt(c, headMs - c.startMs));
+  // Splitting only on the cue expanded for automation.
+  const cuttable = readOnly || headMs < 0 || !audioEdit ? [] : scene.cues.filter((c) => c.id === audioEdit.cueId && canCutAt(c, headMs - c.startMs));
   const mergeable = readOnly ? [] : mergeablePairs(scene);
   // The join of two cues of the same audio: a click merges them; a drag moves the cut (the first cue ends later or earlier, the second starts there).
   const [seam, setSeam] = useState<{ aId: string; bId: string; delta: number } | null>(null);
@@ -765,7 +766,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
         <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene">Fit</button>
         {readOnly ? <span className="muted small">View only</span> : (
-          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />C: split the selected cue at the playhead<br />Backspace/Delete: delete the selected cue<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)<br />Wheel: along the timeline<br />Ctrl/Cmd+wheel: zoom at the pointer<br />Alt+wheel or ↑/↓: the lanes</InfoTip>)}
+          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />C: split the cue expanded for automation at the playhead<br />Backspace/Delete: delete the selected cue<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)<br />Wheel: along the timeline<br />Ctrl/Cmd+wheel: zoom at the pointer<br />Alt+wheel or ↑/↓: the lanes</InfoTip>)}
       </div>
       <div className="tl-main">
       <div className="tl-body" ref={scroller}>

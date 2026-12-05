@@ -215,12 +215,37 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   }, [lastEdition]); // eslint-disable-line react-hooks/exhaustive-deps
   const [edMenu, setEdMenu] = useState<HTMLElement | null>(null);
   const shown = editions.find((e) => e.id === editionNow) ?? editions[0];
+  // A header too tight for the project's title: the edition shows only its flag; tighter still, the title is cut short.
+  const headerRef = useRef<HTMLElement>(null);
+  const [edCompact, setEdCompact] = useState(false);
+  const nameW = useRef(0);
+  const checkHeader = () => {
+    const h = headerRef.current;
+    if (!h) return;
+    const title = h.querySelector<HTMLElement>('.topbar-title, .m-title b');
+    const name = h.querySelector<HTMLElement>('.edition-btn .ed-name');
+    const grow = h.querySelector<HTMLElement>('.grow');
+    const spare = grow ? grow.offsetWidth : title?.parentElement ? title.parentElement.clientWidth - title.scrollWidth : 0;
+    if (name) nameW.current = name.offsetWidth + 8;
+    const cut = !!title && title.scrollWidth > title.clientWidth + 1;
+    setEdCompact((was) => (was ? cut || spare < nameW.current : cut));
+  };
+  const checkRef = useRef(checkHeader); checkRef.current = checkHeader;
+  // Checked after every render (the editions arrive later than the title) and whenever the header changes size.
+  useLayoutEffect(() => { checkRef.current(); });
+  useEffect(() => {
+    const h = headerRef.current;
+    if (!h || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => checkRef.current());
+    ro.observe(h);
+    return () => ro.disconnect();
+  }, [isMobile, !!project]); // eslint-disable-line react-hooks/exhaustive-deps
   const editionPicker = shown && (
     <span className="edition-pick">
       <button type="button" className="edition-btn" title={`${shown.languageLabel} · ${shown.title}${shown.nickname ? ` (${shown.nickname})` : ''}`} aria-haspopup="menu" aria-expanded={!!edMenu}
         onClick={(e) => setEdMenu(edMenu ? null : e.currentTarget)}>
         <span className="ed-flag" aria-hidden="true">{shown.flag}</span>
-        <span className="ed-name">{shown.nickname || shown.title}</span>
+        {!edCompact && <span className="ed-name">{shown.nickname || shown.title}</span>}
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {edMenu && <Menu anchor={edMenu} items={[]} className="edition-menu" onClose={() => setEdMenu(null)}>
@@ -654,7 +679,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     <PlaceholderContext.Provider value={placeholder}>
     <div className={'script' + (isMobile && landscape ? ' m-land' : '') + (isMobile && landscape && fullTimeline && transport ? ' tl-on' : '')}>
       {isMobile ? (
-        <header className="topbar mobile-top">
+        <header className="topbar mobile-top" ref={headerRef}>
           <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
           <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>
             {(mview !== 'script' || viewOnly) && <span>{mview === 'script' ? (viewOnly ? 'view only' : perms.role.replace('_', ' ')) : project.title + (viewOnly ? ' · view only' : '')}</span>}</div>
@@ -670,9 +695,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           </MenuButton>
         </header>
       ) : (
-      <header className="topbar">
+      <header className="topbar" ref={headerRef}>
         <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
-        <a href={`#/p/${projectId}`}>{project.title}</a>
+        <a className="topbar-title" href={`#/p/${projectId}`} title={project.title}>{project.title}</a>
         {project.subtitle && <span className="topbar-sub" title={project.subtitle}>{project.subtitle}</span>}<span className="grow" />
         {viewOnly && <span className="muted small">view only</span>}
         {editionPicker}

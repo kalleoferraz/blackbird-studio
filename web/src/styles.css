@@ -506,6 +506,9 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 
 .tl-canvas { cursor: grab; } .tl-body.panning, .tl-body.panning .tl-canvas { cursor: grabbing; } .tl-ruler { cursor: col-resize; }
 
+.topbar .edition-pick { flex-shrink: 0; } .topbar .topbar-sub { flex-shrink: 4; }
+.topbar-title { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-title b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-sub { font-style: italic; font-weight: 300; font-size: .82rem; color: #A99C91; margin-left: 10px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
 
 /* Manage Project card */
@@ -1094,12 +1097,15 @@ label.bal-lift { display: flex; gap: 8px; align-items: flex-start; margin: 10px 
   .rng-zone { display: block; position: absolute; top: 0; bottom: 0; width: 20px; z-index: 2; touch-action: none; user-select: none; -webkit-user-select: none; }
   .rng-zone.l { left: 0; border-radius: 20px 0 0 20px; } .rng-zone.r { right: 0; border-radius: 0 20px 20px 0; }
   .m-audio-panel { padding: 8px 6px 6px; }
-  .as-row { column-gap: 4px; grid-template-columns: 40px 1fr 56px 22px; }
-  .as-row:has(.as-env) { grid-template-columns: 40px 1fr 56px 24px 22px; }
-  .as-row.lane { grid-template-columns: 40px 1fr 56px; }
-  .m-lanes .as-row.lane { grid-template-columns: minmax(56px, 22%) 1fr 56px; min-height: 44px; }
-  .as-row { min-height: 44px; }
-  .as-row output { font-size: .74rem; }
+  /* Name, value and small buttons on one line; the slider takes the whole width under them, for one finger. */
+  .as-row:not(.bal), .as-row:not(.bal):has(.as-env), .as-row.lane, .m-lanes .as-row.lane {
+    grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "name out env reset" "rng rng rng rng"; column-gap: 6px; row-gap: 2px; min-height: 0; margin-bottom: 4px; }
+  .as-row:not(.bal) > .as-name, .m-lanes .as-row.lane > :first-child { grid-area: name; }
+  .as-row:not(.bal) > output { grid-area: out; font-size: .74rem; }
+  .as-row:not(.bal) > .as-env { grid-area: env; width: 20px; height: 18px; }
+  .as-row:not(.bal) > .as-reset { grid-area: reset; width: 18px; height: 18px; font-size: .72rem; }
+  .as-row:not(.bal) > .rng, .as-row:not(.bal) > input[type=range] { grid-area: rng; width: 100%; }
+  .as-row:not(.bal) > .as-env svg { width: 13px; height: 13px; }
   .vs-row { grid-template-columns: 62px 1fr 64px 24px; gap: 4px; }
 }
 
