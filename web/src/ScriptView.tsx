@@ -42,11 +42,21 @@ const STRIP = 44;
 
 export function ScriptView({ me, projectId, segmentId: routeSegment, docId: routeDoc, onAccount, onLogout }: { me: Me; projectId: string; segmentId?: string; docId?: string; onAccount: () => void; onLogout: () => void }) {
   // The open views (script views and documents), kept in the browser per project. The address follows the one shown.
-  // Views and the resume point are kept per edition: each edition has its own chapters and segments.
+  // The views are kept per project; each script view knows the edition its segment is in, so two views can show
+  // two editions side by side. The edition chosen is the one of the script view last used (Bible, section 5, Editions).
+  // The resume point is kept per edition: each edition has its own chapters and segments.
   const editionNow = chosenEdition(projectId);
-  const viewsKey = `rs.tabs.${projectId}${editionNow ? `.${editionNow}` : ''}`;
-  const [saved0] = useState(() => { let raw: string | null = null; try { raw = localStorage.getItem(viewsKey); } catch { /* ignore */ } return { raw, ...readViews(raw) }; });
-  const [views, setViews] = useState<Views>(() => applyAddress({ tabs: saved0.tabs, active: saved0.active, lastScript: saved0.lastScript, recent: saved0.recent }, routeSegment, routeDoc));
+  const viewsKey = `rs.tabs.${projectId}`;
+  const [saved0] = useState(() => {
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(viewsKey) ?? (editionNow ? localStorage.getItem(`${viewsKey}.${editionNow}`) : null); } catch { /* ignore */ }
+    return { raw, ...readViews(raw) };
+  });
+  const [views, setViews] = useState<Views>(() => {
+    const v = applyAddress({ tabs: saved0.tabs, active: saved0.active, lastScript: saved0.lastScript, recent: saved0.recent }, routeSegment, routeDoc);
+    // Views from before editions per view, and the view in use, are in the edition shown.
+    return editionNow ? { ...v, tabs: v.tabs.map((t) => (t.kind === 'script' && (!t.editionId || t.id === v.lastScript) ? { ...t, editionId: editionNow } : t)) } : v;
+  });
   const viewsRef = useRef(views); viewsRef.current = views;
   const shownTab = activeTab(views);
   // While a document is shown the script view last used waits behind it.
@@ -169,11 +179,40 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       if (want && want !== mine) chooseEdition(projectId, want); // shows the script in that edition
     }).catch(() => undefined);
   }, [projectId]);
-  const switchEdition = (id: string) => {
+  // The stories of other editions shown in a script view, for their labels (the index shows only the edition in use).
+  const otherEditions = [...new Set(views.tabs.flatMap((t) => (t.kind === 'script' && t.editionId && t.editionId !== editionNow ? [t.editionId] : [])))].sort().join(',');
+  const [otherStories, setOtherStories] = useState<Story[]>([]);
+  useEffect(() => {
+    if (!otherEditions) { setOtherStories([]); return; }
+    let live = true;
+    void Promise.all(otherEditions.split(',').map((e) => api<Story>('GET', `/api/projects/${projectId}/story?edition=${encodeURIComponent(e)}`).catch(() => null)))
+      .then((list) => { if (live) setOtherStories(list.filter((x): x is Story => !!x)); });
+    return () => { live = false; };
+  }, [otherEditions, projectId]);
+  const tabsStory = useMemo(() => (story && otherStories.length ? { ...story, chapters: [...story.chapters, ...otherStories.flatMap((o) => o.chapters)] } : story), [story, otherStories]);
+  // Another edition: the script view in use moves to the same place in it; a second view stays as it is.
+  const switchEdition = async (id: string) => {
     if (id === editionNow) return;
+    const tab = scriptTab(viewsRef.current);
+    let segment: string | undefined;
+    if (tab.segmentId) {
+      try { segment = (await api<{ segmentId: string | null }>('GET', `/api/segments/${tab.segmentId}/counterpart?edition=${encodeURIComponent(id)}`)).segmentId ?? undefined; } catch { segment = undefined; }
+    }
+    viewsRef.current = patchScript(viewsRef.current, tab.id, { segmentId: segment, at: undefined, editionId: id });
+    if (!segment) history.replaceState(history.state, '', `#/p/${projectId}/s`);
+    else history.replaceState(history.state, '', `#/p/${projectId}/s/${segment}`);
+    saveViews.current();
     void api('PUT', `/api/projects/${projectId}/edition-choice`, { edition: id }).catch(() => undefined);
     chooseEdition(projectId, id);
   };
+  // A script view of another edition taken into use: the script shows that edition.
+  const lastEdition = scriptTab(views).editionId;
+  useEffect(() => {
+    if (!lastEdition || !editionNow || lastEdition === editionNow) return;
+    saveViews.current();
+    void api('PUT', `/api/projects/${projectId}/edition-choice`, { edition: lastEdition }).catch(() => undefined);
+    chooseEdition(projectId, lastEdition);
+  }, [lastEdition]); // eslint-disable-line react-hooks/exhaustive-deps
   const [edMenu, setEdMenu] = useState<HTMLElement | null>(null);
   const shown = editions.find((e) => e.id === editionNow) ?? editions[0];
   const editionPicker = shown && (
@@ -186,7 +225,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       </button>
       {edMenu && <Menu anchor={edMenu} items={[]} className="edition-menu" onClose={() => setEdMenu(null)}>
         {editions.map((e) => <button key={e.id} type="button" role="menuitem" className={'edition-item' + (e.id === shown.id ? ' on' : '')} title={e.languageLabel}
-          onClick={() => { setEdMenu(null); switchEdition(e.id); }}>
+          onClick={() => { setEdMenu(null); void switchEdition(e.id); }}>
           <span className="ed-flag" aria-hidden="true">{e.flag}</span>
           <span className="ed-text"><span className="ed-title">{e.title}</span>{e.nickname && <span className="ed-nick">{e.nickname}</span>}</span>
         </button>)}
@@ -228,6 +267,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     let next = viewsRef.current;
     for (const t of next.tabs) {
       if (t.kind !== 'script' || (t.segmentId && known.has(t.segmentId)) || (!first && !t.segmentId)) continue;
+      if (editionNow && t.editionId && t.editionId !== editionNow && t.segmentId) continue; // a view of another edition
       next = patchScript(next, t.id, { segmentId: first?.id, at: undefined });
     }
     if (next === viewsRef.current) {
@@ -682,7 +722,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             onChanged={() => { void loadProject(); void loadNotes(); window.dispatchEvent(new Event('library-changed')); }} onError={setError} />}
         </div>
         {/* Dragging needs the groups as they are: not while a narrow window shows them as one. */}
-        <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={story} segments={segments}
+        <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={tabsStory!} segments={segments}
           onSegment={(t, id) => {
             if (storeOf(t).rec) { setError('Stop the recording first.'); return; }
             if (t.segmentId !== id) openSegment(id);

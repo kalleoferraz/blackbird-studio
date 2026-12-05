@@ -76,6 +76,23 @@ export function registerEditionLinkRoutes(app: FastifyInstance): void {
     });
   });
 
+  // The segment linked to this one in another edition (through the chain of sources, either way): for showing the
+  // same place of the script in that edition. null when the edition has no linked segment.
+  app.get('/api/segments/:id/counterpart', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const target = checkId(String((request.query as { edition?: string }).edition ?? ''));
+    return withDb(async (db) => {
+      const access = await accessToEntity(db, request.account!.id, 'segment', id);
+      const rows = await db.select({ id: segment.id, src: segment.sourceId, ed: chapter.editionId }).from(segment)
+        .innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(chapter.projectId, access.projectId));
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      const rootOf = (x: string) => { let at = x; for (let i = 0; i < 50; i++) { const src = byId.get(at)?.src; if (!src || !byId.has(src)) break; at = src; } return at; };
+      const root = rootOf(id);
+      const match = rows.find((r) => r.ed === target && rootOf(r.id) === root);
+      return { segmentId: match?.id ?? null };
+    });
+  });
+
   app.get('/api/segments/:id/link-options', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => {

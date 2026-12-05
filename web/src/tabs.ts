@@ -4,7 +4,7 @@ import type { Pos } from './nav.ts';
 /** The scene a script view shows: its number in the segment and its title. */
 export interface TabScene { scene: number; label: string | null }
 /** `group` is the group of tabs a view is in (0 if not given): while split, each group has its own column. */
-export type ViewTab = ({ id: string; kind: 'script'; segmentId?: string; at?: TabScene } | { id: string; kind: 'doc'; docId: string }) & { group?: number };
+export type ViewTab = ({ id: string; kind: 'script'; segmentId?: string; at?: TabScene; /** The edition its segment is in (two views can show two editions). */ editionId?: string } | { id: string; kind: 'doc'; docId: string }) & { group?: number };
 export type ScriptTab = Extract<ViewTab, { kind: 'script' }>;
 /**
  * `tabs` are in the order of the header, group after group. `active` is the view in use; `lastScript` is the script view
