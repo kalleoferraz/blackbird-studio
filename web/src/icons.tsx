@@ -51,20 +51,20 @@ export const MergeIcon = () => (
 );
 
 const Eye = ({ children }: { children: ReactNode }) => (
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
-/** An open eye: the contour, a solid pupil with a glint, five lashes fanned above. Shown while a password's characters are visible. */
+/** An open eye: an almond contour and a filled pupil. Shown while a password's characters are visible. */
 export const EyeOpenIcon = () => (
   <Eye>
-    <path d="M2 14a11.840 11.840 0 0 1 20 0 11.840 11.840 0 0 1-20 0z" />
-    <path fillRule="evenodd" fill="currentColor" stroke="none" d="M12 10.800a3.200 3.200 0 1 0 0 6.400 3.200 3.200 0 0 0 0-6.400zM10.900 12.300a.95.95 0 1 1 0 1.900.95.95 0 0 1 0-1.900z" />
-    <path d="M4.500 11.200L2.800 9.150M8.200 9.200L7 6M12 8.500V5M15.800 9.200L17 6M19.500 11.200l1.700-2.050" />
+    <path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" fill="currentColor" />
   </Eye>
 );
-/** A closed eye: the lid curving down with five lashes below, no pupil. Shown while a password is hidden. */
+/** The same eye struck through: the password's characters are hidden. The contour breaks around the stroke. */
 export const EyeClosedIcon = () => (
   <Eye>
-    <path d="M2 8a10.645 10.645 0 0 0 20 0" />
-    <path d="m4 15 1.726-2.050M8.200 17l.9-3.200M12 18v-3M15.800 17l-.9-3.200M20 15l-1.726-2.050" />
+    <path d="M9.900 5.200A9.600 9.600 0 0 1 12 5c6.400 0 10 7 10 7a17.500 17.500 0 0 1-2.200 3.200M6.600 6.600C3.700 8.500 2 12 2 12s3.600 7 10 7a9.700 9.700 0 0 0 5.400-1.600" />
+    <path d="M9.900 9.900a3 3 0 0 0 4.200 4.200z" fill="currentColor" />
+    <path d="M3 3l18 18" />
   </Eye>
 );
