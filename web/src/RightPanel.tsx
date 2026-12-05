@@ -179,7 +179,7 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   editor: CharacterDialogState; onCloseEditor: () => void; onEditorSaved: (c: Character) => void; allCharacters: Character[];
   notes: NoteItem[]; story: Story; noteFocus: NoteFocus; noteRequest: NoteRequest | null; onNotesChanged: () => void; onAssetChanged: () => void; onOpenCue: (c: FileCue) => void;
   /** On a phone: the panel the menu picked. The tab header is not shown then. */
-  mobileTab?: 'characters' | 'library' | 'notes';
+  mobileTab?: 'characters' | 'flagged' | 'library' | 'notes';
   /** A file to show in the Library tab. */
   libFocus: LibFocus | null; onLibFocused: () => void;
   /** Folded to a strip of icons; no `onFold`, no folding. */
@@ -324,7 +324,7 @@ function CharacterFiles({ folder, libProps, title, showAlso }: { folder: string;
     <div className={title ? 'card lib-card char-files' : 'char-files'}>
       {title && <h2 className="card-head"><span>{title}</span></h2>}
       <div className="char-files-group"><div className="muted small">Shared by every edition</div>{shared}</div>
-      <div className="char-files-group"><div className="muted small">Only in {edition.languageLabel} - {edition.title}</div>
+      <div className="char-files-group"><div className="muted small">Only in <span title={edition.languageLabel}>{edition.flag}</span> {edition.nickname ? <><strong>{edition.nickname}</strong> - </> : null}{edition.title}</div>
         <LibraryPanel root={{ path: `${edition.folder}/Characters/${folder}`, name: folder }} hideRoot {...libProps} /></div>
     </div>
   );

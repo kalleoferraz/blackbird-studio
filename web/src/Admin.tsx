@@ -108,9 +108,9 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
           <tbody>{listed.map((u) => editing?.id === u.id ? (
             <tr key={u.id} className="editing">
               <td className="check-col"><input type="checkbox" aria-label={`Select ${u.displayName}`} checked={selected.has(u.id)} onChange={() => toggle(u.id)} /></td>
-              <td><input className="cell-input" size={1} aria-label="Name" autoFocus value={editing.displayName} maxLength={100} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} onKeyDown={editKeys} /></td>
-              <td><input className="cell-input" size={1} aria-label="Email" type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} onKeyDown={editKeys} /></td>
-              <td>{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
+              <td className="acc-name"><input className="cell-input" size={1} aria-label="Name" autoFocus value={editing.displayName} maxLength={100} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} onKeyDown={editKeys} /></td>
+              <td className="acc-email"><input className="cell-input" size={1} aria-label="Email" type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} onKeyDown={editKeys} /></td>
+              <td className="acc-teams">{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
               <td className="actions"><div className="row end">
                 <button className="icon-btn" title="Save" aria-label="Save" disabled={!editing.displayName.trim() || !editing.email.trim()} onClick={saveEdit}><SaveIcon /></button>
                 <button className="icon-btn" title="Cancel" aria-label="Cancel" onClick={() => setEditing(null)}><CancelIcon /></button>
@@ -119,9 +119,9 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
           ) : (
             <tr key={u.id} className={u.disabled ? 'disabled-row' : ''}>
               <td className="check-col"><input type="checkbox" aria-label={`Select ${u.displayName}`} checked={selected.has(u.id)} onChange={() => toggle(u.id)} /></td>
-              <td>{u.displayName}{u.mustChangePassword && <span className="temp-pass" title="Temporary password: must be changed at the next sign-in" aria-label="Temporary password"><TempPassIcon /></span>}</td>
-              <td>{u.email}</td>
-              <td>{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
+              <td className="acc-name">{u.displayName}{u.mustChangePassword && <span className="temp-pass" title="Temporary password: must be changed at the next sign-in" aria-label="Temporary password"><TempPassIcon /></span>}</td>
+              <td className="acc-email">{u.email}</td>
+              <td className="acc-teams">{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
               <td className="actions"><div className="row end">
                 <button className="icon-btn" title="Edit name and email" aria-label="Edit name and email" onClick={() => { setMessage(''); setEditing({ id: u.id, displayName: u.displayName, email: u.email }); }}><EditIcon /></button>
                 <button className="icon-btn" title="Reset password" aria-label="Reset password" onClick={() => void runOn('reset', [u])}><KeyIcon /></button>

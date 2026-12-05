@@ -800,7 +800,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           folded={foldRight} onFold={isMobile ? undefined : setRightFolded}
           notes={notes} story={story} noteFocus={shownFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
-          mobileTab={isMobile && (mview === 'characters' || mview === 'library' || mview === 'notes') ? mview : undefined} />
+          mobileTab={isMobile && (mview === 'characters' || mview === 'flagged' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>
       {content && project.type !== 'textbook' && fullTimeline && transport && <Timeline key={views.lastScript} windowFollows={windowFollows} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
       {libTrack && libInfo && <FileInfoPanel file={libTrack} notes={notes} onClose={() => setLibInfo(false)} onError={setError}
@@ -824,10 +824,10 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   );
 }
 
-type MobileView = 'script' | 'index' | 'documents' | 'characters' | 'library' | 'notes';
+type MobileView = 'script' | 'index' | 'documents' | 'characters' | 'flagged' | 'library' | 'notes';
 const MOBILE_VIEWS: { id: MobileView; label: string }[] = [
   { id: 'script', label: 'Script' }, { id: 'index', label: 'Index' }, { id: 'documents', label: 'Documents' }, { id: 'characters', label: 'Characters' },
-  { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
+  { id: 'flagged', label: 'Flagged' }, { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
 ];
 
 /** The phone's menu: which panel fills the screen, then the actions the desktop top bar has. */
