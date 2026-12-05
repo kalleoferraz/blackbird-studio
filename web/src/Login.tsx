@@ -5,8 +5,8 @@ import { BlackbirdIcon } from './Brand.tsx';
 import { errorText, Message, PasswordInput } from './ui.tsx';
 
 /** The domain added to a bare user name typed in the login's email field. */
-const LOGIN_DOMAIN = 'blackbirdstudio.com';
-/** "editor" becomes "editor@blackbirdstudio.com"; anything with an @ (or empty) is left as typed. */
+const LOGIN_DOMAIN = 'blackbirdstudio.app';
+/** "editor" becomes "editor@blackbirdstudio.app"; anything with an @ (or empty) is left as typed. */
 const completeEmail = (v: string) => { const t = v.trim(); return t && !t.includes('@') ? `${t}@${LOGIN_DOMAIN}` : v; };
 
 export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
