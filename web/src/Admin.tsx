@@ -1,9 +1,9 @@
 import { formatDateTime } from './format.ts';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { Brand } from './Brand.tsx';
-import { Confirm, Dialog, errorText, Message, PasswordInput } from './ui.tsx';
+import { Confirm, Dialog, errorText, MenuButton, Message, PasswordInput } from './ui.tsx';
 
 interface AdminUser { id: string; email: string; displayName: string; isAdmin: boolean; disabled: boolean; mustChangePassword: boolean; memberships: { projectId: string; title: string; role: string }[] }
 interface AdminTeam { id: string; name: string; members: { id: string; email: string; displayName: string }[] }
@@ -12,12 +12,18 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [teams, setTeams] = useState<AdminTeam[]>([]);
   const [message, setMessage] = useState<string>('');
-  const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
+  const [secrets, setSecrets] = useState<{ email: string; password: string }[] | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batch, setBatch] = useState<'reset' | 'disable' | 'enable' | 'remove' | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [failures, setFailures] = useState<{ title: string; items: { name: string; email: string; reason: string }[] } | null>(null);
+  const [filter, setFilter] = useState<{ password: 'all' | 'temporary' | 'own'; status: 'enabled' | 'disabled' | 'all' }>({ password: 'all', status: 'enabled' });
   const [removingUser, setRemovingUser] = useState<AdminUser | null>(null);
   const [newUser, setNewUser] = useState({ email: '', displayName: '' });
   const [newTeam, setNewTeam] = useState('');
   const [confirmTeam, setConfirmTeam] = useState<AdminTeam | null>(null);
   const [rename, setRename] = useState<AdminTeam | null>(null);
+  const [editing, setEditing] = useState<{ id: string; displayName: string; email: string } | null>(null);
 
   const load = useCallback(async () => {
     const u = await api<{ users: AdminUser[] }>('GET', '/api/admin/users');
@@ -28,10 +34,48 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const act = (fn: () => Promise<unknown>) => async () => {
     setMessage('');
     try { await fn(); await load(); } catch (e: any) {
-      if (e.code === 'last_author') setMessage(`Cannot disable or remove: sole author of ${e.body.projects.map((p: any) => `"${p.title}"`).join(', ')}.`);
-      else setMessage(errorText(e));
+      setMessage(errorText(e));
     }
   };
+
+  const saveEdit = () => {
+    if (!editing) return;
+    void act(async () => { await api('PATCH', `/api/admin/users/${editing.id}`, { displayName: editing.displayName, email: editing.email }); setEditing(null); })();
+  };
+  // Both filters apply together. Defaults: every password status, enabled accounts only.
+  const listed = users.filter((u) => !u.isAdmin
+    && (filter.password === 'all' || (filter.password === 'temporary') === u.mustChangePassword)
+    && (filter.status === 'all' || (filter.status === 'disabled') === u.disabled));
+  const picked = listed.filter((u) => selected.has(u.id));
+  const allPicked = listed.length > 0 && picked.length === listed.length;
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  // Runs one request per account, one after another; failures are collected and shown together in one dialog.
+  // Row buttons use it with a single account, the bar below the table with the selection (which it then clears).
+  const runOn = async (kind: 'reset' | 'disable' | 'enable' | 'remove', targets: AdminUser[], fromSelection = false) => {
+    setBatchBusy(true); setMessage('');
+    const done: { email: string; password: string }[] = [];
+    const failed: { name: string; email: string; reason: string }[] = [];
+    for (const u of kind === 'disable' ? targets.filter((x) => !x.disabled) : kind === 'enable' ? targets.filter((x) => x.disabled) : targets) {
+      try {
+        if (kind === 'reset') {
+          const r = await api<{ temporaryPassword: string }>('POST', `/api/admin/users/${u.id}/reset-password`);
+          done.push({ email: u.email, password: r.temporaryPassword });
+        } else if (kind === 'disable' || kind === 'enable') {
+          await api('POST', `/api/admin/users/${u.id}/disabled`, { disabled: kind === 'disable' });
+        } else {
+          await api('DELETE', `/api/admin/users/${u.id}`);
+        }
+      } catch (e: any) {
+        failed.push({ name: u.displayName, email: u.email, reason: e.code === 'last_author' ? lastAuthorReason(e.body.projects.map((p: any) => p.title)) : errorText(e) });
+      }
+    }
+    setBatchBusy(false); setBatch(null);
+    if (fromSelection) setSelected(new Set());
+    if (done.length) setSecrets(done);
+    if (failed.length) setFailures({ title: `Could not ${{ reset: 'reset passwords', disable: 'disable', enable: 'enable', remove: 'remove' }[kind]}`, items: failed });
+    try { await load(); } catch (e) { setMessage(errorText(e)); }
+  };
+  const editKeys = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); saveEdit(); } else if (e.key === 'Escape') setEditing(null); };
 
   return (
     <div className="page">
@@ -39,24 +83,56 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
         <span className="muted">{me.user.email}</span><button onClick={onLogout}>Sign out</button></header>
       <Message text={message} onClose={() => setMessage('')} />
       <section className="card">
-        <h2>Accounts</h2>
-        <table className="table">
-          <thead><tr><th>Name</th><th>Email</th><th>Teams</th><th /></tr></thead>
-          <tbody>{users.filter((u) => !u.isAdmin).map((u) => (
-            <tr key={u.id} className={u.disabled ? 'dim' : ''}>
-              <td>{u.displayName}{u.disabled && ' (disabled)'}{u.mustChangePassword && <span className="temp-pass" title="Temporary password: must be changed at the next sign-in" aria-label="Temporary password"><TempPassIcon /></span>}</td>
+        <h2 className="card-head accounts-head"><span>Accounts</span>
+          <span className="grow" />
+          <MenuButton className={'icon-btn filter-toggle' + (filter.password !== 'all' ? ' on' : '')} title="Filter by password status" items={[
+            { label: 'See only with temporary passwords reset', checked: filter.password === 'temporary', onClick: () => setFilter({ ...filter, password: 'temporary' }) },
+            { label: 'See only with own defined passwords', checked: filter.password === 'own', onClick: () => setFilter({ ...filter, password: 'own' }) },
+            { label: 'See all accounts regardless of password status', checked: filter.password === 'all', onClick: () => setFilter({ ...filter, password: 'all' }) },
+          ]}>{filter.password === 'temporary' ? <TempPassIcon /> : <KeyIcon />}</MenuButton>
+          <MenuButton className={'icon-btn filter-toggle' + (filter.status !== 'all' ? ' on' : '')} title="Filter by account status" items={[
+            { label: 'See only enabled users (default)', checked: filter.status === 'enabled', onClick: () => setFilter({ ...filter, status: 'enabled' }) },
+            { label: 'See only disabled users', checked: filter.status === 'disabled', onClick: () => setFilter({ ...filter, status: 'disabled' }) },
+            { label: 'See all users', checked: filter.status === 'all', onClick: () => setFilter({ ...filter, status: 'all' }) },
+          ]}>{filter.status === 'enabled' ? <EnableIcon /> : <DisableIcon />}</MenuButton>
+        </h2>
+        <table className="table accounts-table">
+          <thead><tr><th className="check-col"><input type="checkbox" aria-label="Select all" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={() => setSelected(allPicked ? new Set() : new Set(listed.map((u) => u.id)))} /></th><th>Name</th><th>Email</th><th>Teams</th>
+            <th className="actions"><div className="row end bulk-tools">
+              <button className="small-btn" disabled={batchBusy || !picked.length} title="Clear the selection" onClick={() => setSelected(new Set())}>Clear</button>
+              <button className="icon-btn" disabled={batchBusy || !picked.length} title="Reset passwords of the selected" aria-label="Reset passwords of the selected" onClick={() => setBatch('reset')}><KeyIcon /></button>
+              <button className="icon-btn" disabled={batchBusy || !picked.length} title="Disable the selected" aria-label="Disable the selected" onClick={() => setBatch('disable')}><DisableIcon /></button>
+              {picked.some((u) => u.disabled) && <button className="icon-btn enable" disabled={batchBusy} title="Enable the selected" aria-label="Enable the selected" onClick={() => setBatch('enable')}><EnableIcon /></button>}
+              <button className="icon-btn danger" disabled={batchBusy || !picked.length} title="Remove the selected" aria-label="Remove the selected" onClick={() => setBatch('remove')}><TrashIcon /></button>
+            </div></th></tr></thead>
+          <tbody>{listed.map((u) => editing?.id === u.id ? (
+            <tr key={u.id} className="editing">
+              <td className="check-col"><input type="checkbox" aria-label={`Select ${u.displayName}`} checked={selected.has(u.id)} onChange={() => toggle(u.id)} /></td>
+              <td><input className="cell-input" size={1} aria-label="Name" autoFocus value={editing.displayName} maxLength={100} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} onKeyDown={editKeys} /></td>
+              <td><input className="cell-input" size={1} aria-label="Email" type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} onKeyDown={editKeys} /></td>
+              <td>{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
+              <td className="actions"><div className="row end">
+                <button className="icon-btn" title="Save" aria-label="Save" disabled={!editing.displayName.trim() || !editing.email.trim()} onClick={saveEdit}><SaveIcon /></button>
+                <button className="icon-btn" title="Cancel" aria-label="Cancel" onClick={() => setEditing(null)}><CancelIcon /></button>
+              </div></td>
+            </tr>
+          ) : (
+            <tr key={u.id} className={u.disabled ? 'disabled-row' : ''}>
+              <td className="check-col"><input type="checkbox" aria-label={`Select ${u.displayName}`} checked={selected.has(u.id)} onChange={() => toggle(u.id)} /></td>
+              <td>{u.displayName}{u.mustChangePassword && <span className="temp-pass" title="Temporary password: must be changed at the next sign-in" aria-label="Temporary password"><TempPassIcon /></span>}</td>
               <td>{u.email}</td>
               <td>{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
-              <td className="row end">
-                <button className="icon-btn" title="Reset password" aria-label="Reset password" onClick={act(async () => { const r = await api<{ temporaryPassword: string }>('POST', `/api/admin/users/${u.id}/reset-password`); setSecret({ email: u.email, password: r.temporaryPassword }); })}><KeyIcon /></button>
-                <button className="icon-btn" title={u.disabled ? 'Enable' : 'Disable'} aria-label={u.disabled ? 'Enable' : 'Disable'} onClick={act(() => api('POST', `/api/admin/users/${u.id}/disabled`, { disabled: !u.disabled }))}>{u.disabled ? <EnableIcon /> : <DisableIcon />}</button>
+              <td className="actions"><div className="row end">
+                <button className="icon-btn" title="Edit name and email" aria-label="Edit name and email" onClick={() => { setMessage(''); setEditing({ id: u.id, displayName: u.displayName, email: u.email }); }}><EditIcon /></button>
+                <button className="icon-btn" title="Reset password" aria-label="Reset password" onClick={() => void runOn('reset', [u])}><KeyIcon /></button>
+                <button className={'icon-btn' + (u.disabled ? ' enable' : '')} title={u.disabled ? 'Enable' : 'Disable'} aria-label={u.disabled ? 'Enable' : 'Disable'} onClick={() => void runOn(u.disabled ? 'enable' : 'disable', [u])}>{u.disabled ? <EnableIcon /> : <DisableIcon />}</button>
                 <button className="icon-btn danger" title="Remove" aria-label="Remove" onClick={() => setRemovingUser(u)}><TrashIcon /></button>
-              </td>
+              </div></td>
             </tr>))}</tbody>
         </table>
         <form className="row" onSubmit={(e) => { e.preventDefault(); void act(async () => {
           const r = await api<{ temporaryPassword: string; email: string }>('POST', '/api/admin/users', newUser);
-          setSecret({ email: r.email, password: r.temporaryPassword }); setNewUser({ email: '', displayName: '' });
+          setSecrets([{ email: r.email, password: r.temporaryPassword }]); setNewUser({ email: '', displayName: '' });
         })(); }}>
           <input placeholder="Name" value={newUser.displayName} onChange={(e) => setNewUser({ ...newUser, displayName: e.target.value })} />
           <input placeholder="Email" type="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
@@ -91,14 +167,38 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
       <SnapshotSettings />
       <VoiceSettingsCard />
 
-      {secret && (
-        <Dialog title="Temporary password" onClose={() => setSecret(null)}>
-          <p>For <strong>{secret.email}</strong>. It is shown only now; the person must choose their own at first sign-in.</p>
-          <div className="copy-row"><code className="secret">{secret.password}</code><CopyButton text={secret.password} /></div>
-          <div className="row end"><button className="primary" onClick={() => setSecret(null)}>Done</button></div>
+      {secrets && (
+        <Dialog title={secrets.length === 1 ? 'Temporary password' : 'Temporary passwords'} onClose={() => setSecrets(null)}>
+          {secrets.length === 1 ? (<>
+            <p>For <strong>{secrets[0]!.email}</strong>. It is shown only now; the person must choose their own at first sign-in.</p>
+            <div className="copy-row"><code className="secret">{secrets[0]!.password}</code><CopyButton text={secrets[0]!.password} /></div>
+          </>) : (<>
+            <p>{secrets.length} passwords. They are shown only now; each person must choose their own at first sign-in.</p>
+            <table className="table secrets-table"><tbody>{secrets.map((x) => (
+              <tr key={x.email}><td>{x.email}</td><td><code>{x.password}</code></td><td className="actions"><div className="row end"><CopyButton text={x.password} /></div></td></tr>))}</tbody></table>
+            <div className="row"><CopyButton text={secrets.map((x) => `${x.email}\t${x.password}`).join('\n')} /><span className="muted small">all, one per line (email, tab, password)</span></div>
+          </>)}
+          <div className="row end"><button className="primary" onClick={() => setSecrets(null)}>Done</button></div>
         </Dialog>)}
+      {failures && (
+        <Dialog title={failures.title} onClose={() => setFailures(null)}>
+          <p>{failures.items.length === 1 ? 'This account was left unchanged:' : `These ${failures.items.length} accounts were left unchanged:`}</p>
+          <ul className="failure-list">{failures.items.map((f) => (
+            <li key={f.email}><strong>{f.name}</strong> <span className="muted small">{f.email}</span><div className="muted">{f.reason}</div></li>))}</ul>
+          <div className="row end"><button className="primary" onClick={() => setFailures(null)}>OK</button></div>
+        </Dialog>)}
+      {batch && <Confirm title={{ reset: 'Reset passwords', disable: 'Disable accounts', enable: 'Enable accounts', remove: 'Remove accounts' }[batch]} danger={batch === 'remove'}
+        confirmLabel={{ reset: 'Reset', disable: 'Disable', enable: 'Enable', remove: 'Remove' }[batch]}
+        message={batch === 'reset'
+          ? `Give ${picked.length} account(s) a new temporary password? Their current passwords stop working and they are signed out: ${picked.map((u) => u.displayName).join(', ')}.`
+          : batch === 'enable'
+          ? `Enable ${picked.filter((u) => u.disabled).length} account(s)? They can sign in again: ${picked.filter((u) => u.disabled).map((u) => u.displayName).join(', ')}.`
+          : batch === 'disable'
+          ? `Disable ${picked.filter((u) => !u.disabled).length} account(s)? They are signed out and cannot sign in until enabled again: ${picked.filter((u) => !u.disabled).map((u) => u.displayName).join(', ')}.`
+          : `Remove ${picked.length} account(s) for good? They lose every project and team; their notes stay, without an author. This cannot be undone: ${picked.map((u) => u.displayName).join(', ')}.`}
+        onConfirm={() => runOn(batch, picked, true)} onClose={() => setBatch(null)} />}
       {removingUser && <Confirm title="Remove account" danger confirmLabel="Remove" message={`Remove the account of ${removingUser.displayName} (${removingUser.email}) for good? They lose every project and team; their notes stay, without an author. This cannot be undone.`}
-        onConfirm={act(() => api('DELETE', `/api/admin/users/${removingUser.id}`))} onClose={() => setRemovingUser(null)} />}
+        onConfirm={() => runOn('remove', [removingUser])} onClose={() => setRemovingUser(null)} />}
       {confirmTeam && <Confirm title="Delete team" danger confirmLabel="Delete" message={`Delete "${confirmTeam.name}"? Existing project members keep their access.`}
         onConfirm={act(() => api('DELETE', `/api/admin/teams/${confirmTeam.id}`))} onClose={() => setConfirmTeam(null)} />}
       {rename && <RenameTeam team={rename} onClose={() => setRename(null)} onSave={(n) => act(() => api('PATCH', `/api/admin/teams/${rename.id}`, { name: n }))()} />}
@@ -258,6 +358,14 @@ function RenameTeam({ team, onSave, onClose }: { team: AdminTeam; onSave: (n: st
 const svg = (d: ReactNode) => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
 const KeyIcon = () => svg(<><circle cx="7.5" cy="15.5" r="4.5" /><path d="M10.7 12.3 20 3M16 7l3 3M14 9l2 2" /></>);
 const DisableIcon = () => svg(<><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></>);
-const EnableIcon = () => svg(<><circle cx="12" cy="12" r="9" /><path d="M8 12.5l3 3 5-6" /></>);
+const EnableIcon = () => svg(<><path d="M12 3v8" /><path d="M7.1 6.3a8 8 0 1 0 9.8 0" /></>);
+const SaveIcon = () => svg(<path d="M5 12.5l4.5 4.5L19 7" />);
+/** Why an account that is the only author of some projects cannot be removed. */
+function lastAuthorReason(titles: string[]): string {
+  const list = titles.length > 3 ? `${titles.slice(0, 3).join(', ')} and ${titles.length - 3} more` : titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}` : titles[0];
+  return `Only author of ${titles.length === 1 ? 'the project' : `${titles.length} projects`}: ${list}. Add another author first.`;
+}
+const EditIcon = () => svg(<><path d="M4 20h4L19 9l-4-4L4 16v4z" /><path d="M13.5 6.5l4 4" /></>);
+const CancelIcon = () => svg(<path d="M6 6l12 12M18 6L6 18" />);
 const TrashIcon = () => svg(<><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>);
 const TempPassIcon = () => svg(<><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></>);

@@ -172,7 +172,7 @@ describe('projects and story', () => {
 });
 
 describe('admin teams', () => {
-  it('manages teams and guards disabling the last author', async () => {
+  it('manages teams, allows disabling the last author and guards removing them', async () => {
     // A fresh admin per run: the local database may already hold the development admin with another password.
     process.env.ADMIN_EMAIL = `admin.${run}@t.test`;
     await withDb(async (db) => {
@@ -189,8 +189,11 @@ describe('admin teams', () => {
     // ann is sole author of a fresh project
     const p = await call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `Solo ${run}`, language: 'en-US' });
     const dis = await call('admin', 'POST', `/api/admin/users/${ids.ann}/disabled`, { disabled: true });
-    assert.equal(dis.status, 409, JSON.stringify(dis.body));
-    assert.equal(dis.body.error, 'last_author');
+    assert.equal(dis.status, 200, JSON.stringify(dis.body));
+    const rem = await call('admin', 'DELETE', `/api/admin/users/${ids.ann}`);
+    assert.equal(rem.status, 409, JSON.stringify(rem.body));
+    assert.equal(rem.body.error, 'last_author');
+    assert.equal((await call('admin', 'POST', `/api/admin/users/${ids.ann}/disabled`, { disabled: false })).status, 200);
     await call('ann', 'DELETE', `/api/projects/${p.body.id}`, { confirmTitle: `Solo ${run}` });
     assert.equal((await call('admin', 'DELETE', `/api/admin/teams/${made.body.id}`)).status, 200);
   });

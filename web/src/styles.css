@@ -60,7 +60,19 @@ label { display: block; margin: .7em 0; color: var(--muted); font-size: .85rem; 
 .page { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
 .topbar { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
 .table { width: 100%; border-collapse: collapse; margin-bottom: 10px; } .table td, .table th { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
-.table .row { justify-content: flex-end; margin: 0; } tr.dim { opacity: .5; }
+.table .row { justify-content: flex-end; margin: 0; } .table td.actions { width: 1%; white-space: nowrap; } .table td.actions .row { flex-wrap: nowrap; } tr.dim { opacity: .5; }
+/* Inline editing keeps the row's height and the columns' widths: the field takes the text's line, its padding sits in negative margins
+   so the text stays where the plain text was, and size=1 keeps it from widening its column. */
+.table .cell-input { width: calc(100% + 7px); min-width: 0; box-sizing: border-box; padding: 3px 6px; line-height: 20px; margin: -4px 0 -4px -7px; }
+.table .check-col { width: 28px; } .bulk-tools { gap: 6px; } .bulk-tools .small-btn { padding: 3px 9px; font-size: .85rem; font-weight: 400; } .bulk-bar button svg { vertical-align: -3px; }
+.secrets-table code { user-select: all; }
+/* A disabled account: its text in gray, its Enable button in green so it reads as the way back. */
+.table tr.disabled-row td:not(.actions) { color: var(--faint); } button.enable { color: var(--green); }
+.failure-list { list-style: none; padding: 0; margin: 0 0 4px; max-height: 50vh; overflow: auto; } .failure-list li { padding: 8px 0; border-bottom: 1px solid var(--line); } .failure-list li:last-child { border-bottom: 0; } .failure-list .muted.small { margin-left: 6px; }
+/* Accounts header filters: the icon shows the current choice; yolk when it narrows the list, brown when it shows everyone. */
+.accounts-head .grow { flex: 1; }
+.accounts-head .filter-toggle { padding: 3px 6px; background: transparent; border-color: #6B4A2E; color: #8A6440; }
+.accounts-head .filter-toggle.on { border-color: var(--primary); color: var(--primary); background: rgba(239, 155, 11, .12); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 14px; align-items: center; }
 .chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 99px; padding: 2px 4px 2px 10px; } .chip button { border: 0; background: none; padding: 0 6px; }
 code.secret { font-size: 1.3rem; background: var(--panel2); padding: 6px 10px; border-radius: 6px; user-select: all; }
@@ -573,10 +585,13 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
   .row.end, .found .row { flex-wrap: wrap; }
   .add-member .found .row button { flex: 1 1 auto; }
   .table thead { display: none; }
+  /* Accounts keep the select-all box and the tools for the selection on a phone. */
+  .accounts-table thead { display: block; } .accounts-table thead tr { display: flex; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .accounts-table thead th { border: 0; padding: 0; } .accounts-table thead th:not(.check-col):not(.actions) { display: none; } .accounts-table thead th.actions { margin-left: auto; width: auto; }
   .table, .table tbody { display: block; }
   .table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .table td { border: 0; padding: 2px 0; min-width: 0; overflow-wrap: anywhere; }
-  .table td.row.end { margin: 0 0 0 auto; }
+  .table td.row.end, .table td.actions { margin: 0 0 0 auto; }
   .manage-actions > .manage-col { flex-basis: 100%; }
 
   /* the Script view: one panel at a time */

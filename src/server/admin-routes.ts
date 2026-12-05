@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   ROLES,
   createUser,
+  isAdminEmail,
   isDuplicateKey,
   soleAuthorProjects,
   findUserById,
@@ -59,21 +60,49 @@ export function registerAdminRoutes(app: FastifyInstance): void {
     return { temporaryPassword };
   });
 
+  // Changes an account's name and email. The admin is the account named by ADMIN_EMAIL, so its email cannot change here,
+  // and no other account can take that email (it would become the admin).
+  app.patch('/api/admin/users/:id', { preHandler: adminOnly, bodyLimit: 4096 }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!ULID_PATTERN.test(id)) return reply.code(400).send({ error: 'invalid_id' });
+    const email = normalizeEmail(bodyString(request.body, 'email'));
+    const displayName = bodyString(request.body, 'displayName')?.trim();
+    if (!email) return reply.code(400).send({ error: 'invalid_email', message: 'Enter a valid email.' });
+    if (!displayName || displayName.length > 100) {
+      return reply.code(400).send({ error: 'invalid_display_name', message: 'The name needs 1 to 100 characters.' });
+    }
+    const result = await withDb(async (db) => {
+      const row = await findUserById(db, id);
+      if (!row) return 'not_found' as const;
+      if (email !== row.email && (isAdminEmail(row.email) || isAdminEmail(email))) return 'admin_email' as const;
+      try {
+        await db.update(user).set({ email, displayName, updatedAt: new Date() }).where(eq(user.id, id));
+      } catch (err) {
+        if (isDuplicateKey(err)) return 'email_taken' as const;
+        throw err;
+      }
+      return 'ok' as const;
+    });
+    if (result === 'not_found') return reply.code(404).send({ error: 'not_found' });
+    if (result === 'admin_email') {
+      return reply.code(400).send({ error: 'admin_email', message: "The admin's email is set by ADMIN_EMAIL on the server and cannot be used or changed here." });
+    }
+    if (result === 'email_taken') return reply.code(409).send({ error: 'email_taken', message: 'Another account already uses this email.' });
+    return { ok: true };
+  });
+
   app.post('/api/admin/users/:id/disabled', { preHandler: adminOnly, bodyLimit: 1024 }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const disabled = (request.body as { disabled?: unknown } | null)?.disabled;
     if (!ULID_PATTERN.test(id) || typeof disabled !== 'boolean') return reply.code(400).send({ error: 'invalid_request' });
     if (id === request.account!.id) return reply.code(400).send({ error: 'cannot_disable_yourself' });
+    // A project's sole author may be disabled (it can be undone: the project waits until they are enabled again);
+    // only removal is refused for them, below.
     const found = await withDb(async (db) => {
       if (!(await findUserById(db, id))) return false;
-      if (disabled) {
-        const blocking = await soleAuthorProjects(db, id);
-        if (blocking.length > 0) return blocking;
-      }
       await setDisabled(db, id, disabled);
       return true;
     });
-    if (Array.isArray(found)) return reply.code(409).send({ error: 'last_author', projects: found });
     return found ? { ok: true } : reply.code(404).send({ error: 'not_found' });
   });
 
