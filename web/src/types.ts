@@ -51,6 +51,8 @@ export interface Story { chapters: StoryChapter[]; created?: string; edition?: s
 export type CueType = 'speech' | 'sfx' | 'music';
 export interface Clip {
   id: string; cueId: string; number: number; assetId: string; name: string;
+  /** The file's place in the library, file name included. */
+  path: string;
   offsetMs: number; lengthMs: number; gainDb: number; fadeInMs: number; fadeOutMs: number; loops: number;
   /** Audio settings: speed (pitch kept), pitch in cents (speed kept) and the volume envelope [ms, dB]. lengthMs is the playing time; the piece of the file is lengthMs * speed. */
   speed: number; pitchCents: number; volumePoints: [number, number][] | null; speedPoints: [number, number][] | null; pitchPoints: [number, number][] | null;

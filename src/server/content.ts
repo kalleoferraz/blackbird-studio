@@ -649,6 +649,8 @@ export interface ClipView {
   number: number;
   assetId: string;
   name: string;
+  /** The file's place in the project's library (its path there, file name included). */
+  path: string;
   offsetMs: number;
   lengthMs: number;
   gainDb: number;
@@ -722,6 +724,7 @@ export async function clipsOfCues(q: Q, cueIds: string[]): Promise<Map<string, C
       number: r.number,
       assetId: r.assetId,
       name: basename(r.path),
+      path: r.path,
       offsetMs: r.offsetMs,
       lengthMs: r.lengthMs,
       gainDb: Number(r.gainDb),

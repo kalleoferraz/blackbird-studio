@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import type { Character, Cue, SegmentContent } from './types.ts';
 import { Dialog, errorText, useLocalState, Message, Slider } from './ui.tsx';
+import { takeLabel } from './TakeInfo.tsx';
+import { formatTakeTime } from './format.ts';
 
 export type GeneratePreset = 'default' | 'custom' | 'take' | 'sfx';
 
@@ -62,9 +64,18 @@ function TextOrTakeDialog({ cue, characters, preset, onContent, onClose }: {
         </>
       ) : (
         <>
-          <label>Take to convert<select value={source} disabled={busy} onChange={(e) => setSource(e.target.value)}>
-            {takes.map((k) => <option key={k.id} value={k.id}>Take {k.number} · {k.name}</option>)}
-          </select></label>
+          <div className="take-pick-label">Take to convert</div>
+          <ul className="take-pick" role="radiogroup" aria-label="Take to convert">
+            {takes.map((k) => (
+              <li key={k.id}><label>
+                <input type="radio" name="gen-take" checked={source === k.id} disabled={busy} onChange={() => setSource(k.id)} />
+                <span className="take-pick-text">
+                  <span>Take {k.number} · {takeLabel(k.origin)} {formatTakeTime(k.createdAt)}{ch ? <> · {ch.name}</> : null}</span>
+                  {/* The start of the path gives way first when it cannot fit. */}
+                  <span className="take-pick-path muted small" title={k.path}><bdi>{k.path}</bdi></span>
+                </span>
+              </label></li>))}
+          </ul>
           <label className="vs-check"><input type="checkbox" checked={noise} disabled={busy} onChange={(e) => setNoise(e.target.checked)} /> Remove background noise first</label>
         </>
       )}

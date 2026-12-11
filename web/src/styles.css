@@ -1278,3 +1278,15 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .pw-field input { width: 100%; box-sizing: border-box; padding-right: 38px; }
 .pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 6px; }
 .pw-eye:hover, .pw-eye[aria-pressed="true"] { color: var(--text); }
+
+/* Dialogs never scroll sideways: their fields shrink to fit, long text wraps or is cut. */
+.dialog { overflow-x: hidden; }
+.dialog select, .dialog input:not([type=checkbox]):not([type=radio]), .dialog textarea { max-width: 100%; min-width: 0; }
+/* Generate audio, from take: the takes as radio buttons, two lines each; the path is cut at its start when it cannot fit. */
+.take-pick-label { margin-top: .5em; }
+.take-pick { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 40vh; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--line); border-radius: 6px; }
+.take-pick li + li { border-top: 1px solid var(--line); }
+.take-pick label { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; margin: 0; cursor: pointer; min-width: 0; }
+.take-pick input[type=radio] { width: auto; flex: none; margin: 3px 0 0; }
+.take-pick-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.take-pick-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
