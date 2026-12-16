@@ -34,3 +34,6 @@ export async function probe(): Promise<boolean> {
 
 // While offline, look again every 20 seconds: the browser's online event does not fire when only the server was out of reach.
 if (typeof window !== 'undefined') setInterval(() => { if (!online) void probe(); }, 20_000);
+
+/** The tooltip and hint of a control that needs the server. */
+export const NEEDS_ONLINE = 'Needs a connection to the server';

@@ -13,16 +13,24 @@ export function setUnauthorizedHandler(fn: () => void) { onUnauthorized = fn; }
 /** Thrown when the server cannot be reached (no network, or the network leads nowhere). */
 export const offlineError = (what = 'This needs a connection to the server.') => new ApiError(0, 'offline', what, null);
 
-export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
+/** Set by the outbox: whether an edit still waits on a kept address (its kept copy, which has the edit, answers then). */
+let keptFirst: (url: string) => boolean = () => false;
+export function setKeptFirst(fn: (url: string) => boolean) { keptFirst = fn; }
+
+export async function api<T = any>(method: string, url: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
   const kept = method === 'GET' && keptOffline(url);
-  // No network at all: what is kept answers at once, without waiting for a request to fail.
-  if (kept && !navigator.onLine) return fromKept<T>(url);
+  // No network at all, or an edit not sent yet: what is kept answers at once.
+  if (kept && (!navigator.onLine || keptFirst(url))) {
+    const k = await readKept<T>(url);
+    if (k) return k.data;
+    if (!navigator.onLine) return fromKept<T>(url);
+  }
   let res: Response;
   try {
     res = await fetch(url, {
       method,
       credentials: 'same-origin',
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

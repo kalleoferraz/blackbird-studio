@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, api, assetUrl, uploadFile } from './api.ts';
+import { save as saveEdit } from './offline/outbox.ts';
 import { go, unsaved } from './App.tsx';
 import type { DocContent, DocSpot, DocGroup, NoteItem, Story } from './types.ts';
 import type { EditorHandle, Format } from './docEditorApi.ts';
@@ -89,7 +90,7 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
     const textMd = draftRef.current;
     setBusy('Saving…'); setError('');
     try {
-      const d = await api<DocContent>('PATCH', `/api/documents/${docId}`, { textMd, revision });
+      const d = await saveEdit<DocContent>('PATCH', `/api/documents/${docId}`, { textMd, revision }, { projectId, docId });
       setDoc(d); setConflict(false); onSaved();
     } catch (e) {
       if (e instanceof ApiError && e.code === 'changed') setConflict(true); else setError(errorText(e));
@@ -133,6 +134,19 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
       if (!dirtyRef.current && docRef.current && d.revision !== docRef.current.revision) { setDoc(d); setDraft(d.textMd); setLoad((n) => n + 1); }
     }).catch(() => undefined);
   }, [keys, docId, active]);
+
+  // Edits made offline reached the server: take its revision (and its text, unless the reader is typing).
+  useEffect(() => {
+    const h = (e: Event) => {
+      if (!(e as CustomEvent<{ urls: string[] }>).detail.urls.includes(`/api/documents/${docId}`)) return;
+      void api<DocContent>('GET', `/api/documents/${docId}`).then((d) => {
+        if (dirtyRef.current) { setDoc((was) => (was ? { ...was, revision: d.revision } : d)); return; }
+        setDoc(d); setDraft(d.textMd); setLoad((n) => n + 1);
+      }).catch(() => undefined);
+    };
+    window.addEventListener('offline-synced', h);
+    return () => window.removeEventListener('offline-synced', h);
+  }, [docId]);
 
   // Shows the asked place once the editor has drawn it.
   const loaded = !!doc;
@@ -183,7 +197,7 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
     const next = value.trim();
     if (!next || next === title) return;
     try {
-      await api('PATCH', `/api/documents/${docId}`, { title: next });
+      await saveEdit('PATCH', `/api/documents/${docId}`, { title: next }, { projectId, docId });
       onGroups((await api<{ groups: DocGroup[] }>('GET', `/api/projects/${projectId}/documents`)).groups);
       onSaved();
     } catch (e) { setError(errorText(e)); }

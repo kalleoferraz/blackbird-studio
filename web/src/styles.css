@@ -1293,3 +1293,25 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 
 /* Project page, Offline: the actions side by side. */
 .offline-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+
+/* Offline: an item changed offline is outlined in blue until the change reaches the server. */
+:root { --waiting: #7FA7C9; }
+.cue-waiting { position: absolute; inset: 3px; z-index: 1; border: 1px dashed var(--waiting); border-radius: 5px; pointer-events: none; }
+.scene.waiting > .scene-head { box-shadow: inset 3px 0 0 var(--waiting); }
+.row-item.waiting::after { content: ""; flex: none; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--waiting); }
+
+/* The sign after the project's name: online, offline (crossed out) and the edits waiting to be sent. */
+.online-sign { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: 6px; padding: 2px 5px; border: 0; background: transparent; color: var(--faint); border-radius: 6px; cursor: pointer; }
+.online-sign:hover { color: var(--text); background: var(--panel2); }
+.online-sign.off { color: var(--alert); }
+.online-count { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--waiting); color: var(--bg); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
+.online-sign.problem .online-count { background: var(--alert); }
+.m-title .online-sign { vertical-align: middle; padding: 0 4px; }
+.offline-list { list-style: none; margin: 8px 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.offline-list li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); }
+.offline-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 10px 0; }
+.offline-compare h3 { margin: 0 0 6px; font-size: 14px; }
+.offline-field { margin-bottom: 8px; }
+.offline-value { white-space: pre-wrap; max-height: 30vh; overflow-y: auto; padding: 6px 8px; background: var(--panel2); border-radius: 6px; }
+.offline-merge { display: block; margin-top: 6px; }
+.offline-merge textarea { width: 100%; box-sizing: border-box; margin-top: 4px; }

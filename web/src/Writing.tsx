@@ -6,6 +6,8 @@ import { ReviewExportDialog, ReviewIcon, flaggedCues } from './ReviewExport.tsx'
 import { cueRefsOf, exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
+import { WAITING, save, useOutbox } from './offline/outbox.ts';
+import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
 import { formatClock, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
 import { CHARACTER_DRAG, Confirm, Dialog, Menu, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
@@ -88,12 +90,14 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
   const [removing, setRemoving] = useState<Cue | null>(null);
   // A new cue exists only in the browser until its check button (or Enter) is used.
   const [draft, setDraft] = useState<Draft | null>(null);
+  const online = useOnline();
   const narrator = characters.find((c) => c.isNarrator);
   const lanes = new Map(content.lanes.map((l) => [l.id, l]));
 
   const call = async (method: string, url: string, body?: unknown) => {
     try {
-      const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body);
+      const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body)
+        : await save<SegmentContent>(method, url, body as Record<string, unknown> | undefined, { projectId: content.segment.projectId, segmentId: content.segment.id });
       onContent(next);
       return next;
     } catch (e) { onError(errorText(e)); return null; }
@@ -125,7 +129,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
       ))}
       {!readOnly && <div className="segment-end">
         <button className="add-scene" onClick={() => void call('POST', `/api/segments/${content.segment.id}/scenes`, {})}>+ Add scene</button>
-        {isMobile && capture && lastScene && <button className="record-end" onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon /> Record cue</button>}
+        {isMobile && capture && lastScene && <button className="record-end" disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon /> Record cue</button>}
       </div>}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
@@ -147,6 +151,8 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
   seg: Scene; index: number; total: number; segmentId: string; chapterId: string; place: ScenePlace; lanes: Map<string, Lane>; characters: Character[]; readOnly: boolean; call: Call;
   setConfirm: (c: any) => void; setPicking: (p: { cue: Cue; colour: string } | null) => void; setRemoving: (c: Cue | null) => void; onNewCharacter: Props['onNewCharacter']; onOpenCharacter: Props['onOpenCharacter'];
 }) {
+  const sceneWaiting = useOutbox().targets.has(seg.id);
+  const online = useOnline();
   // The scene's title is stored in `label`; it is edited from the scene's "⋯" menu.
   const [label, setLabel] = useState(seg.label ?? '');
   const [editingTitle, setEditingTitle] = useState(false);
@@ -180,7 +186,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
     { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
     // Balancing and exporting a scene: authors and editors only.
     ...(sceneStaff ? [
-      { label: 'Balance audio', icon: <BalanceIcon />, disabled: !seg.cues.some((c) => c.clipId), onClick: () => setBalancing(true) } as MenuItem,
+      { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
       { label: 'Export', icon: <ExportIcon />, disabled: exporting, sub: (close: () => void) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] } as MenuItem] : []),
     { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
     { label: 'Delete scene', danger: true, disabled: total === 1, onClick: () => setConfirm({
@@ -200,7 +206,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
   };
   const dragOn = (e: RDragEvent) => !readOnly && dragCue.id !== null && e.dataTransfer.types.includes(CUE_DRAG);
   return (
-    <section className="scene" data-scene-id={seg.id}
+    <section className={'scene' + (sceneWaiting ? ' waiting' : '')} data-scene-id={seg.id}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null); }}
       onDragOver={(e) => { if (seg.cues.length === 0 && dragOn(e)) { e.preventDefault(); setDropAt('start'); } }}
       onDrop={(e) => { if (seg.cues.length === 0 && dragOn(e)) { e.preventDefault(); dropCue(null); } }}>
@@ -268,12 +274,13 @@ function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onRecord, last, befo
   onRecord?: (afterId: string | null) => void; seg: Scene; afterId: string | null; canSplit: boolean; nextId?: string; call: Call; onAdd: (afterId: string | null) => void; last?: boolean; before?: boolean; always?: boolean;
 }) {
   // The space is reserved, so the layout does not move when the buttons appear on hover.
+  const online = useOnline();
   return (
     <div className={'gap' + (last ? ' last' : '') + (before ? ' before' : '') + (always ? ' always' : '')}>
       <div className="gap-inner">
         <span className="gap-line" />
         <button onClick={() => onAdd(afterId)}>Add cue</button>
-        {onRecord && <button onClick={() => onRecord(afterId)}>Record cue</button>}
+        {onRecord && <button disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => onRecord(afterId)}>Record cue</button>}
         {canSplit && nextId && <button onClick={() => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: nextId })}>Split scene here</button>}
         <span className="gap-line" />
       </div>
@@ -360,6 +367,8 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   };
 
   const chosenClip = cue.clips.find((k) => k.id === cue.clipId);
+  // Changed offline: highlighted until the change reaches the server.
+  const waiting = useOutbox().targets.has(cue.id);
   const character = characters.find((c) => c.id === cue.characterId);
   const colour = lane?.colour ?? character?.colour ?? '#888888';
   const patch2 = (method: string, url: string, body?: unknown) => call(method, url, body);
@@ -456,7 +465,10 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     panel: isMobile ? (kind) => editCueAudio(cue.id, kind) : undefined, // no timeline on a phone: the panel above the player bar
   });
   // Generating and transcribing are for those who may use AI.
-  const audioMenu = perms.can('ai.generate') ? audioMenuAll : audioMenuAll.filter((i) => typeof i === 'string' || !('label' in i) || !/^(Generate|Transcribe)/.test(i.label));
+  const allowed = perms.can('ai.generate') ? audioMenuAll : audioMenuAll.filter((i) => typeof i === 'string' || !('label' in i) || !/^(Generate|Transcribe)/.test(i.label));
+  // Offline: choosing among the takes and anything else with audio needs the server; the audio itself still plays.
+  const online = useOnline();
+  const audioMenu = online ? allowed : allowed.map((i) => (typeof i === 'string' || !('label' in i) ? i : { ...i, disabled: true, hint: 'offline' } as MenuItem));
   // A length that is only an estimate (no audio, not set by hand) is shown in gray.
   const estimated = !chosenClip && cue.lengthAuto ? ' est' : '';
   // The chosen take's audio file is gone from the server: the audio icon turns red.
@@ -534,7 +546,9 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         if (characters.some((c) => c.id === id)) void patch({ type: 'speech', characterId: id });
       }}
       style={isNarr ? ({ '--lane': colour } as CSSProperties) : undefined}
-      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (cue.review ? ' review-' + cue.review : '')} data-cue-id={cue.id} onClick={onCueClick}>
+      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (cue.review ? ' review-' + cue.review : '') + (waiting ? ' waiting' : '')} data-cue-id={cue.id} onClick={onCueClick}
+      title={waiting ? WAITING : undefined}>
+      {waiting && <span className="cue-waiting" aria-hidden="true" />}
       <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
       {leaving && (
         <Dialog title="Unsaved text" onClose={() => setLeaving(false)}>
@@ -591,7 +605,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
               ...(canFlag ? [{ label: review ? `Flag: ${REVIEW_LABEL[review]}` : 'Flag to review', sub: (close: () => void) => <MenuList items={markItems} onDone={close} /> } as MenuItem] : []),
               ...(around && isMobile && !readOnly ? [ 
                 { label: 'Add cue above', onClick: around.above } as MenuItem,
-                ...(around.recordAbove ? [{ label: 'Record cue above', onClick: around.recordAbove } as MenuItem] : []),
+                ...(around.recordAbove ? [{ label: 'Record cue above', disabled: !online, onClick: around.recordAbove } as MenuItem] : []),
                 { label: 'Add cue below', onClick: startDraft } as MenuItem,
                 { label: 'Split scene here', disabled: !around.split, onClick: () => around.split?.() } as MenuItem] : []),
               ...(readOnly ? [] : ['sep' as const, { label: 'Delete cue', danger: true, onClick: askDelete } as MenuItem]),

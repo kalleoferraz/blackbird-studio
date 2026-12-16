@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
+import { save } from './offline/outbox.ts';
+import { OnlineSign } from './offline/OfflineUi.tsx';
+import { isOnline, useOnline } from './offline/status.ts';
 import { go, unsaved } from './App.tsx';
 import { DocumentsIndex } from './DocumentsIndex.tsx';
 import { DocumentView, type LiveText } from './DocumentView.tsx';
@@ -278,6 +281,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   }, [projectId]);
   useEffect(() => { void loadNotes(); }, [loadNotes]);
   useEffect(() => { void loadProject(); void loadCharacters(); void loadStory().catch((e) => setError(errorText(e))); }, [loadProject, loadCharacters, loadStory]);
+  // Edits made offline reached the server: show what it made of them (the real timing, lanes and ids).
+  const reloadRef = useRef(() => {}); reloadRef.current = () => { void loadStory().catch(() => undefined); reloadSegments(); void loadDocuments(); };
+  useEffect(() => { const h = () => reloadRef.current(); window.addEventListener('offline-synced', h); return () => window.removeEventListener('offline-synced', h); }, []);
 
   // Where the script stopped last time (the playhead's place), kept in the browser per project: opening the project returns
   // there. Saved views carry each its own place instead.
@@ -595,13 +601,14 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     });
   }, [references, live]);
   const shownDocuments = useMemo(() => documents.map((g) => ({ ...g, documents: g.documents.map((d) => (live[d.id] ? { ...d, headings: live[d.id]!.headings, links: live[d.id]!.links } : d)) })), [documents, live]);
+  const online = useOnline();
   const notesInfo = useMemo<NotesInfo>(() => ({ ...badgesOf(notes), references: shownReferences, documents: shownDocuments, openDocument: (id, at) => openDocumentRef.current(id, at),
     forTarget: (kind, id) => notes.filter((n) => n.target?.kind === kind && n.target.id === id && !n.rootNoteId && !n.deleted),
-    readOnly: !perms.can('notes.comment'),
+    readOnly: !perms.can('notes.comment') || !online, // notes are written online
     setDone: async (noteId, done) => {
       try { await api('POST', `/api/notes/${noteId}/done`, { done }); await loadNotes(); void loadProject(); } catch (e) { setError(errorText(e)); }
     },
-    show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, perms, loadNotes, loadProject, showView]);
+    show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, perms, loadNotes, loadProject, showView, online]);
   // The views, their places and scroll positions are saved in the browser.
   const saveViews = useRef(() => undefined as void);
   saveViews.current = () => {
@@ -624,7 +631,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   }, [wanted, curCue, curScene, playback, resumeKey]);
 
   const renameTitle = async (kind: 'chapter' | 'segment', id: string, title: string) => {
-    try { await api(`PATCH`, `/api/${kind === 'chapter' ? 'chapters' : 'segments'}/${id}`, { title }); await loadStory(); reloadSegments(); }
+    try { await save('PATCH', `/api/${kind === 'chapter' ? 'chapters' : 'segments'}/${id}`, { title }, { projectId }); await loadStory(); reloadSegments(); }
     catch (e) { setError(errorText(e)); }
   };
 
@@ -681,7 +688,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       {isMobile ? (
         <header className="topbar mobile-top" ref={headerRef}>
           <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
-          <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>
+          <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>{mview === 'script' && <OnlineSign />}
             {(mview !== 'script' || viewOnly) && <span>{mview === 'script' ? (viewOnly ? 'view only' : perms.role.replace('_', ' ')) : project.title + (viewOnly ? ' · view only' : '')}</span>}</div>
           {editionPicker}
           <MenuButton className="m-menu" title="Menu" items={mobileMenu(mview, (v) => {
@@ -697,7 +704,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       ) : (
       <header className="topbar" ref={headerRef}>
         <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
-        <a className="topbar-title" href={`#/p/${projectId}`} title={project.title}>{project.title}</a>
+        <a className="topbar-title" href={`#/p/${projectId}`} title={project.title}>{project.title}</a><OnlineSign />
         {project.subtitle && <span className="topbar-sub" title={project.subtitle}>{project.subtitle}</span>}<span className="grow" />
         {viewOnly && <span className="muted small">view only</span>}
         {editionPicker}
@@ -705,7 +712,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           { label: 'Project Overview', hint: workHint, onClick: () => go(`/p/${projectId}`) },
           { label: 'All projects', onClick: () => go('/') },
           'sep',
-          ...(!staff ? [] : [{ label: saving ? 'Saving…' : 'Save snapshot', hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving, onClick: () => void saveSnapshot() } as MenuItem,
+          ...(!staff ? [] : [{ label: saving ? 'Saving…' : 'Save snapshot', hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving || !online, onClick: () => void saveSnapshot() } as MenuItem,
             { label: 'Integrations', onClick: () => setIntegrations(true) } as MenuItem, 'sep' as const]),
           ...accountItems(onAccount, onLogout),
         ]}>
@@ -840,7 +847,7 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
     { label: 'Project Overview', hint: o.workHint, onClick: o.onProject },
     { label: 'All projects', onClick: o.onProjects },
     'sep',
-    ...(o.readOnly ? [] : [{ label: o.saving ? 'Saving…' : 'Save snapshot', hint: o.status, disabled: o.saving, onClick: o.onSnapshot } as MenuItem,
+    ...(o.readOnly ? [] : [{ label: o.saving ? 'Saving…' : 'Save snapshot', hint: o.status, disabled: o.saving || !isOnline(), onClick: o.onSnapshot } as MenuItem,
       { label: 'Integrations', onClick: o.onIntegrations } as MenuItem, 'sep' as const]),
     ...accountItems(o.onAccount, o.onLogout),
   ];

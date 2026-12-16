@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from './api.ts';
+import { WAITING, save, useOutbox } from './offline/outbox.ts';
 import type { DocGroup } from './types.ts';
 import { Confirm, MenuButton, PlusIcon, errorText, useLocalState, type MenuItem } from './ui.tsx';
 import { useNotes } from './notesContext.tsx';
@@ -20,6 +21,7 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
   const [over, setOver] = useState<string | null>(null);
   const drag = useRef<Drag>(null);
   const notes = useNotes();
+  const waiting = useOutbox().targets;
 
   const reload = async () => onGroups((await api<{ groups: DocGroup[] }>('GET', `/api/projects/${projectId}/documents`)).groups);
   const run = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
@@ -28,9 +30,9 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
   const expand = (id: string) => setCollapsed(collapsed.filter((x) => x !== id));
   const toggle = (id: string) => (collapsed.includes(id) ? expand(id) : setCollapsed([...collapsed, id]));
   const patchGroup = (id: string, body: object) => void run(() => api('PATCH', `/api/document-groups/${id}`, body));
-  const patchDoc = (id: string, body: object) => void run(() => api('PATCH', `/api/documents/${id}`, body));
+  const patchDoc = (id: string, body: object) => void run(() => save('PATCH', `/api/documents/${id}`, body as Record<string, unknown>, { projectId }));
   const create = async (groupId: string, title: string) => {
-    const r = await run(() => api<DocGroup>('POST', `/api/document-groups/${groupId}/documents`, { title }));
+    const r = await run(() => save<DocGroup>('POST', `/api/document-groups/${groupId}/documents`, { title }, { projectId }));
     if (r?.created) onOpen(r.created);
   };
   const ask = (r: Removal) => { setWithFiles(false); setRemoval(r); };
@@ -88,7 +90,7 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
               {!readOnly && <MenuButton className="more" items={groupMenu(g, gi)} title="Group options">⋯</MenuButton>}
             </div>
             {open && g.documents.map((d, i) => (
-              <div key={d.id} className={'row-item segment-row' + (d.id === currentId ? ' current' : '') + (over === d.id ? ' over' : '')}
+              <div key={d.id} title={waiting.has(d.id) ? WAITING : undefined} className={'row-item segment-row' + (d.id === currentId ? ' current' : '') + (over === d.id ? ' over' : '') + (waiting.has(d.id) ? ' waiting' : '')}
                 draggable={!readOnly && editing !== d.id}
                 onDragStart={(e) => { e.stopPropagation(); drag.current = { kind: 'document', id: d.id }; }}
                 onDragOver={(e) => { if (drag.current?.kind === 'document') { e.preventDefault(); e.stopPropagation(); setOver(d.id); } }}

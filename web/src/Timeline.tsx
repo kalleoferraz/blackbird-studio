@@ -30,6 +30,7 @@ import { AudioSliders, ENVELOPE_NAME, type AudioEdit } from './AudioSettings.tsx
 import { RemoveAudioDialog } from './RemoveAudio.tsx';
 import { DuckDialog, type DuckResult, type DuckRun } from './DuckDialog.tsx';
 import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } from './BalanceDialog.tsx';
+import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
 
 const LANE_H = 54;
 /** A finger, not a mouse: the lane of the cue being edited is taller, so its envelope points are easier to reach. */
@@ -719,6 +720,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 
   // While a cue is resized with ripple, the later cues are shown moving with it.
   const target = scene.cues.find((c) => c.id === selId) ?? scene.cues.find((c) => c.id === curCue);
+  const online = useOnline();
   const canRecord = !readOnly && !recording && target?.type === 'speech';
   const view = drag ?? ask?.drag ?? null;
   const shown = (c: Cue): { start: number; len: number } => {
@@ -760,8 +762,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <b>Timeline</b>
         <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
         <span className="grow" />
-        <button className="tl-rec" disabled={!canRecord} data-testid="timeline-record" onClick={() => target && nav?.record(target.id, true)}
-          title={canRecord ? 'Record a take for the selected cue' : 'Select a speech cue to record it'}><i />Record</button>
+        <button className="tl-rec" disabled={!canRecord || !online} data-testid="timeline-record" onClick={() => target && nav?.record(target.id, true)}
+          title={!online ? NEEDS_ONLINE : canRecord ? 'Record a take for the selected cue' : 'Select a speech cue to record it'}><i />Record</button>
         <button className="tl-zoom" onClick={() => zoomBy(1 / 1.5)} title="Zoom out">−</button>
         <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
         <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene">Fit</button>

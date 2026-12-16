@@ -3,6 +3,8 @@ import { api, setUnauthorizedHandler } from './api.ts';
 import { chosenEdition } from './edition.ts';
 import type { Me } from './types.ts';
 import { claimFor, wipeOffline } from './offline/cache.ts';
+import { waitingCount } from './offline/outbox.ts';
+import { OfflinePanel } from './offline/OfflineUi.tsx';
 import { Login, ChangePassword } from './Login.tsx';
 import { Admin } from './Admin.tsx';
 import { Projects } from './Projects.tsx';
@@ -57,11 +59,17 @@ export function App() {
   if (me === undefined) return <div className="center muted">Loading…</div>;
   if (me === null) return <Login onLogin={(m) => { void claimFor(m.user.id).then(() => setMe(m)); }} />;
   if (me.user.mustChangePassword) return <ChangePassword forced onDone={setMe} />;
-  const logout = async () => { if (!mayLeave()) return; unsaved.docs.clear(); await api('POST', '/api/logout', {}); await wipeOffline(); setMe(null); setAccount(false); go('/'); };
+  const logout = async () => { if (!mayLeave()) return;
+    const waiting = waitingCount();
+    if (waiting && !window.confirm(`${waiting === 1 ? 'An edit made offline has' : `${waiting} edits made offline have`} not reached the server yet. Logging out deletes ${waiting === 1 ? 'it' : 'them'}. Log out anyway?`)) return; unsaved.docs.clear(); await api('POST', '/api/logout', {}); await wipeOffline(); setMe(null); setAccount(false); go('/'); };
   if (account) return <ChangePassword onDone={(m) => { setMe(m); setAccount(false); }} onCancel={() => setAccount(false)} />;
 
   if (me.user.isAdmin) return <Admin me={me} onLogout={logout} />;
-  if (route.name === 'script' && route.projectId) return <ScriptView key={`${route.projectId}:${chosenEdition(route.projectId) ?? ''}`} me={me} projectId={route.projectId} segmentId={route.segmentId} docId={route.docId} onAccount={() => { if (mayLeave()) { unsaved.docs.clear(); setAccount(true); } }} onLogout={logout} />;
-  if (route.name === 'project' && route.projectId) return <ProjectView me={me} projectId={route.projectId} onLogout={logout} onAccount={() => setAccount(true)} />;
-  return <Projects me={me} onLogout={logout} onAccount={() => setAccount(true)} />;
+  const signedIn: Me = me;
+  return <>{page()}<OfflinePanel /></>;
+  function page() {
+  if (route.name === 'script' && route.projectId) return <ScriptView key={`${route.projectId}:${chosenEdition(route.projectId) ?? ''}`} me={signedIn} projectId={route.projectId} segmentId={route.segmentId} docId={route.docId} onAccount={() => { if (mayLeave()) { unsaved.docs.clear(); setAccount(true); } }} onLogout={logout} />;
+  if (route.name === 'project' && route.projectId) return <ProjectView me={signedIn} projectId={route.projectId} onLogout={logout} onAccount={() => setAccount(true)} />;
+  return <Projects me={signedIn} onLogout={logout} onAccount={() => setAccount(true)} />;
+  }
 }

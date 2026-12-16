@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
+import { WAITING, save, useOutbox } from './offline/outbox.ts';
 import { editionParam } from './edition.ts';
 import type { Story, StoryChapter } from './types.ts';
 import { Confirm, MenuButton, PlusIcon, errorText, useLocalState, type MenuItem } from './ui.tsx';
@@ -20,8 +21,11 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
   const [confirm, setConfirm] = useState<null | { title: string; message: string; run: () => Promise<void> }>(null);
   const drag = useRef<Drag>(null);
   const notes = useNotes();
+  const waiting = useOutbox().targets;
   const [over, setOver] = useState<string | null>(null);
 
+  /** A change to the story: it works offline too (it waits, and is sent when the connection is back). */
+  const write = (method: string, url: string, body?: Record<string, unknown>) => save<Story>(method, url, body, { projectId });
   const run = async (fn: () => Promise<Story>) => {
     try { const s = await fn(); onStory(s); onChanged(); return s; } catch (e) { onError(errorText(e)); return null; }
   };
@@ -31,18 +35,18 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
     { label: 'Rename', onClick: () => setEditing(c.id) },
     ...(story.sourceEditionId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="chapters" id={c.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
     { label: 'Add segment', onClick: async () => {
-      const s = await run(() => api<Story>('POST', `/api/chapters/${c.id}/segments`, { title: 'New segment' }));
+      const s = await run(() => write('POST', `/api/chapters/${c.id}/segments`, { title: 'New segment' }));
       if (s?.created) { setCollapsed(collapsed.filter((x) => x !== c.id)); setEditing(s.created); onOpenSegment(s.created); } } },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'chapter', id: c.id }, `chapter “${c.title}”`) },
-    { label: c.introductory ? 'Make a numbered chapter' : 'Mark as introductory', onClick: () => void run(() => api<Story>('PATCH', `/api/chapters/${c.id}`, { introductory: !c.introductory })) },
+    { label: c.introductory ? 'Make a numbered chapter' : 'Mark as introductory', onClick: () => void run(() => write('PATCH', `/api/chapters/${c.id}`, { introductory: !c.introductory })) },
     'sep',
-    { label: 'Move up', disabled: i === 0 || story.chapters[i - 1]!.introductory !== c.introductory, onClick: () => void run(() => api<Story>('POST', `/api/chapters/${c.id}/move`, { position: c.position - 1 })) },
-    { label: 'Move down', disabled: i === story.chapters.length - 1 || story.chapters[i + 1]!.introductory !== c.introductory, onClick: () => void run(() => api<Story>('POST', `/api/chapters/${c.id}/move`, { position: c.position + 1 })) },
+    { label: 'Move up', disabled: i === 0 || story.chapters[i - 1]!.introductory !== c.introductory, onClick: () => void run(() => write('POST', `/api/chapters/${c.id}/move`, { position: c.position - 1 })) },
+    { label: 'Move down', disabled: i === story.chapters.length - 1 || story.chapters[i + 1]!.introductory !== c.introductory, onClick: () => void run(() => write('POST', `/api/chapters/${c.id}/move`, { position: c.position + 1 })) },
     'sep',
     { label: 'Delete', danger: true, onClick: () => {
       const cues = c.segments.reduce((n, s) => n + s.cueCount, 0);
       setConfirm({ title: 'Delete chapter', message: `Delete "${c.title}" with ${c.segments.length} segment${c.segments.length === 1 ? '' : 's'} and ${cues} cue${cues === 1 ? '' : 's'}? This cannot be undone.`,
-        run: async () => { const s = await run(() => api<Story>('DELETE', `/api/chapters/${c.id}`));
+        run: async () => { const s = await run(() => write('DELETE', `/api/chapters/${c.id}`));
           if (s && c.segments.some((x) => x.id === currentSegmentId)) { const first = s.chapters.flatMap((x) => x.segments)[0]; if (first) onOpenSegment(first.id); } } });
     } },
   ];
@@ -50,8 +54,8 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
   const onDropChapter = (target: StoryChapter) => {
     const d = drag.current; drag.current = null; setOver(null);
     if (!d) return;
-    if (d.kind === 'chapter' && d.id !== target.id) void run(() => api<Story>('POST', `/api/chapters/${d.id}/move`, { position: target.position }));
-    if (d.kind === 'segment') void run(() => api<Story>('POST', `/api/segments/${d.id}/move`, { chapterId: target.id, position: 1000 }));
+    if (d.kind === 'chapter' && d.id !== target.id) void run(() => write('POST', `/api/chapters/${d.id}/move`, { position: target.position }));
+    if (d.kind === 'segment') void run(() => write('POST', `/api/segments/${d.id}/move`, { chapterId: target.id, position: 1000 }));
   };
 
   return (
@@ -60,7 +64,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
         const open = !collapsed.includes(c.id);
         return (
           <div key={c.id} className="chapter">
-            <div className={'row-item chapter-row' + (over === c.id ? ' over' : '') + (c.toTranslate ? ' to-translate' : '')} title={c.toTranslate ? `${c.toTranslate} cue${c.toTranslate === 1 ? '' : 's'} to translate` : undefined} draggable={!readOnly && editing !== c.id}
+            <div className={'row-item chapter-row' + (over === c.id ? ' over' : '') + (c.toTranslate ? ' to-translate' : '') + (waiting.has(c.id) ? ' waiting' : '')} title={waiting.has(c.id) ? WAITING : c.toTranslate ? `${c.toTranslate} cue${c.toTranslate === 1 ? '' : 's'} to translate` : undefined} draggable={!readOnly && editing !== c.id}
               onDragStart={() => { drag.current = { kind: 'chapter', id: c.id }; }}
               onDragOver={(e) => { if (drag.current) { e.preventDefault(); setOver(c.id); } }} onDragLeave={() => setOver(null)}
               onDrop={() => onDropChapter(c)} onClick={() => editing !== c.id && toggle(c.id)}>
@@ -68,40 +72,40 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
                 <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
               <span className="idx">{plainIndex(c.index)}</span>
               {editing === c.id ? (
-                <TitleInput value={c.title} onDone={(v) => { setEditing(null); if (v && v !== c.title) void run(() => api<Story>('PATCH', `/api/chapters/${c.id}`, { title: v })); }} />
+                <TitleInput value={c.title} onDone={(v) => { setEditing(null); if (v && v !== c.title) void run(() => write('PATCH', `/api/chapters/${c.id}`, { title: v })); }} />
               ) : <span className="title" onDoubleClick={() => !readOnly && setEditing(c.id)}>{c.title}</span>}
               {!readOnly && <MenuButton className="more" items={chapterMenu(c, ci)} title="Chapter options">⋯</MenuButton>}
             </div>
             {open && c.segments.map((s, si) => (
-              <div key={s.id} title={s.toTranslate ? `${s.toTranslate} cue${s.toTranslate === 1 ? '' : 's'} to translate` : undefined} className={'row-item segment-row' + (s.id === currentSegmentId ? ' current' : '') + (over === s.id ? ' over' : '') + (s.toTranslate ? ' to-translate' : '')}
+              <div key={s.id} title={waiting.has(s.id) ? WAITING : s.toTranslate ? `${s.toTranslate} cue${s.toTranslate === 1 ? '' : 's'} to translate` : undefined} className={'row-item segment-row' + (s.id === currentSegmentId ? ' current' : '') + (over === s.id ? ' over' : '') + (s.toTranslate ? ' to-translate' : '') + (waiting.has(s.id) ? ' waiting' : '')}
                 draggable={!readOnly && editing !== s.id}
                 onDragStart={(e) => { e.stopPropagation(); drag.current = { kind: 'segment', id: s.id }; }}
                 onDragOver={(e) => { if (drag.current?.kind === 'segment') { e.preventDefault(); e.stopPropagation(); setOver(s.id); } }}
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => { e.stopPropagation(); const d = drag.current; drag.current = null; setOver(null);
-                  if (d?.kind === 'segment' && d.id !== s.id) void run(() => api<Story>('POST', `/api/segments/${d.id}/move`, { chapterId: c.id, position: s.position })); }}
+                  if (d?.kind === 'segment' && d.id !== s.id) void run(() => write('POST', `/api/segments/${d.id}/move`, { chapterId: c.id, position: s.position })); }}
                 onClick={() => { if (editing !== s.id) { onOpenSegment(s.id); onPick?.(s.id); } }}>
                 <span className="idx seg-idx">{plainIndex(c.index)}.{s.position}</span>
                 {editing === s.id ? (
-                  <TitleInput value={s.title} onDone={(v) => { setEditing(null); if (v && v !== s.title) void run(() => api<Story>('PATCH', `/api/segments/${s.id}`, { title: v })); }} />
+                  <TitleInput value={s.title} onDone={(v) => { setEditing(null); if (v && v !== s.title) void run(() => write('PATCH', `/api/segments/${s.id}`, { title: v })); }} />
                 ) : <span className="title" onDoubleClick={() => !readOnly && setEditing(s.id)}>{s.title}</span>}
                 {!readOnly && <MenuButton className="more" title="Segment options" items={[
                   { label: 'Rename', onClick: () => setEditing(s.id) },
                   ...(c.sourceId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="segments" id={s.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
                   { label: 'Add note…', onClick: () => notes.add({ kind: 'segment', id: s.id }, `segment “${s.title}”`) },
-                  { label: 'Move up', disabled: si === 0, onClick: () => void run(() => api<Story>('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position - 1 })) },
-                  { label: 'Move down', disabled: si === c.segments.length - 1, onClick: () => void run(() => api<Story>('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position + 1 })) },
+                  { label: 'Move up', disabled: si === 0, onClick: () => void run(() => write('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position - 1 })) },
+                  { label: 'Move down', disabled: si === c.segments.length - 1, onClick: () => void run(() => write('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position + 1 })) },
                   'sep',
                   { label: 'Delete', danger: true, onClick: () => setConfirm({
                     title: 'Delete segment', message: `Delete "${s.title}" with ${s.cueCount} cue${s.cueCount === 1 ? '' : 's'}? This cannot be undone.`,
-                    run: async () => { const st = await run(() => api<Story>('DELETE', `/api/segments/${s.id}`));
+                    run: async () => { const st = await run(() => write('DELETE', `/api/segments/${s.id}`));
                       if (st && s.id === currentSegmentId) { const next = st.chapters.flatMap((x) => x.segments)[0]; if (next) onOpenSegment(next.id); } } }) },
                 ]}>⋯</MenuButton>}
               </div>))}
           </div>);
       })}
       {!readOnly && (editing === 'new-chapter' ? (
-        <div className="row-item"><TitleInput value="" onDone={(v) => { setEditing(null); if (v) void run(() => api<Story>('POST', `/api/projects/${projectId}/chapters${editionParam(projectId)}`, { title: v })); }} /></div>
+        <div className="row-item"><TitleInput value="" onDone={(v) => { setEditing(null); if (v) void run(() => write('POST', `/api/projects/${projectId}/chapters${editionParam(projectId)}`, { title: v })); }} /></div>
       ) : <button className="add-chapter" title="Add chapter" onClick={() => setEditing('new-chapter')}><PlusIcon /></button>)}
       {confirm && <Confirm title={confirm.title} message={confirm.message} confirmLabel="Delete" danger onConfirm={confirm.run} onClose={() => setConfirm(null)} />}
     </nav>
