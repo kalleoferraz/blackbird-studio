@@ -12,6 +12,8 @@ import { AccountMenu } from './AccountMenu.tsx';
 import { Confirm, Dialog, MenuButton, errorText, Message } from './ui.tsx';
 import { RestoreLibrary } from './RestoreLibrary.tsx';
 import { CoverCropDialog } from './CoverCrop.tsx';
+import { dropOffline, makeOffline, offlineProject, type OfflineProject } from './offline/cache.ts';
+import { useOnline } from './offline/status.ts';
 
 /** The local time for the exported file's name: DD.MM.YY HH:mm. */
 function stamp(): string {
@@ -78,6 +80,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
       {editions.some((e) => e.myRole === 'voice_actor') && <section className="card"><h2>To record</h2>
         {editions.filter((e) => e.myRole === 'voice_actor').map((e) => <WorkPanel key={'r' + e.id} projectId={p.id} edition={e} mode="record" embedded />)}</section>}
       {(author || p.permissions.includes('members.view')) && <MembersPanel projectId={p.id} members={members} me={me} author={author} editions={editions} onChange={load} setError={setError} />}
+      <OfflinePanel projectId={p.id} setError={setError} />
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
           <div className="manage-col"><button disabled={exporting} onClick={() => void exportProject()}>Export</button>
@@ -92,6 +95,35 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
       {restoring && <RestoreLibrary projectId={p.id} zip={restoring} onClose={() => { setRestoring(null); void load(); }} />}
       {deleting && <DeleteProject p={p} onClose={() => setDeleting(false)} />}
     </div>
+  );
+}
+
+/** Keeps the whole project's text and structure in this browser, for working without internet. Audio is not downloaded. */
+function OfflinePanel({ projectId, setError }: { projectId: string; setError: (s: string) => void }) {
+  const online = useOnline();
+  const [kept, setKept] = useState<OfflineProject | null | undefined>(undefined);
+  const [progress, setProgress] = useState<number | null>(null);
+  useEffect(() => { void offlineProject(projectId).then(setKept); }, [projectId]);
+  const save = async () => {
+    setProgress(0);
+    try { setKept(await makeOffline(projectId, (u) => api('GET', u), setProgress)); setError(''); }
+    catch (e) { setError(`The project could not be made available offline: ${errorText(e)}`); }
+    finally { setProgress(null); }
+  };
+  const stop = async () => { await dropOffline(projectId); setKept(null); };
+  if (kept === undefined) return null;
+  return (
+    <section className="card offline-card"><h2>Offline</h2>
+      {progress !== null ? <p>Saving the project in this browser… {Math.round(progress * 100)}%</p>
+        : kept ? <>
+          <p>Available offline in this browser · updated {ago(new Date(kept.savedAt).toISOString())}</p>
+          <div className="offline-actions">
+            <button disabled={!online} title={online ? undefined : 'Needs a connection'} onClick={() => void save()}>Update now</button>
+            <button onClick={() => void stop()}>Stop keeping offline</button>
+          </div>
+        </> : <button disabled={!online} title={online ? undefined : 'Needs a connection'} onClick={() => void save()}>Make available offline</button>}
+      <p className="muted small">Keeps the whole project's text and structure (story, scripts, documents, notes) in this browser, to read and edit it without internet. Edits made offline are sent when the connection is back. Audio is not downloaded: files played while online are kept and play offline too. Logging out removes everything kept.</p>
+    </section>
   );
 }
 

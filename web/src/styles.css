@@ -1290,3 +1290,6 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .take-pick input[type=radio] { width: auto; flex: none; margin: 3px 0 0; }
 .take-pick-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .take-pick-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+
+/* Project page, Offline: the actions side by side. */
+.offline-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }

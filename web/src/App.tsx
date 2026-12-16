@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, setUnauthorizedHandler } from './api.ts';
 import { chosenEdition } from './edition.ts';
 import type { Me } from './types.ts';
+import { claimFor, wipeOffline } from './offline/cache.ts';
 import { Login, ChangePassword } from './Login.tsx';
 import { Admin } from './Admin.tsx';
 import { Projects } from './Projects.tsx';
@@ -35,7 +36,7 @@ export function App() {
   useEffect(() => { const h = () => setEditionTick((n) => n + 1); window.addEventListener('edition-changed', h); return () => window.removeEventListener('edition-changed', h); }, []);
 
   const load = useCallback(async () => {
-    try { setMe(await api<Me>('GET', '/api/me')); } catch { setMe(null); }
+    try { const m = await api<Me>('GET', '/api/me'); await claimFor(m.user.id); setMe(m); } catch { setMe(null); }
   }, []);
   useEffect(() => { setUnauthorizedHandler(() => setMe(null)); void load(); }, [load]);
   const shownHash = useRef(location.hash);
@@ -54,9 +55,9 @@ export function App() {
   }, []);
 
   if (me === undefined) return <div className="center muted">Loading…</div>;
-  if (me === null) return <Login onLogin={setMe} />;
+  if (me === null) return <Login onLogin={(m) => { void claimFor(m.user.id).then(() => setMe(m)); }} />;
   if (me.user.mustChangePassword) return <ChangePassword forced onDone={setMe} />;
-  const logout = async () => { if (!mayLeave()) return; unsaved.docs.clear(); await api('POST', '/api/logout', {}); setMe(null); setAccount(false); go('/'); };
+  const logout = async () => { if (!mayLeave()) return; unsaved.docs.clear(); await api('POST', '/api/logout', {}); await wipeOffline(); setMe(null); setAccount(false); go('/'); };
   if (account) return <ChangePassword onDone={(m) => { setMe(m); setAccount(false); }} onCancel={() => setAccount(false)} />;
 
   if (me.user.isAdmin) return <Admin me={me} onLogout={logout} />;

@@ -1,3 +1,6 @@
+import { keep, keptOffline, readKept } from './offline/cache.ts';
+import { reportReach } from './offline/status.ts';
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public body: any) {
     super(message);
@@ -7,20 +10,42 @@ export class ApiError extends Error {
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) { onUnauthorized = fn; }
 
+/** Thrown when the server cannot be reached (no network, or the network leads nowhere). */
+export const offlineError = (what = 'This needs a connection to the server.') => new ApiError(0, 'offline', what, null);
+
 export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method,
-    credentials: 'same-origin',
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const kept = method === 'GET' && keptOffline(url);
+  // No network at all: what is kept answers at once, without waiting for a request to fail.
+  if (kept && !navigator.onLine) return fromKept<T>(url);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    reportReach(false);
+    if (kept) return fromKept<T>(url);
+    throw offlineError();
+  }
+  reportReach(true);
   let data: any = null;
   try { data = await res.json(); } catch { /* no body */ }
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/login')) onUnauthorized();
     throw new ApiError(res.status, data?.error ?? 'error', data?.message ?? data?.error ?? `Error ${res.status}`, data);
   }
+  if (kept) void keep(url, data);
   return data as T;
+}
+
+async function fromKept<T>(url: string): Promise<T> {
+  reportReach(false);
+  const k = await readKept<T>(url);
+  if (!k) throw offlineError('This is not available offline: open it once while online, or make the project available offline.');
+  return k.data;
 }
 
 /** Sends a file as the raw request body (the library's upload routes). `onProgress` gets the share sent, 0 to 1. */
@@ -31,8 +56,9 @@ export function uploadFile<T = any>(method: 'PUT' | 'POST', url: string, file: F
     x.withCredentials = true;
     x.setRequestHeader('content-type', 'application/octet-stream');
     if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total); };
-    x.onerror = () => reject(new ApiError(0, 'network', 'The upload could not reach the server.', null));
+    x.onerror = () => { reportReach(false); reject(new ApiError(0, 'network', 'The upload could not reach the server.', null)); };
     x.onload = () => {
+      reportReach(true);
       let data: any = null;
       try { data = JSON.parse(x.responseText); } catch { /* no body */ }
       if (x.status >= 200 && x.status < 300) { onProgress?.(1); resolve(data as T); return; }
