@@ -735,3 +735,21 @@ export const voiceExclusion = mysqlTable(
   },
   (t) => [primaryKey({ columns: [t.projectId, t.voiceId] })],
 );
+
+// ---- offline edits ----------------------------------------------------------
+
+/**
+ * Edits made offline and sent later (web/src/offline): each carries an id made in the browser, recorded here in the
+ * edit's own transaction, so an edit sent twice (the answer lost on the way back) is applied once.
+ */
+export const appliedOp = mysqlTable(
+  'applied_op',
+  {
+    id: ulid('id').primaryKey(),
+    userId: ulid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('applied_op_created_idx').on(t.createdAt)],
+);

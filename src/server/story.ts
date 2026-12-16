@@ -62,6 +62,7 @@ import {
 } from './content.js';
 import { LEVEL_MAX_DB, LEVEL_MIN_DB, PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, cleanPoints } from '../shared/audio-settings.js';
 import { HttpError, asBody, badRequest, optBool, optInt, optString, reqString } from './http.js';
+import { checkBase, claimOp, givenId, idFor } from './offline.js';
 
 const MAX_NUMBERED = 99;
 const MAX_INTRODUCTORY = 26;
@@ -209,10 +210,13 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   const auth = { preHandler: authenticate() };
   const small = { ...auth, bodyLimit: 8192 };
   const userId = (r: { account?: { id: string } }) => r.account!.id;
+  /** Whether a row with this id is there already (an edit made offline, sent again). */
+  const has = (tx: Tx, table: typeof chapter | typeof segment | typeof scene | typeof cue) => async (rowId: string) =>
+    (await tx.select({ id: table.id }).from(table).where(eq(table.id, rowId)).limit(1)).length > 0;
 
   /** Runs a write on an entity: access check, the change, the touch, and the story as the answer. */
   async function storyWrite(
-    request: { account?: { id: string } },
+    request: { account?: { id: string }; headers?: Record<string, unknown> },
     kind: 'chapter' | 'segment' | 'project',
     id: string,
     fn: (tx: Tx, projectId: string, editionId: string) => Promise<Record<string, unknown> | void>,
@@ -222,6 +226,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     let putBack: (() => Promise<void>) | undefined;
     try {
       return await inTransaction(async (tx) => {
+        await claimOp(tx, request);
         let projectId = id;
         let editionId: string;
         if (kind === 'project') {
@@ -271,7 +276,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       if (!introductory && counts.numbered >= MAX_NUMBERED) throw new HttpError(400, 'too_many_chapters', 'At most 99 numbered chapters.');
       const position = introductory ? counts.intro + 1 : counts.intro + counts.numbered + 1;
       await openGap(tx, 'chapter', editionId, position);
-      const chapterId = newUlid();
+      const chapterId = await idFor(has(tx, chapter), givenId(body));
       const now = new Date();
       await tx.insert(chapter).values({ id: chapterId, projectId: id, editionId, position, title, introductory, createdAt: now, updatedAt: now });
       await onChapterCreated(tx, chapterId);
@@ -287,6 +292,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const introductory = optBool(body, 'introductory');
     return storyWrite(request, 'chapter', id, async (tx, _projectId, editionId) => {
       const current = (await tx.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0]!;
+      checkBase(body.base, { title: current.title, introductory: current.introductory }, { title, introductory });
       if (title !== undefined && title !== current.title) {
         await tx.update(chapter).set({ title, updatedAt: new Date() }).where(eq(chapter.id, id));
         await onTitleChanged(tx, 'chapter', id, title);
@@ -335,11 +341,14 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   app.post('/api/chapters/:id/segments', small, async (request, reply) => {
     const id = checkId((request.params as { id: string }).id);
-    const title = reqString(asBody(request.body), 'title', 200);
+    const body = asBody(request.body);
+    const title = reqString(body, 'title', 200);
     const result = await storyWrite(request, 'chapter', id, async (tx) => {
       const n = await segmentCount(tx, id);
       if (n >= MAX_SEGMENTS) throw new HttpError(400, 'too_many_segments', 'A chapter holds at most 99 segments.');
-      const created = await createSegment(tx, id, title, n + 1);
+      const segmentId = await idFor(has(tx, segment), givenId(body));
+      const sceneId = await idFor(has(tx, scene), givenId(body, 'sceneId'));
+      const created = await createSegment(tx, id, title, n + 1, { id: segmentId, sceneId });
       await onSegmentCreated(tx, created);
       return { created };
     });
@@ -348,8 +357,11 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   app.patch('/api/segments/:id', small, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    const title = reqString(asBody(request.body), 'title', 200);
+    const body = asBody(request.body);
+    const title = reqString(body, 'title', 200);
     return storyWrite(request, 'segment', id, async (tx) => {
+      const current = (await tx.select({ title: segment.title }).from(segment).where(eq(segment.id, id)).limit(1))[0]!;
+      checkBase(body.base, current, { title });
       await tx.update(segment).set({ title, updatedAt: new Date() }).where(eq(segment.id, id));
       await onTitleChanged(tx, 'segment', id, title);
     }, undefined, 'script.translate');
@@ -399,7 +411,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   /** Runs a write inside a segment and answers with the segment's content. */
   async function segmentWrite(
-    request: { account?: { id: string } },
+    request: { account?: { id: string }; headers?: Record<string, unknown> },
     kind: 'segment' | 'scene' | 'cue',
     id: string,
     fn: (tx: Tx, segmentId: string) => Promise<Record<string, unknown> | void>,
@@ -409,6 +421,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   ) {
     let putBack: (() => Promise<void>) | undefined;
     try { return await inTransaction(async (tx) => {
+      await claimOp(tx, request);
       const access = await accessToEntity(tx, userId(request), kind, id, { need });
       let segmentId = id;
       if (kind === 'scene') segmentId = (await tx.select({ s: scene.segmentId }).from(scene).where(eq(scene.id, id)).limit(1))[0]!.s;
@@ -433,9 +446,10 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   app.post('/api/segments/:id/scenes', small, async (request, reply) => {
     const id = checkId((request.params as { id: string }).id);
-    const label = optString(asBody(request.body), 'label', 100, { allowNull: true });
+    const body = asBody(request.body);
+    const label = optString(body, 'label', 100, { allowNull: true });
     const result = await segmentWrite(request, 'segment', id, async (tx) => {
-      const created = await newScene(tx, id, undefined, label || null);
+      const created = await newScene(tx, id, undefined, label || null, await idFor(has(tx, scene), givenId(body)));
       await onSceneCreated(tx, created);
       return { created };
     }, true);
@@ -444,16 +458,20 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   app.post('/api/scenes/:id/split', small, async (request, reply) => {
     const id = checkId((request.params as { id: string }).id);
-    const beforeCueId = checkId(asBody(request.body).beforeCueId);
-    const result = await segmentWrite(request, 'scene', id, async (tx) => ({ created: await splitScene(tx, id, beforeCueId) }), true);
+    const body = asBody(request.body);
+    const beforeCueId = checkId(body.beforeCueId);
+    const result = await segmentWrite(request, 'scene', id, async (tx) => ({ created: await splitScene(tx, id, beforeCueId, await idFor(has(tx, scene), givenId(body))) }), true);
     return reply.code(201).send(result);
   });
 
   app.patch('/api/scenes/:id', small, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    const label = optString(asBody(request.body), 'label', 100, { allowNull: true });
+    const body = asBody(request.body);
+    const label = optString(body, 'label', 100, { allowNull: true });
     if (label === undefined) throw badRequest('invalid_label');
     return segmentWrite(request, 'scene', id, async (tx) => {
+      const current = (await tx.select({ label: scene.label }).from(scene).where(eq(scene.id, id)).limit(1))[0]!;
+      checkBase(body.base, current, { label: label || null });
       await tx.update(scene).set({ label: label || null, updatedAt: new Date() }).where(eq(scene.id, id));
     }, true);
   });
@@ -476,7 +494,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const patch = readCuePatch(body);
     const afterCueId = body.afterCueId === undefined || body.afterCueId === null ? null : checkId(body.afterCueId);
     const result = await segmentWrite(request, 'scene', id, async (tx) => {
-      const created = await insertCue(tx, id, { afterCueId, type: patch.type, characterId: patch.characterId, text: patch.text }, userId(request));
+      const created = await insertCue(tx, id, { id: await idFor(has(tx, cue), givenId(body)), afterCueId, type: patch.type, characterId: patch.characterId, text: patch.text }, userId(request));
       await onCueCreated(tx, created, userId(request)); // the editions made from this one get it too
       return { created: created.id };
     });
@@ -485,11 +503,13 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   app.patch('/api/cues/:id', { ...auth, bodyLimit: 65536 }, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    const patch = readCuePatch(asBody(request.body));
+    const body = asBody(request.body);
+    const patch = readCuePatch(body);
     // Text and the review flag are a translator's; any other change is the script's.
     const textOnly = Object.keys(patch).every((k) => k === 'text' || k === 'review' || k === 'reviewComment' || k === 'reviewClear');
     return segmentWrite(request, 'cue', id, async (tx) => {
       const before = await cueRow(tx, id);
+      checkBase(body.base, { text: before.textMd, type: before.type, characterId: before.characterId }, { text: patch.text, type: patch.type, characterId: patch.characterId });
       if (patch.review) patch.reviewBy = (await tx.select({ n: user.displayName }).from(user).where(eq(user.id, userId(request))).limit(1))[0]?.n;
       const after = await updateCue(tx, id, patch);
       // Editions down the chain: a new text waits for translation there; a new type or character is applied there.
@@ -543,7 +563,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const text = 'text' in body ? readCuePatch({ text: body.text }).text : undefined;
     const result = await segmentWrite(request, 'cue', id, async (tx) => {
       const whole = text ?? (await cueRow(tx, id)).textMd;
-      const created = await splitCue(tx, id, atMs, { textAt, text });
+      const created = await splitCue(tx, id, atMs, { textAt, text, id: await idFor(has(tx, cue), givenId(body)) });
       await onCueSplit(tx, await cueRow(tx, id), await cueRow(tx, created), whole, userId(request));
       return { created };
     }, false, 'script.translate');

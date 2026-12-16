@@ -269,6 +269,8 @@ export function insertionPoint(cues: readonly CueRow[], after: CueRow | undefine
 }
 
 export interface NewCue {
+  /** The id the browser gave it (an edit made offline). */
+  id?: string;
   afterCueId?: string | null;
   type?: CueType;
   characterId?: string | null;
@@ -319,7 +321,7 @@ export async function insertCue(tx: Tx, sceneId: string, input: NewCue, userId: 
   const text = input.text ?? '';
   const lengthMs = type === 'speech' ? estimateSpeechMs(text, ctx.language, ctx.speech) : MIN_CUE_MS;
   const { startMs: desired, keep } = insertionPoint(cues, after);
-  const id = newUlid();
+  const id = input.id ?? newUlid();
   const now = new Date();
   checkSpan(desired, lengthMs);
   // Ripple first, so the lane is chosen with the later cues already out of the way.
@@ -563,12 +565,12 @@ export async function moveCue(tx: Tx, cueId: string, targetSceneId: string, afte
 
 // ---- scenes ---------------------------------------------------------------------
 
-export async function newScene(tx: Tx, segmentId: string, atPosition?: number, label: string | null = null): Promise<string> {
+export async function newScene(tx: Tx, segmentId: string, atPosition?: number, label: string | null = null, givenId?: string): Promise<string> {
   const existing = await tx.select({ id: scene.id }).from(scene).where(eq(scene.segmentId, segmentId));
   if (existing.length >= MAX_SCENES) throw new HttpError(400, 'too_many_scenes', 'A segment holds at most 99 scenes.');
   const position = atPosition ?? existing.length + 1;
   await openGap(tx, 'scene', segmentId, position);
-  const id = newUlid();
+  const id = givenId ?? newUlid();
   const now = new Date();
   // A new scene is titled "Scene " + its number; the author can change or clear the title.
   await tx.insert(scene).values({ id, segmentId, position, label: label ?? `Scene ${position}`, createdAt: now, updatedAt: now });
@@ -576,14 +578,14 @@ export async function newScene(tx: Tx, segmentId: string, atPosition?: number, l
 }
 
 /** Splits a scene before a cue: that cue and the ones after it move to a new scene right after. */
-export async function splitScene(tx: Tx, sceneId: string, beforeCueId: string): Promise<string> {
+export async function splitScene(tx: Tx, sceneId: string, beforeCueId: string, givenId?: string): Promise<string> {
   const seg = await sceneRow(tx, sceneId);
   const cues = await sceneCues(tx, sceneId);
   const index = cues.findIndex((c) => c.id === beforeCueId);
   if (index < 0) throw new HttpError(400, 'invalid_cue');
   const moving = cues.slice(index);
   const base = moving[0]!.startMs;
-  const id = await newScene(tx, seg.segmentId, seg.position + 1);
+  const id = await newScene(tx, seg.segmentId, seg.position + 1, null, givenId);
   for (const c of moving) {
     await tx.update(cue).set({ sceneId: id, startMs: c.startMs - base, updatedAt: new Date() }).where(eq(cue.id, c.id));
   }
@@ -627,12 +629,13 @@ export async function deleteScene(tx: Tx, sceneId: string): Promise<void> {
 }
 
 /** A new segment always has one scene. */
-export async function createSegment(tx: Tx, chapterId: string, title: string, position: number): Promise<string> {
+/** `ids`: the ids the browser gave the segment and its first scene (an edit made offline). */
+export async function createSegment(tx: Tx, chapterId: string, title: string, position: number, ids: { id?: string; sceneId?: string } = {}): Promise<string> {
   await openGap(tx, 'segment', chapterId, position);
-  const id = newUlid();
+  const id = ids.id ?? newUlid();
   const now = new Date();
   await tx.insert(segment).values({ id, chapterId, position, title, createdAt: now, updatedAt: now });
-  await newScene(tx, id);
+  await newScene(tx, id, undefined, null, ids.sceneId);
   return id;
 }
 
@@ -986,7 +989,7 @@ async function copyGeneration(tx: Tx, fromClipId: string, toClipId: string): Pro
  * is cut at the same moment: the first cue keeps the part before the cut, the second gets the part after it, with the
  * envelopes divided between them and no fade at the cut (fade out of the first and fade in of the second are 0).
  */
-export async function splitCue(tx: Tx, cueId: string, atMs: number, opts: { textAt?: number; text?: string } = {}): Promise<string> {
+export async function splitCue(tx: Tx, cueId: string, atMs: number, opts: { textAt?: number; text?: string; id?: string } = {}): Promise<string> {
   const current = await cueRow(tx, cueId);
   atMs = Math.round(atMs);
   if (atMs < MIN_CUT_MS || current.lengthMs - atMs < MIN_CUT_MS) throw new HttpError(400, 'cut_outside', 'Put the cut inside the cue, not at its edge.');
@@ -996,7 +999,7 @@ export async function splitCue(tx: Tx, cueId: string, atMs: number, opts: { text
   const audioMs = chosen && chosen.loops === 0 ? Math.min(current.lengthMs, chosen.lengthMs) : current.lengthMs;
   const at = opts.textAt !== undefined ? Math.max(0, Math.min(text.length, opts.textAt)) : textCutAt(text, atMs / audioMs);
   const [text1, text2] = cutText(text, at);
-  const id = newUlid(), now = new Date();
+  const id = opts.id ?? newUlid(), now = new Date();
   await tx.update(cue).set({ lengthMs: atMs, lengthAuto: false, textMd: text1, updatedAt: now }).where(eq(cue.id, cueId));
   await tx.insert(cue).values({
     id, sceneId: current.sceneId, laneId: current.laneId, type: current.type, characterId: current.characterId,

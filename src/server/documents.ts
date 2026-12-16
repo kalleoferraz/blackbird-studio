@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
+import { checkBase, claimOp, givenId, idFor } from './offline.js';
 import { touchProject } from '../db/touch.js';
 import { asset, clip, document, documentGroup, note } from '../db/schema.js';
 import { kickAudioJobs } from '../audio/jobs.js';
@@ -223,11 +224,13 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
 
   app.post('/api/document-groups/:id/documents', small, async (request, reply) => {
     const groupId = idOf(request.params);
-    const title = reqString(asBody(request.body), 'title', TITLE_MAX);
+    const body = asBody(request.body);
+    const title = reqString(body, 'title', TITLE_MAX);
     const result = await inTransaction(async (tx) => {
+      await claimOp(tx, request);
       const access = await accessToEntity(tx, request.account!.id, 'documentGroup', groupId, { need: 'documents.edit' });
       const now = new Date();
-      const id = newUlid();
+      const id = await idFor(async (d) => (await tx.select({ id: document.id }).from(document).where(eq(document.id, d)).limit(1)).length > 0, givenId(body));
       const position = (await docsIn(tx, groupId)).length + 1;
       await tx.insert(document).values({ id, projectId: access.projectId, groupId, title, position, textMd: '', revision: 0, createdByUserId: request.account!.id, createdAt: now, updatedAt: now });
       await touchProject(tx, access.projectId, request.account!.id);
@@ -254,8 +257,10 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
     const groupId = body.groupId === undefined ? undefined : checkId(body.groupId);
     const position = readPosition(body);
     const done = await inTransaction(async (tx) => {
+      await claimOp(tx, request);
       const access = await accessToEntity(tx, request.account!.id, 'document', id, { need: 'documents.edit' });
       const current = (await tx.select().from(document).where(eq(document.id, id)).limit(1).for('update'))[0]!;
+      checkBase(body.base, { title: current.title }, { title });
       const set: Partial<typeof document.$inferInsert> = { updatedAt: new Date() };
       if (text !== undefined) {
         if (body.revision !== current.revision) throw new HttpError(409, 'changed', 'The document was changed elsewhere since you opened it.');
