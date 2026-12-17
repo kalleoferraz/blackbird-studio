@@ -585,12 +585,18 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
   .row.end, .found .row { flex-wrap: wrap; }
   .add-member .found .row button { flex: 1 1 auto; }
   .table thead { display: none; }
-  /* Accounts on a phone: checkbox, name and the row's buttons on one line; email and teams on the line below, under the name. */
-  .accounts-table tbody tr { display: grid; grid-template-columns: 28px auto 1fr auto; column-gap: 12px; row-gap: 2px; align-items: center; }
-  .accounts-table tbody td.check-col { grid-area: 1 / 1; } .accounts-table tbody td.acc-name { grid-area: 1 / 2 / 2 / 4; }
-  .accounts-table tbody td.actions { grid-area: 1 / 4; margin: 0; }
-  .accounts-table tbody td.acc-email { grid-area: 2 / 2; color: var(--muted); font-size: .85rem; }
-  .accounts-table tbody td.acc-teams { grid-area: 2 / 3 / 3 / 5; color: var(--muted); font-size: .85rem; }
+  /* Accounts on a phone: checkbox, name and the row's buttons on one line; email and teams below, under the name (the empty ::after breaks the line).
+     The checkbox sits in the row's left padding, so every line starts under the name. */
+  .accounts-table tbody tr { gap: 2px 12px; padding-left: 40px; }
+  .accounts-table tbody tr::after { content: ''; order: 1; flex: 0 0 100%; }
+  .accounts-table tbody td.check-col { margin-left: -40px; }
+  .accounts-table tbody td.acc-name { flex: 1 1 0; }
+  .accounts-table tbody td.actions { width: auto; margin: 0; }
+  .accounts-table tbody td.acc-email, .accounts-table tbody td.acc-teams { order: 2; color: var(--muted); font-size: .85rem; }
+  .accounts-table tbody tr.editing td.acc-email { flex: 1 1 100%; }
+  /* Create account: name, email and the button each take a full line. */
+  .accounts-table + form.row { flex-wrap: wrap; } .accounts-table + form.row > * { flex: 1 1 100%; }
+  .chips select { max-width: 100%; }
   .accounts-table tbody tr.disabled-row td.acc-email, .accounts-table tbody tr.disabled-row td.acc-teams { color: var(--faint); }
   /* Accounts keep the select-all box and the tools for the selection on a phone. */
   .accounts-table thead { display: block; } .accounts-table thead tr { display: flex; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
