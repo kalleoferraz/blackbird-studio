@@ -1275,6 +1275,19 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .avatar.mini { width: 24px; height: 24px; border-width: 2px; position: relative; font-size: .5rem; vertical-align: middle; }
 .avatar.mini .initials { font-size: .5rem; }
 .member-role .avatar.mini { margin-left: 4px; }
+.mem-edition, .mem-chars { display: none; }
+/* Members on a phone: name and email with Remove at the right, then one line per edition with the role at its right; a voice actor's characters go below. */
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .table.members tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 12px 0; }
+  .members td.mem-name { grid-area: 1 / 1; font-weight: 600; } .members td.mem-email { grid-area: 2 / 1; font-size: .85rem; margin-bottom: 6px; }
+  .members td.mem-leave { grid-area: 1 / 2 / 3 / 3; align-self: start; }
+  .members td.mem-role { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 4px 0; min-height: 38px; }
+  .mem-edition { display: block; flex: 1 1 0; min-width: 0; }
+  .mem-role > select { flex: none; width: 140px; min-height: 38px; text-overflow: ellipsis; }
+  .mem-role > .member-faces { flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 4px 0 6px; min-height: 34px; text-align: left; }
+  .mem-chars { display: inline; margin-right: 6px; color: var(--muted); font-size: .85rem; }
+  .add-member { margin-top: 14px; } .add-member > .row { flex-wrap: wrap; margin-bottom: 8px; } .add-member > .row > select { flex: 1 1 140px; min-width: 0; min-height: 38px; }
+}
 
 /* No regions switch (a viewer): the meter uses the room that was kept for it */
 .tl-meter.no-regions { padding-bottom: 0; }

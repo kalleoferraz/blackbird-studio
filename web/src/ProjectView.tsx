@@ -190,6 +190,7 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
   const [chars, setChars] = useState<Character[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [voicing, setVoicing] = useState<{ userId: string; name: string; editionId: string; picked: string[] } | null>(null);
+  const [asking, setAsking] = useState<{ title: string; message: string; confirmLabel: string; go: () => void | Promise<void> } | null>(null);
   useEffect(() => {
     if (q.trim().length < 2) { setFound([]); return; }
     const t = setTimeout(() => { void api<{ users: any[] }>('GET', `/api/projects/${projectId}/user-search?q=${encodeURIComponent(q.trim())}`)
@@ -210,35 +211,43 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
   return (
     <section className="card">
       <h2>Members</h2>
-      <table className="table">
-        <thead><tr><th>Name</th><th>Email</th><th>Project</th>{editions.map((ed) => <th key={ed.id} title={ed.title}>{ed.flag} {ed.languageLabel} · {ed.title}</th>)}<th /></tr></thead>
+      <table className="table members">
+        <thead><tr><th>Name</th><th>Email</th>{editions.map((ed) => <th key={ed.id} title={ed.title}>{ed.flag} {ed.languageLabel} · {ed.title}</th>)}<th /></tr></thead>
         <tbody>{members.map((m) => {
           const put = (role: string, edition?: string) => run(() => api('PUT', `/api/projects/${projectId}/members/${m.userId}`, { role, ...(edition ? { edition } : {}) }));
+          const isAuthor = m.role === 'author';
+          const soleAuthor = isAuthor && members.filter((x) => x.role === 'author').length === 1;
           return (
         <tr key={m.userId}>
-          <td>{m.name}{m.userId === me.user.id && ' (you)'}</td><td className="muted">{m.email}</td>
-          <td>{author ? (
-            <select value={m.role === 'author' ? 'author' : 'edition'} title="An author works on every edition; anyone else has a role per edition"
-              onChange={(e) => void (e.target.value === 'author' ? put('author') : put('viewer'))}>
-              <option value="author">Author</option><option value="edition">Per edition</option></select>) : m.role === 'author' ? 'Author' : 'Per edition'}</td>
+          <td className="mem-name">{m.name}{m.userId === me.user.id && ' (you)'}</td><td className="mem-email muted">{m.email}</td>
           {editions.map((ed) => {
             const here = (m.editions ?? []).find((x) => x.editionId === ed.id);
-            const mine = here?.role;
-            if (m.role === 'author') return <td key={ed.id} className="muted">Author</td>;
-            const faces = here?.characterIds?.map((id) => chars.find((c) => c.id === id)).filter((c): c is Character => !!c).map((c) => <MiniFace key={c.id} character={c} />);
-            if (!author) return <td key={ed.id}>{mine ? <span className="member-role">{ROLE_LABEL[mine] ?? mine}{faces}</span> : <span className="muted">—</span>}</td>;
-            const pickVoices = () => setVoicing({ userId: m.userId, name: m.name, editionId: ed.id, picked: here?.characterIds ?? [] });
-            const only = !!mine && (m.editions ?? []).length <= 1;
-            return <td key={ed.id}>
-              <select value={mine ?? ''} onChange={(e) => void (e.target.value === 'voice_actor' ? pickVoices() : e.target.value
-                ? put(e.target.value === 'reader' ? 'viewer' : e.target.value, ed.id)
-                : run(() => api('DELETE', `/api/projects/${projectId}/members/${m.userId}?edition=${ed.id}`)))}>
-                <option value="" disabled={only} title={only ? 'Their only edition: use Remove to take them out of the project' : undefined}>—</option>
+            const mine = isAuthor ? 'author' : here?.role;
+            // The edition's name stands before the role on a phone, where the table has no header.
+            const label = <span className="mem-edition"><span aria-hidden="true">{ed.flag}</span> {ed.nickname || ed.title}</span>;
+            const faces = isAuthor ? undefined : here?.characterIds?.map((id) => chars.find((c) => c.id === id)).filter((c): c is Character => !!c).map((c) => <MiniFace key={c.id} character={c} />);
+            if (!author || soleAuthor) return <td key={ed.id} className="mem-role">{label}{mine ? <span className="member-role">{ROLE_LABEL[mine] ?? mine}{faces}</span> : <span className="muted">No access</span>}</td>;
+            const pickVoices = () => setVoicing({ userId: m.userId, name: m.name, editionId: ed.id, picked: (!isAuthor && here?.characterIds) || [] });
+            const only = isAuthor || (!!mine && (m.editions ?? []).length <= 1);
+            const choose = (to: string) => {
+              const give = () => (to === 'voice_actor' ? pickVoices() : put(to === 'reader' ? 'viewer' : to, ed.id));
+              // Author is the one role that covers every edition, so a change to or from it reaches the other editions too.
+              if (to === 'author') setAsking({ title: 'Make author', confirmLabel: 'Make author', go: () => put('author'),
+                message: `An author can do everything, in every edition. Make ${m.name} an author? This replaces their current roles.` });
+              else if (isAuthor && editions.length > 1) setAsking({ title: 'Change author', confirmLabel: 'Change role', go: give,
+                message: `${m.name} will no longer be an author. They become ${ROLE_LABEL[to]!.toLowerCase()} in "${ed.nickname || ed.title}" and have no access to the other editions until you give them a role there.` });
+              else if (to) void give();
+              else void run(() => api('DELETE', `/api/projects/${projectId}/members/${m.userId}?edition=${ed.id}`));
+            };
+            return <td key={ed.id} className="mem-role">{label}
+              <select value={mine ?? ''} aria-label={`Role of ${m.name} in ${ed.nickname || ed.title}`} onChange={(e) => choose(e.target.value)}>
+                <option value="" disabled={only} title={only ? 'Use Remove to take them out of the project' : undefined}>No access</option>
                 {['editor', 'reviewer', 'translator', 'voice_actor', 'reader'].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                <option value="author">Author{editions.length > 1 ? ' (all editions)' : ''}</option>
               </select>
-              {mine === 'voice_actor' && <button className="linklike member-faces" title="Change the characters" onClick={pickVoices}>{faces?.length ? faces : 'Pick characters'}</button>}</td>;
+              {mine === 'voice_actor' && <button className="linklike member-faces" title="Change the characters" onClick={pickVoices}><span className="mem-chars">Characters</span>{faces?.length ? faces : 'Pick characters'}</button>}</td>;
           })}
-          <td>{(author || m.userId === me.user.id) && <button className="danger" onClick={() => void run(async () => {
+          <td className="mem-leave">{(author || m.userId === me.user.id) && <button className="danger" onClick={() => void run(async () => {
             await api('DELETE', `/api/projects/${projectId}/members/${m.userId}`);
             if (m.userId === me.user.id) go('/');
           })}>{m.userId === me.user.id ? 'Leave' : 'Remove'}</button>}</td>
@@ -262,6 +271,7 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
               onClick={() => void add(u.id)}>Add as {ROLE_LABEL[role]!.toLowerCase()}</button></div>))}</div>}
         {q.trim().length >= 2 && found.length === 0 && <p className="muted">No one found. You can only add people who share a team with you.</p>}
       </div>}
+      {asking && <Confirm title={asking.title} message={asking.message} confirmLabel={asking.confirmLabel} onConfirm={asking.go} onClose={() => setAsking(null)} />}
       {voicing && <Dialog title={`Characters voiced by ${voicing.name}`} onClose={() => setVoicing(null)}>
         <div className="char-pick">{chars.map((c) => (
           <label key={c.id} className={'char-opt' + (voicing.picked.includes(c.id) ? ' on' : '')}>
