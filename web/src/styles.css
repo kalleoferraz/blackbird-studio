@@ -1312,7 +1312,10 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .online-sign.off { color: var(--alert); }
 .online-count { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--waiting); color: var(--bg); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
 .online-sign.problem .online-count { background: var(--alert); }
-.m-title .online-sign { vertical-align: middle; padding: 0 4px; }
+/* Phone header: the title and the sign on one line; a long title is cut short, the sign stays. Its negative margins keep it easy to tap without making the line taller. */
+.m-line { display: flex; align-items: center; min-width: 0; } .m-line b { flex: 0 1 auto; min-width: 0; }
+.m-line .online-sign { min-height: 0; margin: -10px 0; padding: 10px 8px; }
+.m-line .online-sign .online-count { color: var(--bg); font-size: 11px; overflow: visible; }
 .offline-list { list-style: none; margin: 8px 0; padding: 0; max-height: 40vh; overflow-y: auto; }
 .offline-list li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); }
 .offline-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 10px 0; }

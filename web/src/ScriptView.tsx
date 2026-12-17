@@ -228,7 +228,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     const title = h.querySelector<HTMLElement>('.topbar-title, .m-title b');
     const name = h.querySelector<HTMLElement>('.edition-btn .ed-name');
     const grow = h.querySelector<HTMLElement>('.grow');
-    const spare = grow ? grow.offsetWidth : title?.parentElement ? title.parentElement.clientWidth - title.scrollWidth : 0;
+    // On a phone the online sign shares the title's line, so its width is not spare.
+    const sign = h.querySelector<HTMLElement>('.m-line .online-sign');
+    const spare = grow ? grow.offsetWidth : title?.parentElement ? title.parentElement.clientWidth - title.scrollWidth - (sign ? sign.offsetWidth : 0) : 0;
     if (name) nameW.current = name.offsetWidth + 8;
     const cut = !!title && title.scrollWidth > title.clientWidth + 1;
     setEdCompact((was) => (was ? cut || spare < nameW.current : cut));
@@ -688,7 +690,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       {isMobile ? (
         <header className="topbar mobile-top" ref={headerRef}>
           <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
-          <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>{mview === 'script' && <OnlineSign />}
+          <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><div className="m-line"><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>{mview === 'script' && <OnlineSign />}</div>
             {(mview !== 'script' || viewOnly) && <span>{mview === 'script' ? (viewOnly ? 'view only' : perms.role.replace('_', ' ')) : project.title + (viewOnly ? ' · view only' : '')}</span>}</div>
           {editionPicker}
           <MenuButton className="m-menu" title="Menu" items={mobileMenu(mview, (v) => {
