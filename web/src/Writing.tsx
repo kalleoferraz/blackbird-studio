@@ -4,6 +4,7 @@ import { ExportIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, cutMsForText, splitBody } from './cueCut.ts';
 import { ReviewExportDialog, ReviewIcon, flaggedCues } from './ReviewExport.tsx';
 import { cueRefsOf, exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
+import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
@@ -537,6 +538,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const canFlag = canText && translates;
   const info = (cue.reviewInfo ?? {}) as { sourceText?: string; changes?: string[]; why?: string; solved?: Review; solvedAt?: string; comment?: string; by?: string; byHand?: boolean };
   const [flagging, setFlagging] = useState<Review | null>(null);
+  const [flagTip, setFlagTip] = useState<DOMRect | null>(null);
   const WHY: Record<string, string> = { text: 'the text changed', voice: 'the voice changed', character: 'the character changed', type: 'the type changed', 'source-take': "the source's take changed" };
   // The details of a flag (or of one solved): what caused it, the comment, who set it.
   const details = [
@@ -568,13 +570,23 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   ];
   const xlateMark = !drafting && (<>
         <button type="button" className={'xlate' + (review ? ' todo r-' + review : info.solved ? ' done solved r-' + info.solved : ' done idle')}
-          title={markTitle} aria-label={reviewWhat} aria-haspopup="menu"
-          onClick={(e) => { e.stopPropagation(); setMarkMenu(markMenu ? null : e.currentTarget); }}>
+          title={review ? undefined : markTitle} aria-label={reviewWhat} aria-haspopup="menu" aria-description={review ? details || undefined : undefined}
+          onPointerEnter={(e) => { if (review && e.pointerType === 'mouse') setFlagTip(e.currentTarget.getBoundingClientRect()); }}
+          onPointerLeave={() => setFlagTip(null)}
+          onClick={(e) => { e.stopPropagation(); setFlagTip(null); setMarkMenu(markMenu ? null : e.currentTarget); }}>
           {review ? <ReviewIcon review={review} />
             : <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M6.2 10.3l2.6 2.6 5-5.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
         </button></>);
   // One menu, though the mark is drawn twice (beside the cue, and beside the time on a phone).
+  // A flagged cue's reason, in a balloon while the flag is hovered (drawn on the page, so the cue's edges do not cut it).
+  const flagTipEl = flagTip && review && !markMenu && createPortal(
+    <div className={'flag-tip r-' + review + (flagTip.top < 140 ? ' below' : '')} role="tooltip"
+      style={{ left: flagTip.right, top: flagTip.top < 140 ? flagTip.bottom + 8 : flagTip.top - 8 }}>
+      <b>{reviewWhat}</b>
+      {details && <span>{details}</span>}
+    </div>, document.body);
   const markMenuEl = <>
+    {flagTipEl}
     {markMenu && <span onClick={(e) => e.stopPropagation()}><Menu anchor={markMenu} items={markItems} onClose={() => setMarkMenu(null)} /></span>}
     {flagging && <span onClick={(e) => e.stopPropagation()}><FlagDialog review={flagging} onClose={() => setFlagging(null)}
       onFlag={(comment) => { setFlagging(null); void patch({ review: flagging, ...(comment ? { reviewComment: comment } : {}) }); }} /></span>}</>;

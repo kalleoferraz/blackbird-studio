@@ -1342,3 +1342,12 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .offline-value { white-space: pre-wrap; max-height: 30vh; overflow-y: auto; padding: 6px 8px; background: var(--panel2); border-radius: 6px; }
 .offline-merge { display: block; margin-top: 6px; }
 .offline-merge textarea { width: 100%; box-sizing: border-box; margin-top: 4px; }
+
+/* The reason of a cue's flag, in a balloon over the flag (Writing.tsx): right-aligned to it, above it (below near the top of the window). */
+.flag-tip { position: fixed; z-index: 1000; transform: translate(-100%, -100%); max-width: 320px; padding: 8px 11px; border-radius: 9px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line, rgba(127,127,127,.3)); box-shadow: 0 6px 22px rgba(0,0,0,.28);
+  font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; display: flex; flex-direction: column; gap: 4px; }
+.flag-tip.below { transform: translate(-100%, 0); }
+.flag-tip b { color: var(--alert-text, #F26A3D); font-weight: 600; }
+.flag-tip::after { content: ''; position: absolute; right: 9px; bottom: -6px; width: 10px; height: 10px; background: inherit; border: inherit; border-top: 0; border-left: 0; transform: rotate(45deg); }
+.flag-tip.below::after { bottom: auto; top: -6px; transform: rotate(225deg); }
