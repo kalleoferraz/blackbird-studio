@@ -14,6 +14,7 @@ import { heardCues, silentLanes } from './nav.ts';
 import { loadPeaks, type Peaks } from './peaks.ts';
 import { MasterMeterView } from './MasterMeterView.tsx';
 import { usePerms } from './permissions.tsx';
+import { useCapture } from './RecordCue.tsx';
 import { measureMix, type ClipRegion, type MixAnalysis } from './clip-regions.ts';
 import { CompressRegionDialog } from './CompressRegionDialog.tsx';
 import { cutsFor, withCuts } from './compress-region.ts';
@@ -377,13 +378,17 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   };
   const [generating, setGenerating] = useState<null | { cue: Cue; preset: GeneratePreset }>(null);
   const voice = useVoiceStatus();
-  const runOnCue = async (method: string, url: string, body?: unknown) => {
+  const capture = useCapture();
+  // After a file is uploaded to an empty speech cue: the cue whose audio may be transcribed into its text.
+  const [askTranscribe, setAskTranscribe] = useState<string | null>(null);
+  const runOnCue = async (method: string, url: string, body?: unknown, onProgress?: (done: number) => void): Promise<SegmentContent | null> => {
     try {
-      const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body);
+      const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body, onProgress) : await api<SegmentContent>(method, url, body);
       onContent(next);
       // A file was added to the library, or takes were renamed after the cue's text: open Library folders look again.
       if (body instanceof Blob || (next as { renamedTakes?: number }).renamedTakes) window.dispatchEvent(new Event('library-changed'));
-    } catch (e) { onError(errorText(e)); }
+      return next;
+    } catch (e) { onError(errorText(e)); return null; }
   };
   runRef.current = runOnCue;
   // Where the paused playhead crosses a cue, the line splits it there; where two cues of the same audio file meet, they can be merged.
@@ -853,9 +858,13 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       <MasterMeterView store={nav?.store} showRegions={showClips} note={clipNote} onShowRegions={viewOnly ? undefined : (on) => { justOn.current = on; setClipNote(null); setShowClips(on); }} />
       </div>
       {menu && <Menu anchor={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)}
-        items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b) => void runOnCue(m, u, b), chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}
+        items={audioMenuItems(menu.cue, { nav: nav && { ...nav, record: (id) => nav.record(id, true) }, run: (m, u, b, p) => runOnCue(m, u, b, p),
+          offerTranscribe: capture && voice?.enabled && perms.can('ai.generate') ? () => setAskTranscribe(menu.cue.id) : undefined,
+          chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
+      {askTranscribe && capture && <Confirm title="Transcribe audio" confirmLabel="Transcribe" message="Transcribe the speech in the uploaded audio into the cue’s text?"
+        onConfirm={() => { capture.transcribe(askTranscribe); }} onClose={() => setAskTranscribe(null)} />}
       {deleting && <Confirm title={deleting.length === 1 ? 'Delete cue' : 'Delete cues'} confirmLabel="Delete" danger
         message={deleting.length === 1 ? 'Delete this cue?' : `Delete these ${deleting.length} cues?`} onConfirm={() => deleteCues(deleting)} onClose={() => setDeleting(null)} />}
       {compressing && analysis && <CompressRegionDialog region={compressing} analysis={analysis} lanes={content.lanes} onClose={() => setCompressing(null)} onApply={applyCompression} />}

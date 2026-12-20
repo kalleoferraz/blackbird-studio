@@ -15,7 +15,8 @@ import { useNav, useStoreValue } from './playback.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
-import { audioMenuItems } from './audioMenu.ts';
+import { audioMenuItems, pickAudioFile, uploadToCue } from './audioMenu.ts';
+import { useCueUpload } from './cueActivity.ts';
 import { RemoveAudioDialog } from './RemoveAudio.tsx';
 import { CueNoteIcons, useNotes } from './notesContext.tsx';
 import { CueFace } from './characterArt.tsx';
@@ -85,7 +86,7 @@ const GenerateCtx = createContext<((cue: Cue, preset: GeneratePreset) => void) |
 
 export function Writing({ content, characters, readOnly, onContent, onError, onNewCharacter, onOpenCharacter }: Props) {
   const [generating, setGenerating] = useState<null | { cue: Cue; preset: GeneratePreset }>(null);
-  const [confirm, setConfirm] = useState<null | { title: string; message: string; label: string; run: () => Promise<void> }>(null);
+  const [confirm, setConfirm] = useState<null | { title: string; message: string; label: string; run: () => Promise<void>; notDanger?: boolean }>(null);
   const [picking, setPicking] = useState<null | { cue: Cue; colour: string }>(null);
   const [removing, setRemoving] = useState<Cue | null>(null);
   // A new cue exists only in the browser until its check button (or Enter) is used.
@@ -94,9 +95,9 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
   const narrator = characters.find((c) => c.isNarrator);
   const lanes = new Map(content.lanes.map((l) => [l.id, l]));
 
-  const call = async (method: string, url: string, body?: unknown) => {
+  const call = async (method: string, url: string, body?: unknown, onProgress?: (done: number) => void) => {
     try {
-      const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body)
+      const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body, onProgress)
         : await save<SegmentContent>(method, url, body as Record<string, unknown> | undefined, { projectId: content.segment.projectId, segmentId: content.segment.id });
       onContent(next);
       // A file was added to the library, or takes were renamed after the cue's text: open Library folders look again.
@@ -119,6 +120,25 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
 
   const total = content.scenes.length;
   const capture = useCapture();
+  const voice = useVoiceStatus();
+  const perms = usePerms();
+  /**
+   * "Upload audio file" on a speech draft: the cue is saved (with any text typed), the file is uploaded as its take and,
+   * when the cue has no text, its words are transcribed into it. If the upload fails, the new cue is removed again.
+   */
+  const uploadDraft = async (file: File, text: string) => {
+    if (!draft) return;
+    const d = draft;
+    const next = await call('POST', `/api/scenes/${d.sceneId}/cues`, { afterCueId: d.afterCueId, type: 'speech', characterId: d.characterId, text });
+    const cueId = next?.created as string | undefined;
+    if (!cueId) return;
+    setDraft(null);
+    const done = await uploadToCue(cueId, file, call);
+    if (!done) { await call('DELETE', `/api/cues/${cueId}`); return; }
+    if (text.trim()) return;
+    if (capture && voice?.enabled && perms.can('ai.generate')) capture.transcribe(cueId);
+    else onError(voice?.enabled ? 'The audio is uploaded; transcribing needs the permission to use AI.' : 'The audio is uploaded; transcription is off (no ElevenLabs key).');
+  };
   const isMobile = useIsMobile();
   const lastScene = content.scenes[total - 1];
   return (
@@ -126,7 +146,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
     <div className="writing">
       {content.scenes.map((seg, i) => (
         <SceneBlock key={seg.id} seg={seg} index={i} total={total} segmentId={content.segment.id} chapterId={content.segment.chapterId} place={{ projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }} lanes={lanes} characters={characters} readOnly={readOnly}
-          draft={draft} setDraft={setDraft} startDraft={startDraft} saveDraft={saveDraft}
+          draft={draft} setDraft={setDraft} startDraft={startDraft} saveDraft={saveDraft} uploadDraft={perms.can('take.add') && online ? uploadDraft : undefined}
           call={call} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} />
       ))}
       {!readOnly && <div className="segment-end">
@@ -135,21 +155,22 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
       </div>}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
-      {confirm && <Confirm title={confirm.title} message={confirm.message} confirmLabel={confirm.label} danger onConfirm={confirm.run} onClose={() => setConfirm(null)} />}
+      {confirm && <Confirm title={confirm.title} message={confirm.message} confirmLabel={confirm.label} danger={!confirm.notDanger} onConfirm={confirm.run} onClose={() => setConfirm(null)} />}
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
     </div>
     </GenerateCtx.Provider>
   );
 }
 
-type Call = (method: string, url: string, body?: unknown) => Promise<SegmentContent | null>;
+type Call = (method: string, url: string, body?: unknown, onProgress?: (done: number) => void) => Promise<SegmentContent | null>;
 interface Draft { sceneId: string; afterCueId: string | null; type: CueType; characterId: string | null }
 interface DraftApi {
   draft: Draft | null; setDraft: (d: Draft | null) => void;
   startDraft: (sceneId: string, afterCueId: string | null) => void; saveDraft: (text: string, more: boolean) => Promise<boolean>;
+  uploadDraft?: (file: File, text: string) => Promise<void>;
 }
 
-function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, characters, readOnly, draft, setDraft, startDraft, saveDraft, call, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter }: DraftApi & {
+function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, characters, readOnly, draft, setDraft, startDraft, saveDraft, uploadDraft, call, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter }: DraftApi & {
   seg: Scene; index: number; total: number; segmentId: string; chapterId: string; place: ScenePlace; lanes: Map<string, Lane>; characters: Character[]; readOnly: boolean; call: Call;
   setConfirm: (c: any) => void; setPicking: (p: { cue: Cue; colour: string } | null) => void; setRemoving: (c: Cue | null) => void; onNewCharacter: Props['onNewCharacter']; onOpenCharacter: Props['onOpenCharacter'];
 }) {
@@ -245,7 +266,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
           const pseudo: Cue = { id: 'draft', laneId: '', type: here.type, characterId: here.characterId, startMs: prev ? prev.startMs + prev.lengthMs : 0,
             lengthMs: 0, lengthAuto: true, muted: false, text: '', clipId: null, clips: [] };
           return <CueBlock key={'draft-' + afterId} cue={pseudo} lane={undefined} characters={characters} readOnly={false} call={call} isLast={afterId === (seg.cues[seg.cues.length - 1]?.id ?? null)}
-            drafting={{ patch: (b) => setDraft({ ...here, ...b }), save: saveDraft, cancel: () => setDraft(null) }}
+            drafting={{ patch: (b) => setDraft({ ...here, ...b }), save: saveDraft, cancel: () => setDraft(null), upload: uploadDraft }}
             startDraft={() => undefined} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} />;
         };
         const add = (afterId: string | null) => startDraft(seg.id, afterId);
@@ -295,7 +316,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   /** Adding above and splitting the scene here: the gaps between cues have these buttons on a mouse; on a phone the cue's own menu does. */
   around?: { above: () => void; recordAbove?: () => void; split?: () => void };
   /** Present for a cue that only exists in the browser so far. */
-  drafting?: { patch: (b: Partial<Draft>) => void; save: (text: string, more: boolean) => Promise<boolean>; cancel: () => void };
+  drafting?: { patch: (b: Partial<Draft>) => void; save: (text: string, more: boolean) => Promise<boolean>; cancel: () => void; upload?: (file: File, text: string) => Promise<void> };
   setConfirm: (c: any) => void; setPicking: (p: { cue: Cue; colour: string } | null) => void; setRemoving: (c: Cue | null) => void; onNewCharacter: Props['onNewCharacter']; onOpenCharacter?: Props['onOpenCharacter'];
   /** A click on the cue puts the playhead at its start. */
   onSeek?: () => void;
@@ -305,6 +326,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const openGenerate = useContext(GenerateCtx);
   const capture = useCapture();
   const transcribing = !!capture?.transcribing.has(cue.id);
+  const uploading = useCueUpload(cue.id);
   const voice = useVoiceStatus();
   const notes = useNotes();
   const perms = usePerms();
@@ -373,7 +395,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
   const waiting = useOutbox().targets.has(cue.id);
   const character = characters.find((c) => c.id === cue.characterId);
   const colour = lane?.colour ?? character?.colour ?? '#888888';
-  const patch2 = (method: string, url: string, body?: unknown) => call(method, url, body);
+  const patch2 = (method: string, url: string, body?: unknown, onProgress?: (done: number) => void) => call(method, url, body, onProgress);
   const patch = async (body: object) => {
     if (drafting) { drafting.patch(body as Partial<Draft>); return null; }
     return call('PATCH', `/api/cues/${cue.id}`, body);
@@ -458,7 +480,10 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     title: 'Delete cue', label: 'Delete', message: 'Delete this cue?', run: async () => { await call('DELETE', `/api/cues/${cue.id}`); } });
 
   const audioMenuAll = audioMenuItems(cue, {
-    nav, run: (m, u, b) => void patch2(m, u, b),
+    nav, run: (m, u, b, p) => patch2(m, u, b, p),
+    offerTranscribe: capture && voice?.enabled && perms.can('ai.generate') ? () => setConfirm({
+      title: 'Transcribe audio', label: 'Transcribe', notDanger: true, message: 'Transcribe the speech in the uploaded audio into the cue’s text?',
+      run: async () => { capture.transcribe(cue.id); } }) : undefined,
     generate: openGenerate ? (p) => openGenerate(cue, p) : undefined, voice,
     transcribe: capture && !transcribing ? () => capture.transcribe(cue.id) : undefined,
     chooseAudio: () => setPicking({ cue, colour: colour.toLowerCase() === '#000000' ? '#EDE4DC' : colour }),
@@ -579,6 +604,16 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
         ) : (
           <div className={'cue-text' + (cue.text ? '' : ' empty')} onDoubleClick={() => { clearTimeout(seekTimer.current); if (canText) setEditing(true); }}>
             {cue.text ? renderMd(cue.text, cue.type === 'speech' && !character?.isNarrator ? '— ' : '') : placeholder}</div>)}
+        {uploading !== null ? (
+          <div className="cue-progress">
+            <span className="muted small">Uploading audio… {Math.round(uploading * 100)}%</span>
+            <div className="upload-bar" role="progressbar" aria-label="Uploading audio" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(uploading * 100)}><div style={{ width: `${uploading * 100}%` }} /></div>
+          </div>
+        ) : (transcribing || hearing) && (
+          <div className="cue-progress">
+            <span className="muted small">Transcribing…</span>
+            <div className="upload-bar busy" role="progressbar" aria-label="Transcribing"><div /></div>
+          </div>)}
       </div>
       <div className="cue-side">
         <div className="side-row side-top">
@@ -595,6 +630,10 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
                 <button className={'round transcribe' + (hearing ? ' busy' : '')} aria-label="Transcribe the audio into the text" disabled={hearing || !voice?.enabled}
                   title={!voice?.enabled ? 'Transcription is off: no ElevenLabs key' : hearing ? 'Transcribing…' : 'Replace the text with the words of the audio (ElevenLabs)'}
                   onMouseDown={(e) => e.preventDefault()} onClick={() => void hear()}><CcIcon /></button>)}
+              {drafting?.upload && cue.type === 'speech' && (
+                <button className="round upload" title="Upload audio file (its words become the text)" aria-label="Upload audio file"
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => pickAudioFile((f) => void drafting.upload!(f, text))}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9V2.8M9 5.5l3-2.7 3 2.7" /><rect x="3" y="11.5" width="18" height="8.5" rx="2.2" /><path d="M7 15.7h.01M10.5 15.7H17" /></svg></button>)}
               <button className="round cancel" title="Cancel (Esc)" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>
                 <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></button>
               <button className="round confirm" title="Save (Ctrl+Enter)" onMouseDown={(e) => e.preventDefault()} onClick={() => void save(false)}>

@@ -11,11 +11,14 @@ import { TakeInfo, takeLabel } from './TakeInfo.tsx';
 import { GenerateSub, type GeneratePreset } from './GenerateAudio.tsx';
 import type { VoiceStatus } from './voiceStatus.ts';
 import { asUploadable } from './audioConvert.ts';
+import { setCueUpload } from './cueActivity.ts';
 
 export function audioMenuItems(cue: Cue, o: {
   nav: NavCtx | null;
   /** Runs a change on the cue's content (POST choose-clip, DELETE clip); a File body is sent as the request's bytes. */
-  run: (method: 'POST' | 'DELETE' | 'PATCH', url: string, body?: unknown) => void;
+  run: (method: 'POST' | 'DELETE' | 'PATCH', url: string, body?: unknown, onProgress?: (done: number) => void) => void | Promise<unknown>;
+  /** After a file is uploaded to an empty speech cue: asks whether to transcribe it into the text; absent where it is not offered. */
+  offerTranscribe?: () => void;
   chooseAudio: () => void;
   /** Opens "Generate audio" with a preset; absent where it is not offered. */
   generate?: (preset: GeneratePreset) => void;
@@ -37,7 +40,10 @@ export function audioMenuItems(cue: Cue, o: {
       onClick: () => { if (k.id !== cue.clipId) o.run('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: k.id }); } })),
     ...(cue.clips.length ? ['sep' as const] : []),
     { label: 'Record a take…', disabled: cue.type !== 'speech', onClick: () => o.nav?.record(cue.id) },
-    { label: 'Upload file…', onClick: () => pickAudioFile((f) => o.run('POST', `/api/cues/${cue.id}/upload?name=${encodeURIComponent(f.name)}`, f)) },
+    { label: 'Upload file…', onClick: () => pickAudioFile(async (picked) => {
+      const done = await uploadToCue(cue.id, picked, o.run);
+      if (done && cue.type === 'speech' && !cue.text.trim()) o.offerTranscribe?.();
+    }) },
     { label: 'Choose in Library…', onClick: o.chooseAudio },
     // Editions: the takes of the linked cues in earlier editions, picked as pointers to the same files.
     ...(cue.sourceId ? [{ label: 'From previous editions', sub: (close: () => void) => createElement(EarlierTakes, { cueId: cue.id, pick: (clipId) => { close(); o.run('POST', `/api/cues/${cue.id}/clips/from`, { clipId }); } }) } as MenuItem] : []),
@@ -54,11 +60,24 @@ export function audioMenuItems(cue: Cue, o: {
   ];
 }
 
-/** Opens the file chooser for one audio file; formats other than WAV and MP3 are converted first. */
-function pickAudioFile(onFile: (f: File) => void) {
+/**
+ * Uploads a file as a cue's new take, with its progress on the cue (formats other than WAV and MP3 are converted first).
+ * Resolves to the runner's answer: null or undefined when it failed (the runner shows why).
+ */
+export async function uploadToCue(cueId: string, picked: File, run: (method: 'POST', url: string, body: File, onProgress: (done: number) => void) => void | Promise<unknown>): Promise<unknown> {
+  setCueUpload(cueId, 0);
+  try {
+    let f: File;
+    try { f = await asUploadable(picked); } catch (e) { window.alert(`${picked.name}: ${(e as Error).message}`); return null; }
+    return await run('POST', `/api/cues/${cueId}/upload?name=${encodeURIComponent(f.name)}`, f, (p) => setCueUpload(cueId, p));
+  } finally { setCueUpload(cueId, null); }
+}
+
+/** Opens the file chooser for one audio file. */
+export function pickAudioFile(onFile: (f: File) => void) {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.aif,.aiff,.caf,.webm,.wma';
-  input.onchange = () => { const f = input.files?.[0]; if (f) void asUploadable(f).then(onFile, (e: Error) => window.alert(e.message)); };
+  input.onchange = () => { const f = input.files?.[0]; if (f) onFile(f); };
   input.click();
 }
