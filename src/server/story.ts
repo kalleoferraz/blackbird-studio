@@ -19,7 +19,7 @@ import { MAX_UPLOAD, removeFiles, storeFile, type AssetRow } from '../library/fi
 import { usageOf } from './library.js';
 import { chapterIndexLabel } from '../library/managed.js';
 import { storylineName, takeKind } from '../library/storyline.js';
-import { placeStorylineTakes, renameStorylineFolders, storylineState } from '../library/storyline-sync.js';
+import { placeStorylineTakes, renameStorylineFolders, renameTakesToText, storylineState } from '../library/storyline-sync.js';
 import { accessTo, accessToEntity, editionAccess, checkId } from './access.js';
 import type { Permission } from '../shared/permissions.js';
 import { limitEnvelope, takeBars } from '../shared/balance-bars.js';
@@ -414,12 +414,14 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     request: { account?: { id: string }; headers?: Record<string, unknown> },
     kind: 'segment' | 'scene' | 'cue',
     id: string,
-    fn: (tx: Tx, segmentId: string) => Promise<Record<string, unknown> | void>,
+    /** `undoLater` keeps how to put the disk back if the transaction fails (files renamed in it). */
+    fn: (tx: Tx, segmentId: string, undoLater: (undo: () => Promise<void>) => void) => Promise<Record<string, unknown> | void>,
     /** The change can alter scene folders (a scene added, split, joined, removed or renamed, a cue moved to another scene). */
     placeTakes = false,
     need: Permission = 'script.edit',
   ) {
     let putBack: (() => Promise<void>) | undefined;
+    const undos: (() => Promise<void>)[] = [];
     try { return await inTransaction(async (tx) => {
       await claimOp(tx, request);
       const access = await accessToEntity(tx, userId(request), kind, id, { need });
@@ -433,13 +435,14 @@ export function registerStoryRoutes(app: FastifyInstance): void {
           .where(eq(cue.id, id))
           .limit(1))[0]!.s;
       }
-      const extra = (await fn(tx, segmentId)) ?? {};
+      const extra = (await fn(tx, segmentId, (u) => undos.push(u))) ?? {};
       // The takes follow their scenes' folders.
       if (placeTakes) putBack = (await placeStorylineTakes(tx, access.projectId, segmentId)).undo;
       await touchProject(tx, access.projectId, userId(request));
       return { ...(await segmentContent(tx, segmentId)), ...extra };
     }); } catch (e) {
       await putBack?.();
+      for (const u of undos.reverse()) await u().catch(() => undefined);
       throw e;
     }
   }
@@ -507,14 +510,22 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const patch = readCuePatch(body);
     // Text and the review flag are a translator's; any other change is the script's.
     const textOnly = Object.keys(patch).every((k) => k === 'text' || k === 'review' || k === 'reviewComment' || k === 'reviewClear');
-    return segmentWrite(request, 'cue', id, async (tx) => {
+    return segmentWrite(request, 'cue', id, async (tx, _segmentId, undoLater) => {
       const before = await cueRow(tx, id);
       checkBase(body.base, { text: before.textMd, type: before.type, characterId: before.characterId }, { text: patch.text, type: patch.type, characterId: patch.characterId });
       if (patch.review) patch.reviewBy = (await tx.select({ n: user.displayName }).from(user).where(eq(user.id, userId(request))).limit(1))[0]?.n;
       const after = await updateCue(tx, id, patch);
       // Editions down the chain: a new text waits for translation there; a new type or character is applied there.
-      if (after.textMd !== before.textMd) await onCueTextChanged(tx, id, after.textMd);
+      let renamedTakes = 0;
+      if (after.textMd !== before.textMd) {
+        await onCueTextChanged(tx, id, after.textMd);
+        // The takes' file names follow the cue's first words.
+        const r = await renameTakesToText(tx, id);
+        undoLater(r.undo);
+        renamedTakes = r.renamed;
+      }
       await onCueStructureChanged(tx, before, after);
+      return renamedTakes ? { renamedTakes } : {};
     }, false, textOnly ? 'script.translate' : 'script.edit');
   });
 
@@ -811,12 +822,16 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const text = (await client.transcribe(await assetAudio(source), row.language.split('-')[0]!.toLowerCase())).slice(0, 20000);
     if (!text) throw new HttpError(422, 'no_speech', 'No words were found in the recording.');
     if (preview) return { text };
-    return segmentWrite(request, 'cue', id, async (tx) => {
+    return segmentWrite(request, 'cue', id, async (tx, _segmentId, undoLater) => {
       // Text typed while the transcription was running wins.
       const now = (await tx.select({ text: cue.textMd }).from(cue).where(eq(cue.id, id)).limit(1))[0]!;
       if (now.text.trim()) return {};
       await updateCue(tx, id, { text });
       if (row.origin === 'human-recorded') await learnSpeechRate(tx, id, row.clipId!);
+      // The take was named "untitled" (the cue had no text): it takes the cue's first words.
+      const r = await renameTakesToText(tx, id);
+      undoLater(r.undo);
+      return r.renamed ? { renamedTakes: r.renamed } : {};
     });
   });
 

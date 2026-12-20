@@ -378,7 +378,12 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const [generating, setGenerating] = useState<null | { cue: Cue; preset: GeneratePreset }>(null);
   const voice = useVoiceStatus();
   const runOnCue = async (method: string, url: string, body?: unknown) => {
-    try { onContent(body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body)); } catch (e) { onError(errorText(e)); }
+    try {
+      const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body) : await api<SegmentContent>(method, url, body);
+      onContent(next);
+      // A file was added to the library, or takes were renamed after the cue's text: open Library folders look again.
+      if (body instanceof Blob || (next as { renamedTakes?: number }).renamedTakes) window.dispatchEvent(new Event('library-changed'));
+    } catch (e) { onError(errorText(e)); }
   };
   runRef.current = runOnCue;
   // Where the paused playhead crosses a cue, the line splits it there; where two cues of the same audio file meet, they can be merged.

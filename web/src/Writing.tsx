@@ -99,6 +99,8 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
       const next = body instanceof Blob ? await uploadFile<SegmentContent>('POST', url, body)
         : await save<SegmentContent>(method, url, body as Record<string, unknown> | undefined, { projectId: content.segment.projectId, segmentId: content.segment.id });
       onContent(next);
+      // A file was added to the library, or takes were renamed after the cue's text: open Library folders look again.
+      if (body instanceof Blob || (next as { renamedTakes?: number }).renamedTakes) window.dispatchEvent(new Event('library-changed'));
       return next;
     } catch (e) { onError(errorText(e)); return null; }
   };

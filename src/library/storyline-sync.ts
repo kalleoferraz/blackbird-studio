@@ -7,15 +7,15 @@
  * one. Files no take uses stay where they are, except in a segment folder whose name changes (renameStorylineFolders:
  * a folder belongs to the segment whose takes use its files, or, when none do, the one its name agrees with).
  */
-import { and, eq, isNull, like, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, or } from 'drizzle-orm';
 import { inTransaction, withDb } from '../db/client.js';
 import type { Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { asset, chapter, clip, cue, project, scene, segment } from '../db/schema.js';
+import { asset, chapter, clip, cue, lane, project, scene, segment } from '../db/schema.js';
 import { blobStore, PATH_MAX } from '../storage/blob-store.js';
 import { dirOf, join, renameDerived, splitName, type AssetRow } from './files.js';
 import { EDITIONS, STORYLINE, chapterIndexLabel, introCountsOf, storylineRootOfPath, storylineRootsOf } from './managed.js';
-import { migratedTakeName, sanitizePart, sceneFolder, storylineFolder } from './storyline.js';
+import { TEXT_PART_MAX, migratedTakeName, sanitizePart, sceneFolder, storylineFolder } from './storyline.js';
 
 const lower = (s: string) => s.toLowerCase();
 
@@ -228,4 +228,44 @@ export async function placeAllStorylineTakes(log?: { info(o: unknown, m?: string
       log?.error({ project: id, err: e }, 'Could not move the Storyline takes into their scene folders');
     }
   }
+}
+
+/**
+ * A cue's text changed: its takes' file names follow its first words (2026-12-20). A take is renamed when its file is
+ * in a Storyline, is used by this cue only (not a pointer take), and its name is `{MMSS}.{kind}{n} - {lane} - {text}`
+ * with the cue's current lane; only the text part changes, and only when it differs. Runs inside the change's
+ * transaction; returns how many files were renamed and how to put the disk back.
+ */
+export async function renameTakesToText(q: Q, cueId: string): Promise<{ undo: () => Promise<void>; renamed: number }> {
+  const none = { undo: async () => undefined, renamed: 0 };
+  const row = (await q.select({ text: cue.textMd, lane: lane.title, projectId: chapter.projectId })
+    .from(cue)
+    .innerJoin(lane, eq(lane.id, cue.laneId))
+    .innerJoin(scene, eq(scene.id, cue.sceneId))
+    .innerJoin(segment, eq(segment.id, scene.segmentId))
+    .innerJoin(chapter, eq(chapter.id, segment.chapterId))
+    .where(eq(cue.id, cueId))
+    .limit(1))[0];
+  if (!row) return none;
+  const own = await q.selectDistinct({ assetId: clip.assetId }).from(clip).where(and(eq(clip.cueId, cueId), isNull(clip.sourceClipId)));
+  if (own.length === 0) return none;
+  const ids = own.map((o) => o.assetId);
+  // A file other cues play too (a cue split in two, a file chosen in the Library) keeps its name.
+  const shared = new Set((await q.select({ assetId: clip.assetId, cueId: clip.cueId }).from(clip).where(inArray(clip.assetId, ids)))
+    .filter((c) => c.cueId !== cueId).map((c) => c.assetId));
+  const lanePart = sanitizePart(row.lane);
+  const textPart = sanitizePart(row.text, TEXT_PART_MAX);
+  const files = await filesInStoryline(q, row.projectId);
+  const wanted: Wanted[] = [];
+  for (const a of files) {
+    if (!ids.includes(a.id) || shared.has(a.id)) continue;
+    const { base } = splitName(a.path.slice(a.path.lastIndexOf('/') + 1));
+    const m = /^(\d{4}\.[RGU]\d+ - )(.*)$/.exec(base);
+    if (!m || !m[2]!.startsWith(`${lanePart} - `)) continue;
+    const was = m[2]!.slice(lanePart.length + 3).replace(/ \(\d+\)$/, '');
+    if (was === textPart) continue;
+    wanted.push({ a, folder: dirOf(a.path), base: `${m[1]}${lanePart} - ${textPart}` });
+  }
+  if (wanted.length === 0) return none;
+  return { undo: await relocate(q, row.projectId, files, wanted), renamed: wanted.length };
 }

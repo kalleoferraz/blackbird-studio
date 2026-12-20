@@ -61,7 +61,7 @@ export function useCaptureController(o: { prepare: () => boolean; onContent: (c:
     const mark = (on: boolean) => setTranscribing((was) => { const next = new Set(was); if (on) next.add(cueId); else next.delete(cueId); return next; });
     mark(true);
     api<SegmentContent>('POST', `/api/cues/${cueId}/transcribe`, {})
-      .then((c) => latest.current.onContent(c))
+      .then((c) => { latest.current.onContent(c); if ((c as { renamedTakes?: number }).renamedTakes) window.dispatchEvent(new Event('library-changed')); })
       .catch((e) => latest.current.onError(`The recording is saved, but it could not be transcribed: ${errorText(e)}`))
       .finally(() => mark(false));
   }, []);
