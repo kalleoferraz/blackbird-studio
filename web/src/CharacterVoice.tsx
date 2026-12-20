@@ -4,6 +4,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentSink } from './contentSink.ts';
 import { GenerateSpeechesDialog } from './GenerateSpeeches.tsx';
 import { ApiError, api, uploadFile } from './api.ts';
+import { asUploadable } from './audioConvert.ts';
 import { editionParam } from './edition.ts';
 import type { Character, LibFile, LibListing, SegmentContent, VoiceSettings } from './types.ts';
 import { Confirm, Dialog, errorText, useLocalState, Message, Slider } from './ui.tsx';
@@ -473,8 +474,10 @@ function CloneDialog({ projectId, character, onClose, onSaved, addTo, onAdded }:
   const [recording, setRecording] = useState(false);
   const upload = async (list: FileList | File[]) => {
     setBusy(true); setError('');
-    for (const f of Array.from(list)) {
+    for (const picked of Array.from(list)) {
+      let f = picked;
       try {
+        f = await asUploadable(picked);
         const a = await uploadFile<LibFile>('POST', `/api/projects/${projectId}/library/files?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(f.name)}`, f);
         setPicked((p) => new Set(p).add(a.id));
       } catch (e) {
@@ -482,7 +485,7 @@ function CloneDialog({ projectId, character, onClose, onSaved, addTo, onAdded }:
           setPicked((p) => new Set(p).add(e.body.assetId));
           setExtra((x) => [...x, { id: e.body.assetId, name: f.name, path: e.body.path, kind: 'audio', status: 'ready', durationMs: null } as LibFile]);
           setError(`${f.name} is already in the library at ${e.body.path}; that file is used.`);
-        } else setError(errorText(e));
+        } else setError(`${picked.name}: ${errorText(e)}`);
       }
     }
     await load(); setBusy(false);
@@ -520,7 +523,7 @@ function CloneDialog({ projectId, character, onClose, onSaved, addTo, onAdded }:
       </div>
       {recording && <SampleRecorder characterName={character.name} onCancel={() => setRecording(false)}
         onSave={async (f) => { setRecording(false); await upload([f]); }} />}
-      <input ref={input} type="file" accept="audio/*,.wav,.mp3" multiple hidden onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); e.target.value = ''; }} />
+      <input ref={input} type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.aif,.aiff,.caf,.webm" multiple hidden onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); e.target.value = ''; }} />
       <label className="vs-check"><input type="checkbox" checked={noise} onChange={(e) => setNoise(e.target.checked)} /> Remove background noise <span className="muted small">(may lower quality on clean samples)</span></label>
       <label className="vs-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> I have the right and the consent of the speaker to clone this voice.</label>
       <Message text={error} onClose={() => setError('')} />

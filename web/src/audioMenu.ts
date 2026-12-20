@@ -10,6 +10,7 @@ import { EarlierTakes } from './EarlierTakes.tsx';
 import { TakeInfo, takeLabel } from './TakeInfo.tsx';
 import { GenerateSub, type GeneratePreset } from './GenerateAudio.tsx';
 import type { VoiceStatus } from './voiceStatus.ts';
+import { asUploadable } from './audioConvert.ts';
 
 export function audioMenuItems(cue: Cue, o: {
   nav: NavCtx | null;
@@ -53,11 +54,11 @@ export function audioMenuItems(cue: Cue, o: {
   ];
 }
 
-/** Opens the file chooser for one audio file. */
+/** Opens the file chooser for one audio file; formats other than WAV and MP3 are converted first. */
 function pickAudioFile(onFile: (f: File) => void) {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = 'audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac,.aif,.aiff,.opus,.wma';
-  input.onchange = () => { const f = input.files?.[0]; if (f) onFile(f); };
+  input.accept = 'audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.aif,.aiff,.caf,.webm,.wma';
+  input.onchange = () => { const f = input.files?.[0]; if (f) void asUploadable(f).then(onFile, (e: Error) => window.alert(e.message)); };
   input.click();
 }

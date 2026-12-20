@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
+import { asUploadable, needsConversion } from './audioConvert.ts';
 import { formatBytes, formatDuration, formatDate } from './format.ts';
 import type { LibFile, LibFolder, LibListing, NoteItem } from './types.ts';
 import { Confirm, Dialog, MenuButton, errorText, useLocalState, Message } from './ui.tsx';
@@ -133,9 +134,10 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
   };
 
   /** A new file for an asset that exists in the list (a missing one put back). Its cues keep their clips. */
-  const reupload = async (file: LibFile, folder: string, f: File) => {
-    setInfo(''); setBusy(`Uploading ${f.name}…`); setProgress(0);
+  const reupload = async (file: LibFile, folder: string, picked: File) => {
+    setInfo(''); setBusy(`${needsConversion(picked) ? 'Converting' : 'Uploading'} ${picked.name}…`); setProgress(0);
     try {
+      const f = await asUploadable(picked);
       const r = await uploadFile<{ tasks: number }>('POST', `/api/assets/${file.id}/replace`, f, setProgress);
       forgetPeaks(file.id);
       onError('');
@@ -196,10 +198,13 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
     const all = [...files];
     const problems: string[] = [];
     for (let i = 0; i < all.length; i++) {
-      const f = all[i]!;
-      setBusy(`Uploading ${i + 1} of ${all.length}: ${f.name}`); setProgress(0);
-      try { await uploadFile('POST', `/api/projects/${projectId}/library/files?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(f.name)}`, f, setProgress); }
-      catch (e) { problems.push(`${f.name}: ${errorText(e)}`); }
+      const picked = all[i]!;
+      try {
+        if (needsConversion(picked)) { setBusy(`Converting ${i + 1} of ${all.length}: ${picked.name}`); setProgress(null); }
+        const f = await asUploadable(picked);
+        setBusy(`Uploading ${i + 1} of ${all.length}: ${f.name}`); setProgress(0);
+        await uploadFile('POST', `/api/projects/${projectId}/library/files?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(f.name)}`, f, setProgress);
+      } catch (e) { problems.push(`${picked.name}: ${errorText(e)}`); }
     }
     setBusy(''); setProgress(null);
     onError(problems.join(' · '));

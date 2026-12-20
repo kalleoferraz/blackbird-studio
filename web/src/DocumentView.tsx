@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, api, assetUrl, uploadFile } from './api.ts';
+import { asUploadable, needsConversion } from './audioConvert.ts';
 import { save as saveEdit } from './offline/outbox.ts';
 import { go, unsaved } from './App.tsx';
 import type { DocContent, DocSpot, DocGroup, NoteItem, Story } from './types.ts';
@@ -228,16 +229,17 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
   };
   const addFiles = async (files: File[]) => {
     if (readOnly) return;
-    for (const f of files) {
-      setBusy(`Uploading ${f.name}…`); setError('');
+    for (const picked of files) {
+      setBusy(`${needsConversion(picked) ? 'Converting' : 'Uploading'} ${picked.name}…`); setError('');
       try {
+        const f = await asUploadable(picked);
         const a = await uploadFile<{ id: string; path: string; kind: string }>('POST', `/api/documents/${docId}/files?name=${encodeURIComponent(f.name)}`, f);
         const name = a.path.slice(a.path.lastIndexOf('/') + 1), image = a.kind === 'image';
         if (mode === 'formatted') editor.current?.file(a.id, name, image);
         else insert(`${image ? '!' : ''}[${label(name)}](file:${a.id}) `);
         window.dispatchEvent(new Event('library-changed'));
         onSaved();
-      } catch (e) { setError(`${f.name}: ${errorText(e)}`); }
+      } catch (e) { setError(`${picked.name}: ${errorText(e)}`); }
     }
     setBusy('');
   };
