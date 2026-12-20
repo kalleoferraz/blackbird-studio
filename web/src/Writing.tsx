@@ -145,7 +145,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
     <GenerateCtx.Provider value={(cue, preset) => setGenerating({ cue, preset })}>
     <div className="writing">
       {content.scenes.map((seg, i) => (
-        <SceneBlock key={seg.id} seg={seg} index={i} total={total} segmentId={content.segment.id} chapterId={content.segment.chapterId} place={{ projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }} lanes={lanes} characters={characters} readOnly={readOnly}
+        <SceneBlock key={seg.id} seg={seg} index={i} total={total} prevScene={content.scenes[i - 1]} nextScene={content.scenes[i + 1]} segmentId={content.segment.id} chapterId={content.segment.chapterId} place={{ projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }} lanes={lanes} characters={characters} readOnly={readOnly}
           draft={draft} setDraft={setDraft} startDraft={startDraft} saveDraft={saveDraft} uploadDraft={perms.can('take.add') && online ? uploadDraft : undefined}
           call={call} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} />
       ))}
@@ -170,8 +170,8 @@ interface DraftApi {
   uploadDraft?: (file: File, text: string) => Promise<void>;
 }
 
-function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, characters, readOnly, draft, setDraft, startDraft, saveDraft, uploadDraft, call, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter }: DraftApi & {
-  seg: Scene; index: number; total: number; segmentId: string; chapterId: string; place: ScenePlace; lanes: Map<string, Lane>; characters: Character[]; readOnly: boolean; call: Call;
+function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapterId, place, lanes, characters, readOnly, draft, setDraft, startDraft, saveDraft, uploadDraft, call, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter }: DraftApi & {
+  seg: Scene; index: number; total: number; prevScene?: Scene; nextScene?: Scene; segmentId: string; chapterId: string; place: ScenePlace; lanes: Map<string, Lane>; characters: Character[]; readOnly: boolean; call: Call;
   setConfirm: (c: any) => void; setPicking: (p: { cue: Cue; colour: string } | null) => void; setRemoving: (c: Cue | null) => void; onNewCharacter: Props['onNewCharacter']; onOpenCharacter: Props['onOpenCharacter'];
 }) {
   const sceneWaiting = useOutbox().targets.has(seg.id);
@@ -227,6 +227,21 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
     if (at >= 0 && (afterId === null ? at === 0 : seg.cues[at - 1]?.id === afterId)) return; // already there
     void call('POST', `/api/cues/${id}/move`, { sceneId: seg.id, afterCueId: afterId });
   };
+  // The cue menu's Move: one place up or down in the scene, to the end of the previous scene, or to the start of the next (made when there is none).
+  const moveTo = (id: string, sceneId: string, afterCueId: string | null) => void call('POST', `/api/cues/${id}/move`, { sceneId, afterCueId });
+  const moveOf = (i: number): CueMove => {
+    const id = seg.cues[i]!.id;
+    return {
+      up: i > 0 ? () => moveTo(id, seg.id, i >= 2 ? seg.cues[i - 2]!.id : null) : undefined,
+      down: i < seg.cues.length - 1 ? () => moveTo(id, seg.id, seg.cues[i + 1]!.id) : undefined,
+      prevScene: prevScene ? () => moveTo(id, prevScene.id, prevScene.cues[prevScene.cues.length - 1]?.id ?? null) : undefined,
+      nextScene: async () => {
+        let to = nextScene?.id;
+        if (!to) to = (await call('POST', `/api/segments/${segmentId}/scenes`, {}))?.created as string | undefined;
+        if (to) moveTo(id, to, null);
+      },
+    };
+  };
   const dragOn = (e: RDragEvent) => !readOnly && dragCue.id !== null && e.dataTransfer.types.includes(CUE_DRAG);
   return (
     <section className={'scene' + (sceneWaiting ? ' waiting' : '')} data-scene-id={seg.id}
@@ -281,7 +296,7 @@ function SceneBlock({ seg, index, total, segmentId, chapterId, place, lanes, cha
               {i === 0 && !readOnly && <Gap onRecord={record} seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} before />}
               <CueBlock cue={c} lane={lanes.get(c.laneId)} characters={characters} readOnly={readOnly} call={call} isLast={i === seg.cues.length - 1}
                 around={{ above: () => add(i === 0 ? null : seg.cues[i - 1]!.id), recordAbove: record && (() => record(i === 0 ? null : seg.cues[i - 1]!.id)), split: i > 0 ? () => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: c.id }) : undefined }}
-                startDraft={() => startDraft(seg.id, c.id)} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter}
+                move={moveOf(i)} startDraft={() => startDraft(seg.id, c.id)} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter}
                 onSeek={() => nav?.store.seek({ segmentId, scene: index, ms: c.startMs })} place={{ segmentId, sceneId: seg.id, chapterId }} />
               {draftAfter(c.id)}
               {!readOnly && <Gap onRecord={record} seg={seg} afterId={c.id} canSplit={i < seg.cues.length - 1} nextId={seg.cues[i + 1]?.id} call={call} onAdd={add} last={i === seg.cues.length - 1} />}
@@ -311,10 +326,14 @@ function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onRecord, last, befo
   );
 }
 
-function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, around, drafting, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter, onSeek, place }: {
+/** A cue's moves; absent where that move is not possible. */
+interface CueMove { up?: () => void; down?: () => void; prevScene?: () => void; nextScene: () => void }
+
+function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, around, move, drafting, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter, onSeek, place }: {
   cue: Cue; lane?: Lane; characters: Character[]; readOnly: boolean; call: Call; isLast: boolean; startDraft: () => void;
   /** Adding above and splitting the scene here: the gaps between cues have these buttons on a mouse; on a phone the cue's own menu does. */
   around?: { above: () => void; recordAbove?: () => void; split?: () => void };
+  move?: CueMove;
   /** Present for a cue that only exists in the browser so far. */
   drafting?: { patch: (b: Partial<Draft>) => void; save: (text: string, more: boolean) => Promise<boolean>; cancel: () => void; upload?: (file: File, text: string) => Promise<void> };
   setConfirm: (c: any) => void; setPicking: (p: { cue: Cue; colour: string } | null) => void; setRemoving: (c: Cue | null) => void; onNewCharacter: Props['onNewCharacter']; onOpenCharacter?: Props['onOpenCharacter'];
@@ -601,7 +620,7 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
               // Enter breaks the line; Ctrl/Cmd+Enter saves and goes on to the next cue's text (on an empty draft it just drops it).
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (drafting && !text.trim()) cancel(); else void save(true); }
             }} />
-        ) : (
+        ) : !cue.text && (uploading !== null || transcribing) ? null : (
           <div className={'cue-text' + (cue.text ? '' : ' empty')} onDoubleClick={() => { clearTimeout(seekTimer.current); if (canText) setEditing(true); }}>
             {cue.text ? renderMd(cue.text, cue.type === 'speech' && !character?.isNarrator ? '— ' : '') : placeholder}</div>)}
         {uploading !== null ? (
@@ -649,6 +668,12 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
                 ...(around.recordAbove ? [{ label: 'Record cue above', disabled: !online, onClick: around.recordAbove } as MenuItem] : []),
                 { label: 'Add cue below', onClick: startDraft } as MenuItem,
                 { label: 'Split scene here', disabled: !around.split, onClick: () => around.split?.() } as MenuItem] : []),
+              ...(move && !readOnly && perms.can('script.edit') ? [{ label: 'Move', sub: (close: () => void) => <MenuList onDone={close} items={[
+                { label: 'One cue above', disabled: !move.up, onClick: () => move.up?.() },
+                { label: 'One cue below', disabled: !move.down, onClick: () => move.down?.() },
+                { label: 'To previous scene', disabled: !move.prevScene, onClick: () => move.prevScene?.() },
+                { label: 'To next scene', onClick: () => void move.nextScene() },
+              ]} /> } as MenuItem] : []),
               ...(readOnly ? [] : ['sep' as const, { label: 'Delete cue', danger: true, onClick: askDelete } as MenuItem]),
             ]}>⋯</MenuButton>}
           </>)}
