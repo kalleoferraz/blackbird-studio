@@ -543,6 +543,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     },
     onContent: (c) => { if (segmentsRef.current[c.segment.id]) onContentRef.current(c); else refreshAfterEdit(); },
     onError: setError,
+    perms,
   });
   const { recordTake } = capture;
   // A take for a cue. From the timeline the playhead runs along from the cue's start, with the other lanes sounding.

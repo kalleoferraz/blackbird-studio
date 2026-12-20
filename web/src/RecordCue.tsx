@@ -13,7 +13,7 @@ import { LiveWave } from './LiveWave.tsx';
 import { Icon, ICONS } from './NavBar.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
 import { TrimDialog, type Kept, type TrimRequest } from './TrimDialog.tsx';
-import { usePerms } from './permissions.tsx';
+import type { Perms } from './permissions.tsx';
 
 const MIN_TAKE_MS = 300;
 const MAX_BYTES = 99 * 1024 * 1024; // the server takes 100 MiB; a mono 24-bit WAV has 3 bytes per sample
@@ -49,10 +49,12 @@ type Target = { sceneId: string; afterCueId: string | null } | TakeTarget;
 /** The part of a take to keep, and the version chosen in the review (the recording itself when absent). */
 type Keep = Kept;
 
-export function useCaptureController(o: { prepare: () => boolean; onContent: (c: SegmentContent) => void; onError: (m: string) => void }) {
+export function useCaptureController(o: { prepare: () => boolean; onContent: (c: SegmentContent) => void; onError: (m: string) => void;
+  /** The member's permissions: the controller lives above the view's permissions provider, so they are passed in. */
+  perms: Perms }) {
   const latest = useRef(o); latest.current = o;
   const voice = useVoiceStatus();
-  const perms = usePerms();
+  const perms = o.perms;
   const voiceRef = useRef(voice); voiceRef.current = voice;
   // Whether a saved take is sent to ElevenLabs for its words; remembered in this browser.
   const [wanted, setWanted] = useLocalState('rs.recordTranscribe', true);
