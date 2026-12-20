@@ -1367,3 +1367,6 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .nr-row.on { border-color: var(--primary); background: var(--panel2); }
 .nr-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
 .nr-row canvas { cursor: pointer; }
+
+/* Characters tab: the filter above the grid (RightPanel.tsx). */
+.char-filter { display: flex; align-items: center; gap: 7px; margin: 0 0 12px; font-size: 13px; color: var(--muted); cursor: pointer; }

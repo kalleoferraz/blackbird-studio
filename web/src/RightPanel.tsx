@@ -169,8 +169,10 @@ export function CharacterEditor({ projectId, state, characters, readOnly, transl
   );
 }
 
-export function RightPanel({ projectId, meId, characters, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab, libFocus, onLibFocused, folded, onFold, edition }: {
+export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab, libFocus, onLibFocused, folded, onFold, edition }: {
   projectId: string; meId: string; characters: Character[]; readOnly: boolean;
+  /** The characters speaking in the scene under the playhead, with their number of cues there; null when no scene is there. */
+  sceneCast?: Map<string, number> | null;
   /** The edition shown (Bible, section 5, Editions): the Library's Edition section shows its own files. */
   edition?: Edition | null;
   onCharacters: () => void; onError: (m: string) => void;
@@ -190,7 +192,12 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
   const perms = usePerms();
   const voiceActor = perms.role === 'voice_actor';
   const isMine = (id: string) => voiceActor && perms.characterIds.includes(id);
-  const orderedCharacters = voiceActor ? [...characters.filter((c) => isMine(c.id)), ...characters.filter((c) => !isMine(c.id))] : characters;
+  const allOrdered = voiceActor ? [...characters.filter((c) => isMine(c.id)), ...characters.filter((c) => !isMine(c.id))] : characters;
+  // "Show only the ones present in current scene": those with cues in it, the most cues first (the usual order breaks ties). Remembered in this browser.
+  const [onlyScene, setOnlyScene] = useLocalState('rs.charsInScene', false);
+  const orderedCharacters = onlyScene
+    ? allOrdered.filter((c) => sceneCast?.has(c.id)).sort((a, b) => (sceneCast!.get(b.id) ?? 0) - (sceneCast!.get(a.id) ?? 0))
+    : allOrdered;
   const ownEditor = !!editor?.character && isMine(editor.character.id);
   // A translator opens any character of a translated edition, to translate its name and description only.
   const translator = perms.role === 'translator' && !!edition && !edition.isOriginal;
@@ -239,6 +246,8 @@ export function RightPanel({ projectId, meId, characters, readOnly, onCharacters
           onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />)}
       {tab === 'characters' && !(editor && editorOpen) && (
         <div className="panel-body">
+          <label className="char-filter"><input type="checkbox" checked={onlyScene} onChange={(e) => setOnlyScene(e.target.checked)} /> Show only the ones present in current scene</label>
+          {onlyScene && !orderedCharacters.length && <p className="muted small">{sceneCast ? 'No character speaks in this scene.' : 'Put the playhead in a scene of the open segment.'}</p>}
           <div className="char-grid">
             {orderedCharacters.map((c) => {
               const open = !readOnly || isMine(c.id) || translator;

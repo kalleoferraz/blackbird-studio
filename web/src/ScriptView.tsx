@@ -573,6 +573,14 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const wanted = useSyncExternalStore(sub, () => playback.wantedSegment() ?? '');
   const curCue = useSyncExternalStore(sub, () => playback.currentCueId());
   const curScene = useSyncExternalStore(sub, () => playback.currentSceneId());
+  // The characters who speak in the scene under the playhead, with their number of cues there (Characters tab, "only the ones present").
+  const sceneCast = useMemo(() => {
+    const sc = content?.scenes.find((x) => x.id === curScene);
+    if (!sc) return null;
+    const m = new Map<string, number>();
+    for (const c of sc.cues) if (c.type === 'speech' && c.characterId) m.set(c.characterId, (m.get(c.characterId) ?? 0) + 1);
+    return m;
+  }, [content, curScene]);
   // The Notes panel opens on the place the reader is at: the open segment's chapter, and the scene and cue under the playhead.
   const noteFocus = useMemo<NoteFocus>(() => {
     const seg = content?.segment;
@@ -802,7 +810,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           ))}
           {splitOn && groups.slice(1).map((_, i) => <ColumnDivider key={i} at={i + 1} onChange={setShares} />)}
         </div>
-        <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} readOnly={!!readOnly} edition={editions.find((e) => e.id === editionNow) ?? null}
+        <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} sceneCast={sceneCast} readOnly={!!readOnly} edition={editions.find((e) => e.id === editionNow) ?? null}
           onCharacters={() => { void loadCharacters(); void loadNotes(); void loadProject(); }} onError={setError} openDialog={openEditor}
           editor={dialog} allCharacters={characters}
           onCloseEditor={() => closeEditor(!!dialog?.then)}
