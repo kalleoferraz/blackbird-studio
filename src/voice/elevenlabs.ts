@@ -278,6 +278,13 @@ export class ElevenLabs {
     return (r.text ?? '').trim();
   }
 
+  /** Voice isolator: the recording with its background noise removed (the answer's format is whatever ElevenLabs sends). */
+  async isolate(audio: { name: string; data: Uint8Array; type: string }): Promise<Audio> {
+    const form = new FormData();
+    form.set('audio', new Blob([new Uint8Array(audio.data)], { type: audio.type }), audio.name);
+    return this.audio('/v1/audio-isolation', 'removing background noise', { form, timeoutMs: 300_000 });
+  }
+
   /** The voice changer: a recording spoken again in another voice. */
   async changeVoice(voiceId: string, audio: { name: string; data: Uint8Array; type: string }, o: { settings?: VoiceSettings | null; removeNoise?: boolean }, outputFormat: string): Promise<Audio> {
     const form = new FormData();

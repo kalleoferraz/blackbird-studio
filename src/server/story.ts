@@ -759,6 +759,21 @@ export function registerStoryRoutes(app: FastifyInstance): void {
   });
 
   /**
+   * "Remove background noise" in the review dialog after a recording (2026-12-20): the take, cleaned by ElevenLabs'
+   * voice isolator, sent back to the browser to compare with the original. Nothing is stored; the author saves one of the two.
+   * `cueId` for a take of an existing cue, `sceneId` for "Record cue" (the cue is made when the take is saved).
+   */
+  app.post('/api/audio-isolation', { onRequest: authenticate(), bodyLimit: MAX_UPLOAD + 4096 }, async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const [kind, id] = q.cueId ? ['cue', checkId(q.cueId)] as const : ['scene', checkId(q.sceneId)] as const;
+    const data = recordingOf(request.body);
+    const projectId = await withDb(async (db) => (await accessToEntity(db, userId(request), kind, id, { need: 'ai.generate' })).projectId);
+    const { client } = await elevenLabs(projectId);
+    const clean = await client.isolate({ name: isWav(data) ? 'take.wav' : 'take.mp3', data, type: isWav(data) ? 'audio/wav' : 'audio/mpeg' });
+    return reply.header('content-type', clean.contentType).header('cache-control', 'no-store').send(clean.data);
+  });
+
+  /**
    * "Upload file…" in a cue's audio menu (2026-12-01): an audio file from the author's computer, stored under Storyline
    * like a recording (kind U) and chosen. `name` is the file's own name, for its extension.
    */

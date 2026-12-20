@@ -12,7 +12,8 @@ import { errorText, Message, useLocalState } from './ui.tsx';
 import { LiveWave } from './LiveWave.tsx';
 import { Icon, ICONS } from './NavBar.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
-import { TrimDialog, type TrimRequest } from './TrimDialog.tsx';
+import { TrimDialog, type Kept, type TrimRequest } from './TrimDialog.tsx';
+import { usePerms } from './permissions.tsx';
 
 const MIN_TAKE_MS = 300;
 const MAX_BYTES = 99 * 1024 * 1024; // the server takes 100 MiB; a mono 24-bit WAV has 3 bytes per sample
@@ -45,12 +46,13 @@ export interface Sync {
 /** A take for an existing cue; `timeline` when it was started there. */
 export interface TakeTarget { cueId: string; text?: string; timeline?: { text: string; sync: Sync } }
 type Target = { sceneId: string; afterCueId: string | null } | TakeTarget;
-/** The part of a take to keep. */
-interface Keep { fromMs: number; toMs: number }
+/** The part of a take to keep, and the version chosen in the review (the recording itself when absent). */
+type Keep = Kept;
 
 export function useCaptureController(o: { prepare: () => boolean; onContent: (c: SegmentContent) => void; onError: (m: string) => void }) {
   const latest = useRef(o); latest.current = o;
   const voice = useVoiceStatus();
+  const perms = usePerms();
   const voiceRef = useRef(voice); voiceRef.current = voice;
   // Whether a saved take is sent to ElevenLabs for its words; remembered in this browser.
   const [wanted, setWanted] = useLocalState('rs.recordTranscribe', true);
@@ -75,7 +77,16 @@ export function useCaptureController(o: { prepare: () => boolean; onContent: (c:
   const panel = {
     transcription: into ? undefined : { wanted, available: voice?.enabled !== false, onChange: setWanted },
     sync: into?.timeline?.sync,
-    review: { text: into ? into.timeline?.text ?? into.text ?? '' : '' },
+    review: {
+      text: into ? into.timeline?.text ?? into.text ?? '' : '',
+      // "Remove background noise" in the review: for those who may use AI, with an ElevenLabs key.
+      isolate: target && voice?.enabled && perms.can('ai.generate') ? async (wav: Blob) => {
+        const q = 'cueId' in target ? `cueId=${target.cueId}` : `sceneId=${target.sceneId}`;
+        const res = await fetch(`/api/audio-isolation?${q}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream' }, body: wav });
+        if (!res.ok) { const b = await res.json().catch(() => null) as { message?: string } | null; throw new Error(b?.message ?? `Error ${res.status}`); }
+        return res.arrayBuffer();
+      } : undefined,
+    },
     onClose: () => setTarget(null),
     save: async (take: Take, keep: Keep) => {
       if (!target) return;
@@ -118,7 +129,7 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
   transcription?: { wanted: boolean; available: boolean; onChange: (on: boolean) => void };
   sync?: Sync;
   /** Shows the take for trimming before it is saved, with the cue's text. */
-  review?: { text: string };
+  review?: { text: string; isolate?: (wav: Blob) => Promise<ArrayBuffer> };
 }) {
   const mic = useRef<MicRecorder | null>(null);
   const take = useRef<Take | null>(null);
@@ -189,10 +200,10 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
       const whole = take.current;
       let keep: Keep | null = { fromMs: 0, toMs: whole.durationMs };
       if (review) {
-        keep = await new Promise<Keep | null>((resolve) => setTrim({ take: whole, text: review.text, resolve }));
+        keep = await new Promise<Keep | null>((resolve) => setTrim({ take: whole, text: review.text, resolve, isolate: review.isolate }));
         setTrim(null);
       }
-      if (keep) await save(whole, keep); // otherwise the take was thrown away in the review
+      if (keep) await save(keep.take ?? whole, keep); // otherwise the take was thrown away in the review
       onClose();
     } catch (e) {
       setPhase('unsaved'); setMessage(`The take could not be saved: ${errorText(e)}`);
