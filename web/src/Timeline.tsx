@@ -837,9 +837,11 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
             {cuttable.map((c) => {
               const li = lanes.findIndex((l) => l.id === c.laneId);
               return li < 0 ? null : (
-                <button key={'cut' + c.id} type="button" className="tl-cut" aria-label="Split cue here" style={{ left: x(headMs), top: laneTop[li]! + 3, height: laneH[li]! - 6 }}
+                // Only the handle at the top takes clicks: the line itself lets them through to the envelope, since the first click of a
+                // double click (which adds a point) puts the playhead, and so this line, right under the pointer.
+                <button key={'cut' + c.id} type="button" className="tl-cut split" aria-label="Split cue here" style={{ left: x(headMs), top: laneTop[li]! + 3, height: laneH[li]! - 6 }}
                   onPointerDown={(e) => e.stopPropagation()} onClick={() => void runOnCue('POST', `/api/cues/${c.id}/split`, splitBody(headMs - c.startMs))}>
-                  <span className="tl-cut-tag"><SplitIcon />Split cue here</span></button>);
+                  <span className="tl-cut-grip" aria-hidden="true" /><span className="tl-cut-tag"><SplitIcon />Split cue here</span></button>);
             })}
             {mergeable.map(([a, b]) => {
               const li = lanes.findIndex((l) => l.id === a.laneId);
