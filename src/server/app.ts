@@ -13,6 +13,7 @@ import { registerProjectRoutes } from './projects.js';
 import { registerSnapshotRoutes } from './snapshots.js';
 import { registerStoryRoutes } from './story.js';
 import { registerTransferRoutes } from './transfer.js';
+import { registerUndoRoutes } from './undo.js';
 import { registerUi } from './ui.js';
 import { registerVoiceAdminRoutes } from './voice-admin.js';
 import { registerVoiceRoutes } from './voices.js';
@@ -37,6 +38,7 @@ export function buildApp(): FastifyInstance {
   registerVoiceAdminRoutes(app);
   registerTransferRoutes(app);
   registerProjectRoutes(app);
+  registerUndoRoutes(app);
   registerStoryRoutes(app);
   registerEditionRoutes(app);
   registerEditionLinkRoutes(app);

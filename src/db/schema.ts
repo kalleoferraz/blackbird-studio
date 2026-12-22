@@ -774,3 +774,26 @@ export const appliedOp = mysqlTable(
   },
   (t) => [index('applied_op_created_idx').on(t.createdAt)],
 );
+
+/**
+ * One step of the script's history, for undo and redo (src/server/undo.ts): the rows a write changed, before and after
+ * (gzipped JSON), with the audio files it brought or removed. Only its author undoes it; old steps are erased.
+ */
+export const undoStep = mysqlTable(
+  'undo_step',
+  {
+    id: ulid('id').primaryKey(),
+    userId: ulid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    editionId: ulid('edition_id'), // null: a note on the media project
+    need: asciiVarchar('need', { length: 40 }).notNull(), // the permission the write needed
+    data: mediumBlob('data').notNull(),
+    undone: boolean('undone').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('undo_step_project_idx').on(t.projectId, t.createdAt)],
+);

@@ -64,6 +64,7 @@ import {
 import { LEVEL_MAX_DB, LEVEL_MIN_DB, PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, cleanPoints } from '../shared/audio-settings.js';
 import { HttpError, asBody, badRequest, optBool, optInt, optString, reqString } from './http.js';
 import { checkBase, claimOp, givenId, idFor } from './offline.js';
+import { recordSegment, recordStory, undoNote } from './undo.js';
 
 const MAX_NUMBERED = 99;
 const MAX_INTRODUCTORY = 26;
@@ -238,7 +239,9 @@ export function registerStoryRoutes(app: FastifyInstance): void {
           editionId = await editionOfEntity(tx, kind, id, projectId);
         }
         const storyline = await storylineState(tx, projectId);
+        const step = await recordStory(tx, request, { projectId, editionId, need, kind, id });
         const extra = (await fn(tx, projectId, editionId)) ?? {};
+        await step.done(tx, extra);
         // A new title or order renames the Storyline folders with it.
         const folders = await renameStorylineFolders(tx, projectId, storyline);
         putBack = folders;
@@ -436,7 +439,9 @@ export function registerStoryRoutes(app: FastifyInstance): void {
           .where(eq(cue.id, id))
           .limit(1))[0]!.s;
       }
+      const step = await recordSegment(tx, request, segmentId, { projectId: access.projectId, editionId: await editionOfEntity(tx, 'segment', segmentId, access.projectId), need, kind, id });
       const extra = (await fn(tx, segmentId, (u) => undos.push(u))) ?? {};
+      await step.done(tx, extra);
       // The takes follow their scenes' folders.
       if (placeTakes) putBack = (await placeStorylineTakes(tx, access.projectId, segmentId)).undo;
       await touchProject(tx, access.projectId, userId(request));
@@ -741,6 +746,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (loudness) await saveLoudness(stored.asset.id, loudness);
     // Before the encoding starts: the worker adds to the media info it finds.
     if (capture) await withDb((db) => db.update(asset).set({ mediaInfo: { ...((stored.asset.mediaInfo ?? {}) as Record<string, unknown>), capture } }).where(eq(asset.id, stored.asset.id)));
+    if (!stored.duplicate) undoNote(request, { made: [stored.asset.id] });
     if (stored.asset.status === 'pending') kickAudioJobs(request.log as Parameters<typeof kickAudioJobs>[0]);
     const level = await autoLevel(projectId, id, loudness);
     return segmentWrite(request, 'cue', id, async (tx) => {
@@ -860,6 +866,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const loudness = await measureBytes(made.data);
     const stored = await withDb((db) => storeFile(db, { projectId, folder, name, data: made.data, only: ['audio'], maxBytes: MAX_UPLOAD }));
     if (loudness) await saveLoudness(stored.asset.id, loudness);
+    if (!stored.duplicate) undoNote(request, { made: [stored.asset.id] });
     if (stored.asset.status === 'pending') kickAudioJobs(request.log as Parameters<typeof kickAudioJobs>[0]);
     const level = await autoLevel(projectId, id, loudness);
     return segmentWrite(request, 'cue', id, async (tx) => {
@@ -1053,6 +1060,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       });
       const loudness = await measureBytes(v.data);
       const st = await withDb((db) => storeFile(db, { projectId, folder, name, data: v.data, only: ['audio'], maxBytes: MAX_UPLOAD }));
+      if (!st.duplicate) undoNote(request, { made: [st.asset.id] });
       if (loudness) await saveLoudness(st.asset.id, loudness);
       kept.push({ v, assetId: st.asset.id, path: st.asset.path, level: await autoLevel(projectId, id, loudness) });
     }
@@ -1103,6 +1111,13 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const withAsset = (request.query as Record<string, unknown>).deleteAsset === '1';
     const cueId = await cueOfClip(id);
     let gone: AssetRow | null = null;
+    if (withAsset) { // the file's other takes go too, wherever they are
+      const others = await withDb(async (db) => {
+        const held = (await db.select({ a: clip.assetId }).from(clip).where(eq(clip.id, id)).limit(1))[0];
+        return held ? db.select({ s: scene.segmentId }).from(clip).innerJoin(cue, eq(cue.id, clip.cueId)).innerJoin(scene, eq(scene.id, cue.sceneId)).where(eq(clip.assetId, held.a)) : [];
+      });
+      undoNote(request, { segments: others.map((o) => o.s) });
+    }
     const result = await segmentWrite(request, 'cue', cueId, async (tx) => {
       const held = (await tx.select({ assetId: clip.assetId }).from(clip).where(eq(clip.id, id)).limit(1))[0];
       // A file another edition uses, or one this take only points at, never leaves the library from here.
@@ -1121,6 +1136,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       await tx.delete(clip).where(eq(clip.assetId, a.id)); // only alternatives can be left (see usageOf)
       await tx.delete(asset).where(eq(asset.id, a.id));
       gone = a;
+      undoNote(request, { trashed: [a.id] });
       return { assetDeleted: true };
     }, false, 'take.edit');
     if (gone) { const g: AssetRow = gone; await withDb((db) => trashFile(db, g, userId(request))).catch((e) => request.log.error(e)); }

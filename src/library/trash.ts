@@ -138,9 +138,9 @@ export async function trashListing(q: Q, projectId: string) {
 }
 
 let timer: NodeJS.Timeout | null = null;
-/** At start and every 15 minutes: expired files are erased. */
-export async function startTrashSweep(log?: Log): Promise<void> {
-  const sweep = () => withDb((db) => eraseExpired(db))
+/** At start and every 15 minutes: expired files are erased (`also`: other old things to forget). */
+export async function startTrashSweep(log?: Log, also?: (q: Q) => Promise<void>): Promise<void> {
+  const sweep = () => withDb(async (db) => { await also?.(db); return eraseExpired(db); })
     .then((n) => { if (n) log?.info({ files: n }, 'Expired files erased from the Trash'); })
     .catch((e) => log?.error({ err: e }, 'The Trash could not be swept'));
   await sweep();

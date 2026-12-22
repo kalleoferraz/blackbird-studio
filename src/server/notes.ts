@@ -17,6 +17,7 @@ import { accessTo, accessToEntity, checkId, forbiddenFor, projectOf, type Access
 import { OWN_PERMISSIONS, type Permission } from '../shared/permissions.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
+import { recordNote } from './undo.js';
 import { REF_FIELDS, documentKeys, useReference } from './references.js';
 
 export const NOTE_TEXT_MAX = 20000;
@@ -276,7 +277,9 @@ export function registerNoteRoutes(app: FastifyInstance): void {
         target = await resolveTarget(tx, projectId, body.target);
       }
       await accessForNote(tx, request.account!.id, projectId, NOTE_PERMISSION[type], target);
+      const step = await recordNote(tx, request, { projectId, need: NOTE_PERMISSION[type], id: body.replyTo ? checkId(body.replyTo) : null });
       const id = await createNote(tx, projectId, request.account!.id, 'user', body);
+      await step.done(tx, { created: id });
       await touchProject(tx, projectId, request.account!.id);
       return (await loadView(tx, eq(note.id, id)))[0]!;
     });
@@ -294,6 +297,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
         throw new HttpError(403, 'not_author', 'Only the author can edit a note.');
       }
       if ('type' in body || 'target' in body || 'replyTo' in body) throw badRequest('immutable', 'The type and the target of a note do not change.');
+      const step = await recordNote(tx, request, { projectId: current.projectId, need: NOTE_PERMISSION[current.rootNoteId ? 'comment' : current.type], id });
       const set: Partial<typeof note.$inferInsert> = { editedAt: new Date() };
       const isReference = current.type === 'reference';
       if (isReference) {
@@ -307,6 +311,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
         if ('textMd' in body) set.textMd = reqString(body, 'textMd', NOTE_TEXT_MAX);
       }
       await tx.update(note).set(set).where(eq(note.id, id));
+      await step.done(tx, {});
       await touchProject(tx, current.projectId, request.account!.id);
       return (await loadView(tx, eq(note.id, id)))[0]!;
     });
@@ -323,6 +328,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       if (current.authorKind !== 'user') throw new HttpError(403, 'not_author', 'This note cannot be deleted.');
       if (current.deletedAt) return { ok: true, tombstone: true };
       const replies = await tx.select({ id: note.id }).from(note).where(eq(note.rootNoteId, id)).limit(1);
+      const step = await recordNote(tx, request, { projectId: current.projectId, need: mine ? NOTE_PERMISSION[current.rootNoteId ? 'comment' : current.type] : 'notes.deleteOthers', id });
       let tombstone = false;
       if (replies[0]) {
         await tx
@@ -333,6 +339,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       } else {
         await tx.delete(note).where(eq(note.id, id));
       }
+      await step.done(tx, {});
       await touchProject(tx, current.projectId, request.account!.id);
       return { ok: true, tombstone };
     });
@@ -347,10 +354,12 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       const current = await noteRow(tx, id);
       await accessForNote(tx, request.account!.id, current.projectId, 'notes.check', await targetOfNote(tx, current));
       if (current.type !== 'task' || current.deletedAt || current.rootNoteId) throw badRequest('not_a_task', 'Only a task can be checked.');
+      const step = await recordNote(tx, request, { projectId: current.projectId, need: 'notes.check', id });
       await tx
         .update(note)
         .set(done ? { doneAt: new Date(), doneByUserId: request.account!.id } : { doneAt: null, doneByUserId: null })
         .where(eq(note.id, id));
+      await step.done(tx, {});
       await touchProject(tx, current.projectId, request.account!.id);
       return (await loadView(tx, eq(note.id, id)))[0]!;
     });
