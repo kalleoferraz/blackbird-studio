@@ -716,7 +716,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       <header className="topbar" ref={headerRef}>
         <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
         <a className="topbar-title" href={`#/p/${projectId}`} title={project.title}>{project.title}</a><OnlineSign />
-        {project.subtitle && <span className="topbar-sub" title={project.subtitle}>{project.subtitle}</span>}<span className="grow" />
+        <span className="grow" />
         {viewOnly && <span className="muted small">view only</span>}
         {editionPicker}
         <MenuButton className="m-menu" title="Menu" items={[

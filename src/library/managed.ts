@@ -13,6 +13,9 @@ export const CHARACTERS = 'Characters';
 export const MANAGED_ROOTS = [STORYLINE, CHARACTERS] as const;
 /** The uploads of documents, one folder per group. It exists once something was uploaded. */
 export const DOCUMENTS = 'Documents';
+/** Deleted files waiting to be erased (src/library/trash.ts). Not part of the library's own folders. */
+export const TRASH = 'Trash';
+export const isTrash = (p: string) => p.toLowerCase() === TRASH.toLowerCase() || p.toLowerCase().startsWith(TRASH.toLowerCase() + '/');
 export const isDocumentsRoot = (p: string) => p.toLowerCase() === DOCUMENTS.toLowerCase();
 
 const lower = (s: string) => s.toLowerCase();

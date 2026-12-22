@@ -12,7 +12,8 @@ import { checkBase, claimOp, givenId, idFor } from './offline.js';
 import { touchProject } from '../db/touch.js';
 import { asset, clip, document, documentGroup, note } from '../db/schema.js';
 import { kickAudioJobs } from '../audio/jobs.js';
-import { MAX_UPLOAD, assetsUnder, cleanFileName, dirOf, freeName, join, moveAsset, removeFiles, renameDerived, storeFile, type AssetRow } from '../library/files.js';
+import { MAX_UPLOAD, assetsUnder, cleanFileName, dirOf, freeName, join, moveAsset, renameDerived, storeFile, type AssetRow } from '../library/files.js';
+import { trashFile } from '../library/trash.js';
 import { documentFolder } from '../library/managed.js';
 import { DEFAULT_GROUPS, documentLinksOf, fileIdsIn, headingsOf } from '../shared/documents.js';
 import { releaseDocumentSources } from './references.js';
@@ -121,13 +122,13 @@ async function filesIn(q: Q, projectId: string, text: string, folder: string): P
 }
 
 /** After documents are gone: removes those of their files nothing else uses. */
-async function removeUnused(q: Q, projectId: string, files: AssetRow[]): Promise<number> {
+async function removeUnused(q: Q, projectId: string, files: AssetRow[], userId: string): Promise<number> {
   const used = await usageOf(q, projectId, files.map((a) => a.id));
   let n = 0;
   for (const a of files.filter((f) => !used.has(f.id))) {
     await q.delete(clip).where(eq(clip.assetId, a.id)); // only alternatives can be left (see usageOf)
     await q.delete(asset).where(eq(asset.id, a.id));
-    await removeFiles(a);
+    await trashFile(q, a, userId);
     n++;
   }
   return n;
@@ -214,7 +215,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
       return { projectId: access.projectId, folder, files };
     });
     return withDb(async (db) => {
-      const removedFiles = await removeUnused(db, done.projectId, done.files);
+      const removedFiles = await removeUnused(db, done.projectId, done.files, request.account!.id);
       await blobStore().removeEmptyDir(done.projectId, done.folder);
       return { removedFiles, ...(await tree(db, done.projectId)) };
     });
@@ -311,7 +312,7 @@ export function registerDocumentRoutes(app: FastifyInstance): void {
       return { projectId: access.projectId, folder, files };
     });
     return withDb(async (db) => {
-      const removedFiles = await removeUnused(db, done.projectId, done.files);
+      const removedFiles = await removeUnused(db, done.projectId, done.files, request.account!.id);
       await blobStore().removeEmptyDir(done.projectId, done.folder);
       return { removedFiles, ...(await tree(db, done.projectId)) };
     });

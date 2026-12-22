@@ -1,15 +1,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, count, eq, inArray, isNotNull, like, ne, or } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
-import { asset, assetPeaks, chapter, character, clip, cue, document, documentGroup, edition, note, project, scene, segment } from '../db/schema.js';
+import { asset, assetPeaks, trashedFile, chapter, character, clip, cue, document, documentGroup, edition, note, project, scene, segment } from '../db/schema.js';
 import { clearCover, uploadCover, useEarlierCover, EARLIER_COVER } from '../library/covers.js';
 import {
-  MAX_PICTURE, MAX_UPLOAD, assetsUnder, checkFolder, cleanFileName, findByHash, extensionOf, freeName, join, moveAsset, removeFiles, renameDerived, replaceFile, sha256, splitName, storeFile,
+  MAX_PICTURE, MAX_UPLOAD, assetsUnder, checkFolder, cleanFileName, findByHash, extensionOf, freeName, join, moveAsset, renameDerived, replaceFile, sha256, splitName, storeFile,
   type AssetRow,
 } from '../library/files.js';
+import { TRASH_HOURS_MAX, eraseTrashed, restoreFile, trashFile, trashListing, trashRow } from '../library/trash.js';
 import { kickAudioJobs, retryAudio } from '../audio/jobs.js';
 import { blobStore, cleanPath, PATH_MAX } from '../storage/blob-store.js';
-import { CHARACTERS, DOCUMENTS, MANAGED_ROOTS, VOICE_SAMPLES, documentFolder, isCharactersRoot, isDocumentsRoot, isStoryline, pictureFolder } from '../library/managed.js';
+import { CHARACTERS, DOCUMENTS, MANAGED_ROOTS, TRASH, VOICE_SAMPLES, documentFolder, isCharactersRoot, isDocumentsRoot, isStoryline, isTrash, pictureFolder } from '../library/managed.js';
 import { fileIdsIn } from '../shared/documents.js';
 import { storylineName, takeKind } from '../library/storyline.js';
 import { touchProject } from '../db/touch.js';
@@ -100,10 +101,10 @@ async function managedNames(q: Q, projectId: string) {
 
 /** Folders the app manages: nothing can be uploaded to, created in or removed from Storyline or the Characters root. */
 function lockedForWrite(folder: string): boolean {
-  return isStoryline(folder) || isCharactersRoot(folder);
+  return isStoryline(folder) || isCharactersRoot(folder) || isTrash(folder);
 }
 function lockedForDelete(folder: string, managed: { characters: string[]; documents: string[] }): boolean {
-  if (isStoryline(folder) || isCharactersRoot(folder) || isDocumentsRoot(folder)) return true;
+  if (isStoryline(folder) || isCharactersRoot(folder) || isDocumentsRoot(folder) || isTrash(folder)) return true;
   if (managed.documents.some((d) => lower(d) === lower(folder))) return true; // the folder of a group of documents
   const characterDirs = managed.characters;
   const parts = lower(folder).split('/');
@@ -224,6 +225,8 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
         if (i > 0) addFolder(rest.slice(0, i));
       }
       for (const d of await blobStore().listDirs(projectId, folder)) addFolder(d);
+      // The Trash has its own section in the Library; it is hidden here unless files of the library lie in a folder of that name.
+      if (!folder && !rows.some((a) => isTrash(a.path))) names.delete(lower(TRASH));
       if (!folder) {
         // The managed folders are named first, so their spelling wins over any older one on disk or in the rows.
         MANAGED_ROOTS.forEach((n) => names.set(lower(n), n));
@@ -283,7 +286,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
       const rows = await assetsUnder(db, projectId, parent);
       const taken = new Set([...siblings, ...rows.map((a) => a.path.slice(parent ? parent.length + 1 : 0).split('/')[0]!)].map(lower));
       if (!parent) {
-        MANAGED_ROOTS.forEach((n) => taken.add(lower(n)));
+        [...MANAGED_ROOTS, TRASH].forEach((n) => taken.add(lower(n)));
       }
       if (taken.has(lower(name))) throw new HttpError(409, 'name_taken', 'A file or folder with that name already exists here.');
       await blobStore().mkdir(projectId, path);
@@ -315,6 +318,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
         await db.delete(clip).where(inArray(clip.assetId, rows.map((a) => a.id)));
         await db.delete(asset).where(inArray(asset.id, rows.map((a) => a.id)));
       }
+      for (const a of rows) await trashFile(db, a, request.account!.id);
       await blobStore().removeDir(projectId, folder);
       if (rows.length > 0) await touchProject(db, projectId, request.account!.id);
       return { ok: true, removedFiles: rows.length };
@@ -340,7 +344,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
       const rows = await assetsUnder(db, projectId, parent);
       const taken = new Set([...siblings, ...rows.map((a) => a.path.slice(parent ? parent.length + 1 : 0).split('/')[0]!)].map(lower));
       if (!parent) {
-        MANAGED_ROOTS.forEach((n) => taken.add(lower(n)));
+        [...MANAGED_ROOTS, TRASH].forEach((n) => taken.add(lower(n)));
       }
       taken.delete(lower(from.slice(parent ? parent.length + 1 : 0)));
       if (taken.has(lower(name))) throw new HttpError(409, 'name_taken', 'A file or folder with that name already exists here.');
@@ -433,7 +437,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
       const row = (await db.select().from(asset).where(eq(asset.id, id)).limit(1))[0];
       if (!row) throw new HttpError(404, 'not_found');
       await accessTo(db, request.account!.id, row.projectId, { edit: true });
-      const r = await replaceFile(db, row, data);
+      const r = await replaceFile(db, row, data, request.account!.id);
       await touchProject(db, row.projectId, request.account!.id);
       return r;
     });
@@ -453,7 +457,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
       if (usage) throw new HttpError(409, 'in_use', `Used by ${usage.join(', ')}.`, { usage });
       await db.delete(clip).where(eq(clip.assetId, id)); // only alternatives can be left (see usageOf)
       await db.delete(asset).where(eq(asset.id, id));
-      await removeFiles(a);
+      await trashFile(db, a, request.account!.id);
       await touchProject(db, a.projectId, request.account!.id);
       return { ok: true };
     });
@@ -651,6 +655,59 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
     });
   });
 
+  // ---- the Trash ----------------------------------------------------------------------
+
+  app.get('/api/projects/:id/trash', auth, async (request) => {
+    const projectId = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      await accessTo(db, request.account!.id, projectId, { edit: true });
+      return trashListing(db, projectId);
+    });
+  });
+
+  /** How long deleted files are kept, in hours; it counts for the files already there too. */
+  app.put('/api/projects/:id/trash', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const projectId = checkId((request.params as { id: string }).id);
+    const hours = asBody(request.body).hours;
+    if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 1 || hours > TRASH_HOURS_MAX) throw badRequest('invalid_hours');
+    return withDb(async (db) => {
+      await accessTo(db, request.account!.id, projectId, { edit: true });
+      await db.update(project).set({ trashHours: hours }).where(eq(project.id, projectId));
+      return trashListing(db, projectId);
+    });
+  });
+
+  app.delete('/api/projects/:id/trash', auth, async (request) => {
+    const projectId = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      await accessTo(db, request.account!.id, projectId, { edit: true });
+      await eraseTrashed(db, await db.select().from(trashedFile).where(eq(trashedFile.projectId, projectId)));
+      return trashListing(db, projectId);
+    });
+  });
+
+  app.delete('/api/trash/:id', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const t = await trashRow(db, id);
+      await accessTo(db, request.account!.id, t.projectId, { edit: true });
+      await eraseTrashed(db, [t]);
+      return trashListing(db, t.projectId);
+    });
+  });
+
+  app.post('/api/trash/:id/restore', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => {
+      const t = await trashRow(db, id);
+      await accessTo(db, request.account!.id, t.projectId, { edit: true });
+      const a = await restoreFile(db, t);
+      await touchProject(db, t.projectId, request.account!.id);
+      if (a.status === 'pending') kickAudioJobs(request.log);
+      return { restored: { id: a.id, path: a.path }, ...(await trashListing(db, t.projectId)) };
+    });
+  });
+
   // ---- character placeholder: Characters/profile_placeholder.<ext>, shown faded for characters without a picture -----
 
   app.put('/api/projects/:id/character-placeholder', upload(MAX_PICTURE + 4096), async (request) => {
@@ -667,7 +724,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
       const dup = await findByHash(db, projectId, sha256(data));
       if (dup && old.some((o) => o.id === dup.id)) return { assetId: dup.id, changed: false };
       if (dup) throw new HttpError(409, 'already_in_library', `This image is already in the library at ${dup.path}. Rename or move it to Characters/${stem}${splitName(dup.path).ext} yourself, or choose another image.`, { path: dup.path });
-      for (const o of old) { await db.delete(asset).where(eq(asset.id, o.id)); await removeFiles(o); }
+      for (const o of old) { await db.delete(asset).where(eq(asset.id, o.id)); await trashFile(db, o, request.account!.id); }
       const stored = await storeFile(db, { projectId, folder: CHARACTERS, name: stem + ext, data, only: ['image'], maxBytes: MAX_PICTURE, exactName: true });
       await touchProject(db, projectId, request.account!.id);
       return { assetId: stored.asset.id, changed: true };
@@ -711,7 +768,7 @@ export function registerLibraryRoutes(app: FastifyInstance): void {
         }
         if (earlier.length) {
           await db.update(character).set({ pictureAssetId: null }).where(eq(character.id, id)); // the picture points at the file with a restricting reference
-          for (const e of earlier) { await db.delete(asset).where(eq(asset.id, e.id)); await removeFiles(e); }
+          for (const e of earlier) { await db.delete(asset).where(eq(asset.id, e.id)); await trashFile(db, e, request.account!.id); }
         }
         const stored = await storeFile(db, {
           projectId: access.projectId, folder: dir, name: 'Profile' + splitName(cleanFileName(name)).ext, data, only: ['image'], maxBytes: MAX_PICTURE, exactName: true,

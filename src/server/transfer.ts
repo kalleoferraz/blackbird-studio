@@ -1,3 +1,4 @@
+import { isTrash } from '../library/managed.js';
 import { REVIEWS, type Review, type ReviewInfo } from '../shared/review.js';
 import { editionFolderName } from './edition-routes.js';
 import { characterTextsIn, createOriginalEdition, editionsOf, resolveEdition, voiceIn } from './editions.js';
@@ -905,7 +906,9 @@ export function registerTransferRoutes(app: FastifyInstance): void {
       const row = (await db.select({ t: project.title, f: project.repoFolder }).from(project).where(eq(project.id, id)).limit(1))[0]!;
       return { bundle: b, title: row.t, folder: row.f };
     });
-    const files = await blobStore().listFiles(id);
+    // Files in the Trash stay out of the export.
+    const listed = new Set((bundle.assets as { path: string }[]).map((a) => a.path.toLowerCase()));
+    const files = (await blobStore().listFiles(id)).filter((f) => !isTrash(f) || listed.has(f.toLowerCase()));
     if (files.some((f) => f.toLowerCase() === PROJECT_FILE)) {
       throw new HttpError(409, 'name_clash', 'The library has a file named project.json in its root, which the export needs for the project itself. Rename that file first.');
     }
@@ -982,7 +985,7 @@ export function registerTransferRoutes(app: FastifyInstance): void {
       const place = isMaster ? a.path : a.lightweightPath!;
       // The zip's file is chosen over the one already there: it becomes the asset's file (see replaceFile).
       if (replace && isMaster && (await store.size(id, a.path)) !== null) {
-        const r = await replaceFile(db, a, data);
+        const r = await replaceFile(db, a, data, request.account!.id);
         await touchProject(db, id, request.account!.id);
         return { outcome: 'replaced' as const, kind: 'master' as const, assetId: a.id, path: a.path, complete: true, fit: r.changed ? r.asset : null };
       }

@@ -112,7 +112,7 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
         <div className="row-item"><NameInput value="" max={80} onDone={(v) => { setEditing(null); if (v) void run(() => api('POST', `/api/projects/${projectId}/document-groups`, { name: v })); }} /></div>
       ) : <button className="add-chapter" title="Add group" onClick={() => setEditing('new-group')}><PlusIcon /></button>)}
       {removal && <Confirm title={removal.title} message={removal.message} confirmLabel="Delete" danger onClose={() => setRemoval(null)}
-        extra={removal.offerFiles ? <label className="check"><input type="checkbox" checked={withFiles} onChange={(e) => setWithFiles(e.target.checked)} /> Also delete uploaded files that nothing else uses</label> : undefined}
+        extra={removal.offerFiles ? <label className="check"><input type="checkbox" checked={withFiles} onChange={(e) => setWithFiles(e.target.checked)} /> Also move uploaded files that nothing else uses to the Trash</label> : undefined}
         onConfirm={async () => {
           const r = removal;
           const done = await run(() => api('DELETE', `${r.url}${withFiles ? '&files=1' : ''}`));

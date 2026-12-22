@@ -291,7 +291,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
                   ...(file.status === 'failed' && !readOnly ? [{ label: 'Retry encoding', onClick: () => void retry(file, l.folder) }] : []),
                   ...(readOnly ? [] : [{ label: 'Rename…', onClick: () => setRenamingFile(file) }]),
                   ...(readOnly ? [] : [{ label: 'Add note…', onClick: () => notes.add({ kind: 'asset', id: file.id }, `file “${file.name}”`) }]),
-                  ...(readOnly ? [] : ['sep' as const, { label: 'Delete…', danger: true, disabled: !!file.usage?.length, hint: file.usage?.length ? 'in use' : undefined, onClick: () => setRemoveFile(file) }]),
+                  ...(readOnly ? [] : ['sep' as const, { label: 'Move to Trash…', danger: true, disabled: !!file.usage?.length, hint: file.usage?.length ? 'in use' : undefined, onClick: () => setRemoveFile(file) }]),
                 ]}>⋯</MenuButton>
               </div>))}
           </>) : <div className="muted small" style={{ paddingLeft: (depth + 1) * 14 + 30 }}>Loading…</div>)}
@@ -367,20 +367,20 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
         onAssetChanged();
       }} />}
 
-      {removeFile && <Confirm title="Delete file" danger confirmLabel="Delete" message={`Delete ${removeFile.name} from the library? This cannot be undone.`}
+      {removeFile && <Confirm title="Move to Trash" danger confirmLabel="Move to Trash" message={`Move ${removeFile.name} to the Trash? You can restore it from there until it is erased.`}
         onConfirm={async () => {
-          try { await api('DELETE', `/api/assets/${removeFile.id}`); await reloadOpen(); onAssetChanged(); } catch (e) { onError(errorText(e)); }
+          try { await api('DELETE', `/api/assets/${removeFile.id}`); window.dispatchEvent(new Event(LIBRARY_CHANGED)); onAssetChanged(); } catch (e) { onError(errorText(e)); }
         }} onClose={() => setRemoveFile(null)} />}
 
-      {removeFolder && <Confirm title="Delete folder" danger confirmLabel={removeFolder.nonEmpty ? 'Delete everything' : 'Delete'}
-        message={removeFolder.nonEmpty ? `${removeFolder.folder.name} is not empty. Delete it with everything inside? This cannot be undone.`
+      {removeFolder && <Confirm title="Delete folder" danger confirmLabel={removeFolder.nonEmpty ? 'Move files to Trash' : 'Delete'}
+        message={removeFolder.nonEmpty ? `${removeFolder.folder.name} is not empty. Delete the folder and move its files to the Trash?`
           : `Delete the folder ${removeFolder.folder.name}?`}
         onConfirm={async () => {
           try {
             await api('DELETE', `/api/projects/${projectId}/library/folders?path=${encodeURIComponent(removeFolder.folder.path)}&recursive=1`);
             const gone = removeFolder.folder.path;
             const next = open.filter((o) => o !== gone && !o.startsWith(gone + '/'));
-            setOpen(next); await reloadOpen([rootFolder.path, ...next]); onAssetChanged();
+            setOpen(next); await reloadOpen([rootFolder.path, ...next]); window.dispatchEvent(new Event(LIBRARY_CHANGED)); onAssetChanged();
           } catch (e) { onError(errorText(e)); }
         }} onClose={() => setRemoveFolder(null)} />}
     </div>

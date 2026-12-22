@@ -15,7 +15,8 @@ import { dropTake, generateForCue, holdTake, pendingTake, spokenText, type Gener
 import { parseVoiceSettings } from '../voice/character-voice.js';
 import { MAX_VARIATIONS, dropVariation, generateVariations, parseSfxSettings, saveSfxSettings, sfxSettings, variation } from '../voice/sfx.js';
 import { kickAudioJobs } from '../audio/jobs.js';
-import { MAX_UPLOAD, removeFiles, storeFile, type AssetRow } from '../library/files.js';
+import { MAX_UPLOAD, storeFile, type AssetRow } from '../library/files.js';
+import { trashFile } from '../library/trash.js';
 import { usageOf } from './library.js';
 import { chapterIndexLabel } from '../library/managed.js';
 import { storylineName, takeKind } from '../library/storyline.js';
@@ -1074,7 +1075,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     return result;
   });
 
-  // Takes the clip off its cue. With `?deleteAsset=1` the file goes from the library and the disk too, unless
+  // Takes the clip off its cue. With `?deleteAsset=1` the file goes from the library to the Trash too, unless
   // something else still uses it (another cue, a note, a picture): then it stays, and `assetKept` says why.
   /** The editions other than the take's own that use its file, and whether the take is a pointer (its file belongs elsewhere). */
   async function fileElsewhere(q: Q, clipId: string): Promise<{ pointer: boolean; editions: string[] }> {
@@ -1122,7 +1123,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       gone = a;
       return { assetDeleted: true };
     }, false, 'take.edit');
-    if (gone) await removeFiles(gone).catch((e) => request.log.error(e));
+    if (gone) { const g: AssetRow = gone; await withDb((db) => trashFile(db, g, userId(request))).catch((e) => request.log.error(e)); }
     return result;
   });
 

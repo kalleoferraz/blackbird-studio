@@ -6,7 +6,7 @@ import { Dialog, errorText } from './ui.tsx';
 
 /**
  * "Remove audio" on a cue, or "Remove take" in a take's info (the cue passed with that take as its clipId): the take comes off the cue, and the person says whether the file should also leave
- * the library (and the disk). The default is to keep it in the library.
+ * the library (to the Trash). The default is to keep it in the library.
  */
 export function RemoveAudioDialog({ cue, onContent, onError, onClose }: {
   cue: Cue; onContent: (c: SegmentContent) => void; onError: (m: string) => void; onClose: () => void;
@@ -30,13 +30,13 @@ export function RemoveAudioDialog({ cue, onContent, onError, onClose }: {
   };
   return (
     <Dialog title="Remove take" onClose={onClose}>
-      <p>Remove <strong>{clip.name}</strong> from this cue?{kept ? '' : ' You can also delete the file from the library, which removes it from the disk too.'}</p>
+      <p>Remove <strong>{clip.name}</strong> from this cue?{kept ? '' : ' You can also move its file from the library to the Trash.'}</p>
       {kept && <p className="muted small">{elsewhere!.pointer
         ? 'This take uses a file of an earlier edition, so the file stays in the library: the take can only be removed from this cue.'
         : `The file stays in the library because other editions use it (${elsewhere!.editions.join(', ')}): the take can only be removed from this cue.`}</p>}
       <div className="row end">
         <button disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="danger solid" disabled={busy || kept} title={kept ? 'Other editions use this file' : undefined} onClick={() => void go(true)}>Remove from cue and library</button>
+        <button className="danger solid" disabled={busy || kept} title={kept ? 'Other editions use this file' : undefined} onClick={() => void go(true)}>Move file to Trash</button>
         <button className="primary" autoFocus disabled={busy} onClick={() => void go(false)}>Remove only from cue</button>
       </div>
     </Dialog>

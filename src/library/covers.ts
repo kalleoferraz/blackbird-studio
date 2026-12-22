@@ -3,8 +3,9 @@ import type { Q } from '../db/client.js';
 import { asset, project } from '../db/schema.js';
 import { HttpError } from '../server/http.js';
 import {
-  MAX_PICTURE, detect, findByHash, join, moveAsset, removeFiles, sha256, splitName, storeFile, type AssetRow,
+  MAX_PICTURE, detect, findByHash, join, moveAsset, sha256, splitName, storeFile, type AssetRow,
 } from './files.js';
+import { trashFile } from './trash.js';
 
 export const EARLIER_COVER = /^cover_\d{8}-\d{4}\.[^./]+$/;
 
@@ -22,9 +23,9 @@ async function currentCover(q: Q, projectId: string): Promise<AssetRow | undefin
 
 /**
  * The current cover steps aside as cover_{stamp}.{ext}. If that name is taken the cover was itself set within the
- * same minute: it is deleted instead (it is used by nothing else). Returns the name it was moved to, or null.
+ * same minute: it goes to the Trash instead (it is used by nothing else). Returns the name it was moved to, or null.
  */
-async function retire(q: Q, projectId: string, current: AssetRow, now: Date): Promise<string | null> {
+async function retire(q: Q, projectId: string, current: AssetRow, now: Date, userId: string | null = null): Promise<string | null> {
   // A cover chosen from elsewhere in the library (an edition's cover) is only let go: the file stays where it is.
   if (current.path.includes('/') || !/^cover\./i.test(current.path)) {
     await q.update(project).set({ coverAssetId: null }).where(eq(project.id, projectId));
@@ -36,7 +37,7 @@ async function retire(q: Q, projectId: string, current: AssetRow, now: Date): Pr
   await q.update(project).set({ coverAssetId: null }).where(eq(project.id, projectId));
   if (takenHere) {
     await q.delete(asset).where(eq(asset.id, current.id));
-    await removeFiles(current);
+    await trashFile(q, current, userId);
     return null;
   }
   await moveAsset(q, current, target);

@@ -12,6 +12,7 @@ import { processImage } from '../images/process.js';
 import { HttpError } from '../server/http.js';
 import { blobStore, cleanPath, PATH_MAX, SEGMENT_MAX } from '../storage/blob-store.js';
 import { resizePool } from './pool.js';
+import { trashFile } from './trash.js';
 
 export type MediaKind = 'audio' | 'image' | 'video' | 'document' | 'other';
 export type AssetRow = typeof asset.$inferSelect;
@@ -272,7 +273,7 @@ export interface Replaced {
  * The new file must be the same kind of file with the same extension; an identical file is accepted too (that is how
  * a missing file is put back).
  */
-export async function replaceFile(q: Q, row: AssetRow, data: Uint8Array): Promise<Replaced> {
+export async function replaceFile(q: Q, row: AssetRow, data: Uint8Array, userId: string | null = null): Promise<Replaced> {
   if (data.byteLength === 0) throw new HttpError(400, 'empty_file', 'The file is empty.');
   if (data.byteLength > MAX_UPLOAD) throw new HttpError(413, 'too_large', `The file is larger than ${Math.round(MAX_UPLOAD / (1024 * 1024))} MB.`);
   const name = row.path.slice(row.path.lastIndexOf('/') + 1);
@@ -316,6 +317,8 @@ export async function replaceFile(q: Q, row: AssetRow, data: Uint8Array): Promis
   const blobs = blobStore();
   const lightPath = light ? join(dirOf(row.path), lightweightName(name, light.width, light.height)) : row.mediaKind === 'audio' ? row.lightweightPath : null;
   // `put` never overwrites, so what is there goes first; the derived copies are made again from the new bytes.
+  // Different bytes: the old file goes to the Trash.
+  if (hash !== row.hash) await trashFile(q, row, userId);
   await blobs.remove(row.projectId, row.path).catch(() => undefined);
   await blobs.put(row.projectId, row.path, data);
   if (row.lightweightPath) await blobs.remove(row.projectId, row.lightweightPath).catch(() => undefined);
@@ -341,7 +344,7 @@ export async function replaceFile(q: Q, row: AssetRow, data: Uint8Array): Promis
   return { asset: { ...row, ...patch } as AssetRow, changed: hash !== row.hash };
 }
 
-/** Removes the row's files from disk (the row itself is removed by the caller). */
+/** Erases the row's files from disk for good (removing an edition); deleted files otherwise go to the Trash (trash.ts). */
 export async function removeFiles(a: Pick<AssetRow, 'projectId' | 'path' | 'lightweightPath'>): Promise<void> {
   const blobs = blobStore();
   await blobs.remove(a.projectId, a.path).catch(() => undefined);

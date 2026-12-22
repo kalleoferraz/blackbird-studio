@@ -133,7 +133,7 @@ export function buildProjectJson(rows: Rows): string {
   }));
   return stableJson({
     format: 1,
-    project: omit(rows.project, ['revision', 'dirtySince', 'lastEditedAt', 'activeSessionId', 'documentsReady']),
+    project: omit(rows.project, ['revision', 'dirtySince', 'lastEditedAt', 'activeSessionId', 'documentsReady', 'trashHours']),
     characters: [...(rows.characters as Obj[])].sort((a, b) => Number(b.isNarrator) - Number(a.isNarrator) || a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map((c) => omit(c, ['projectId'])),
     chapters: tree,
     // refKey and link left the note with the references (2026-11-29).

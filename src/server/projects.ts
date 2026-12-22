@@ -13,6 +13,7 @@ import { readCoverCrop } from '../shared/cover.js';
 import { accessTo, checkId, levelOf } from './access.js';
 import { isRole, permissionsOf, strongest, type Role } from '../shared/permissions.js';
 import { authenticate } from './auth-routes.js';
+import { TRASH } from '../library/managed.js';
 import { blobStore } from '../storage/blob-store.js';
 import { createCharacter } from './characters.js';
 import { createSegment, insertCue, narratorOf } from './content.js';
@@ -273,6 +274,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
       return { ok: true };
     });
     // Files on disk go only when the author chose so; otherwise they stay in the library folder.
+    if (!deleteFiles) await blobStore().removeDir(id, TRASH).catch((e) => request.log.error(e)); // kept files do not include the Trash
     if (deleteFiles) await blobStore().removeProject(id).catch((e) => request.log.error(e));
     return result;
   });

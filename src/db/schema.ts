@@ -143,6 +143,7 @@ export const project = mysqlTable('project', {
   // ElevenLabs choices of this media project (Bible, decision log 2026-11-20); null uses the app's defaults.
   voiceModel: asciiVarchar('voice_model', { length: 64 }),
   voiceOutputFormat: asciiVarchar('voice_output_format', { length: 40 }),
+  trashHours: smallint('trash_hours', { unsigned: true }).notNull().default(24), // how long deleted files stay in the Trash
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('project_repo_folder_uq').on(t.repoFolder)]);
@@ -285,6 +286,26 @@ export const asset = mysqlTable(
     uniqueIndex('asset_project_lightweight_path_uq').on(t.projectId, t.lightweightPath), // several NULLs allowed
     index('asset_status_claimed_idx').on(t.status, t.claimedAt),
   ],
+);
+
+/** Files in a project's Trash (src/library/trash.ts): where each was, and its library row, for Restore. */
+export const trashedFile = mysqlTable(
+  'trashed_file',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    assetId: ulid('asset_id').notNull(), // the library row it had; no foreign key, that row is gone
+    originalPath: varchar('original_path', { length: 255 }).notNull(),
+    path: varchar('path', { length: 255 }).notNull(),
+    lightweightPath: varchar('lightweight_path', { length: 255 }),
+    size: bigint('size', { mode: 'number', unsigned: true }).notNull(),
+    row: json('row').$type<Record<string, unknown>>().notNull(),
+    deletedByUserId: ulid('deleted_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    deletedAt: ts('deleted_at').notNull(),
+  },
+  (t) => [index('trashed_file_project_idx').on(t.projectId, t.deletedAt), index('trashed_file_asset_idx').on(t.assetId)],
 );
 
 /**

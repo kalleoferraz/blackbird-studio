@@ -2,6 +2,7 @@ import { ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { editionParam, useEdition } from './edition.ts';
+import { BinIcon, TrashPanel, useTrash } from './Trash.tsx';
 import { LibraryPanel, type FileCue, type LibFocus } from './Library.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { CharacterNoteIcons, useNotes } from './notesContext.tsx';
@@ -293,6 +294,7 @@ function LibrarySections({ edition, characters, placeholder, libProps, focus, on
   edition: Edition | null; characters: Character[]; placeholder: string | null; libProps: LibProps; focus: LibFocus | null; onFocused: () => void;
 }) {
   const [shut, setShut] = useLocalState<string[]>(`rs.libSections.${libProps.projectId}`, []);
+  const trash = useTrash(libProps.projectId, !libProps.readOnly, libProps.onError);
   const sect = (id: string, title: ReactNode, body: ReactNode) => (
     <section className={'lib-section' + (shut.includes(id) ? ' shut' : '')} key={id}>
       <button type="button" className="lib-section-head" aria-expanded={!shut.includes(id)}
@@ -315,6 +317,8 @@ function LibrarySections({ edition, characters, placeholder, libProps, focus, on
           </summary>
           {c.folder && <CharacterFiles folder={c.folder} libProps={libProps} />}
         </details>)))}
+      {!libProps.readOnly && sect('trash', <><BinIcon />Trash{trash.list && trash.list.files.length > 0 && <span className="muted small count">{trash.list.files.length}</span>}</>,
+        <TrashPanel projectId={libProps.projectId} trash={trash} onRestored={libProps.onAssetChanged} />)}
     </div>
   );
 }
