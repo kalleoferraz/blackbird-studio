@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
-import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
+import { NEEDS_ONLINE, isOnline, useOnline } from './offline/status.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
 import { formatClock, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
 import { CHARACTER_DRAG, Confirm, Dialog, Menu, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
@@ -215,7 +215,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
     { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
     { label: 'Delete scene', danger: true, disabled: total === 1, onClick: () => setConfirm({
       title: 'Delete scene', label: 'Delete',
-      message: seg.cues.length ? `This scene has ${seg.cues.length} cue${seg.cues.length === 1 ? '' : 's'}. Are you sure you want to remove ${seg.cues.length === 1 ? 'it' : 'them'} permanently?` : 'Delete this empty scene?',
+      message: seg.cues.length ? `This scene has ${seg.cues.length} cue${seg.cues.length === 1 ? '' : 's'}. Delete the scene with ${seg.cues.length === 1 ? 'it' : 'them'}?` : 'Delete this empty scene?',
       run: async () => { await call('DELETE', `/api/scenes/${seg.id}`); } }) },
   ];
   // Dragging a cue onto another: it goes before or after that one (the half the pointer is in), in this or another scene.
@@ -496,8 +496,8 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
     ...(cue.type === 'speech' ? [{ label: 'Re-estimate from text', onClick: () => void patch({ lengthAuto: true }) } as MenuItem] : []),
     { label: 'Edit length', onClick: () => setEditLen(formatMs(cue.lengthMs)) },
   ];
-  const askDelete = () => setConfirm({
-    title: 'Delete cue', label: 'Delete', message: 'Delete this cue?', run: async () => { await call('DELETE', `/api/cues/${cue.id}`); } });
+  const askDelete = () => (isOnline() ? void call('DELETE', `/api/cues/${cue.id}`) : setConfirm({ // online, Undo brings it back
+    title: 'Delete cue', label: 'Delete', message: 'Delete this cue?', run: async () => { await call('DELETE', `/api/cues/${cue.id}`); } }));
 
   const audioMenuAll = audioMenuItems(cue, {
     nav, run: (m, u, b, p) => patch2(m, u, b, p),

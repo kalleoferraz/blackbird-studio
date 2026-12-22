@@ -3,6 +3,7 @@
 // The browser runs it, one cue at a time.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api.ts';
+import { undoGroup } from './undo/history.ts';
 import { editionParam } from './edition.ts';
 import { AudioIcon, takeShape } from './Writing.tsx';
 import { LibPlayContext } from './libplayer.ts';
@@ -78,6 +79,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
     stop.current = false; setFatal(''); setError(''); setRunning(true);
     setStates(Object.fromEntries(queue.map((id) => [id, { s: 'queued' } as State])));
     const set = (id: string, st: State) => setStates((old) => ({ ...old, [id]: st }));
+    const together = queue.length > 1 ? undoGroup(`Generate ${queue.length} speeches`) : undefined;
     const worker = async () => {
       for (;;) {
         if (stop.current) return;
@@ -85,7 +87,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
         if (!id) return;
         set(id, { s: 'running' });
         try {
-          const c = await api<SegmentContent>('POST', `/api/cues/${id}/generate/with`, { characterId: character.id, voiceDirection: direction, voiceSettings: settings, context, choose: true });
+          const c = await api<SegmentContent>('POST', `/api/cues/${id}/generate/with`, { characterId: character.id, voiceDirection: direction, voiceSettings: settings, context, choose: true }, together);
           sink?.(c);
           const fresh = c.scenes.flatMap((sc) => sc.cues).find((x) => x.id === id);
           if (fresh) setCues((old) => old && old.map((x) => x.cueId !== id ? x : { ...x, clipId: fresh.clipId,

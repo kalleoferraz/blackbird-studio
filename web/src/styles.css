@@ -1381,3 +1381,24 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .trash-row { cursor: default; align-items: flex-start; border-radius: 0; border-bottom: 1px solid var(--line); padding: 4px 0; } .trash-row .more { margin-top: 3px; }
 .trash-row .trash-text { flex: 1; min-width: 0; padding: 3px 4px; }
 .trash-row .lib-name, .trash-row .lib-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Undo and redo, right of the cloud: two flat split buttons, and the list of steps under the arrow */
+.undo-tools { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 2px; }
+.undo-btn { display: inline-flex; align-items: stretch; border-radius: 6px; }
+.undo-btn > button { display: grid; place-items: center; min-height: 0; padding: 4px 3px 4px 5px; border: 0; background: transparent; color: #D9964E; border-radius: 6px 0 0 6px; }
+.undo-btn > .undo-arrow { padding: 4px; border-radius: 0 6px 6px 0; color: var(--muted); }
+.undo-btn > button:hover:not(:disabled), .undo-btn > .undo-arrow[aria-expanded=true] { background: var(--panel2); color: var(--primary); }
+.undo-btn > button:disabled { color: var(--faint); opacity: .5; background: transparent; }
+.undo-list { position: fixed; z-index: 60; width: min(340px, calc(100vw - 16px)); display: flex; flex-direction: column; max-height: calc(100vh - 80px); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 10px 30px rgba(0,0,0,.5); overflow: hidden; outline: 0; }
+.undo-lines { overflow-y: auto; padding: 4px 0; }
+.undo-lines > button { display: block; width: 100%; min-height: 0; padding: 5px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-weight: 400; }
+.undo-lines > button.on { background: rgba(239,155,11,.22); }
+.undo-text, .undo-where { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-text { font-size: .86rem; } .undo-where { font-size: .72rem; color: var(--muted); }
+.undo-foot { min-height: 0; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--panel2); color: var(--primary); text-align: center; font-size: .84rem; }
+.undo-foot:hover { background: rgba(239,155,11,.3); }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .undo-tools { gap: 0; margin: 0 -4px; }
+  .script .topbar .undo-btn > button { min-height: 40px; padding: 4px; } .script .topbar .undo-btn > .undo-arrow { padding: 4px 6px 4px 2px; }
+  .undo-lines > button { padding: 9px 12px; } .undo-foot { padding: 13px; }
+}

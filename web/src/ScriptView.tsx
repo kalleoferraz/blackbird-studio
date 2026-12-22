@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { api, assetUrl, uploadFile } from './api.ts';
 import { save } from './offline/outbox.ts';
 import { OnlineSign } from './offline/OfflineUi.tsx';
+import { useOutbox } from './offline/outbox.ts';
+import { UndoButtons, type Undone } from './undo/UndoButtons.tsx';
 import { isOnline, useOnline } from './offline/status.ts';
 import { go, unsaved } from './App.tsx';
 import { DocumentsIndex } from './DocumentsIndex.tsx';
@@ -646,6 +648,24 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     catch (e) { setError(errorText(e)); }
   };
 
+  // Undo and redo (web/src/undo): after a step the script, its notes and the files are read again, and the place it changed is shown.
+  const { ops: waitingOps } = useOutbox();
+  const recNow = useSyncExternalStore(playback.subscribe, () => !!playback.rec);
+  const undone = (u: Undone) => {
+    refreshAfterEdit(); void loadCharacters(); reloadSegments();
+    if (u.files) window.dispatchEvent(new Event('library-changed'));
+    if (u.last.segmentId && u.last.cueId && u.segmentIds.includes(u.last.segmentId)) {
+      const { segmentId: at, cueId } = u.last;
+      void api<SegmentContent>('GET', `/api/segments/${at}`).then((c) => {
+        setContent(c);
+        if (c.scenes.some((sc) => sc.cues.some((q) => q.id === cueId))) showCue({ segmentId: at, cueId });
+      }).catch(() => undefined);
+    }
+  };
+  const undoTools = viewOnly ? null : (
+    <UndoButtons projectId={projectId} editionId={editionNow ?? null} onDone={undone} onError={setError}
+      blocked={!online ? 'Undo and redo need a connection.' : waitingOps.length ? 'Undo and redo wait until the offline edits are sent.' : recNow ? 'Stop the recording first.' : editing ? 'Save or discard the text you are editing first.' : null} />);
+
   const [integrations, setIntegrations] = useState(false);
   // The burger's counter: authors and editors see the changes since the last snapshot; a voice actor the speeches
   // still to record in this edition (microphone), a translator what is still to translate (pencil).
@@ -701,6 +721,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
           <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><div className="m-line"><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>{mview === 'script' && <OnlineSign />}</div>
             {(mview !== 'script' || viewOnly) && <span>{mview === 'script' ? (viewOnly ? 'view only' : perms.role.replace('_', ' ')) : project.title + (viewOnly ? ' · view only' : '')}</span>}</div>
+          {mview === 'script' && undoTools}
           {editionPicker}
           <MenuButton className="m-menu" title="Menu" items={mobileMenu(mview, (v) => {
               if (v === 'characters' && mview === 'characters' && dialog) closeEditor(!!dialog.then);
@@ -715,7 +736,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       ) : (
       <header className="topbar" ref={headerRef}>
         <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
-        <a className="topbar-title" href={`#/p/${projectId}`} title={project.title}>{project.title}</a><OnlineSign />
+        <a className="topbar-title" href={`#/p/${projectId}`} title={project.title}>{project.title}</a><OnlineSign />{undoTools}
         <span className="grow" />
         {viewOnly && <span className="muted small">view only</span>}
         {editionPicker}

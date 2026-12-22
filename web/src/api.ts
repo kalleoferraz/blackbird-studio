@@ -1,5 +1,6 @@
 import { keep, keptOffline, readKept } from './offline/cache.ts';
 import { reportReach } from './offline/status.ts';
+import { GROUP_HEADER, UNDO_HEADER, noteSteps } from './undo/history.ts';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public body: any) {
@@ -46,6 +47,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
     throw new ApiError(res.status, data?.error ?? 'error', data?.message ?? data?.error ?? `Error ${res.status}`, data);
   }
   if (kept) void keep(url, data);
+  if (method !== 'GET') noteSteps(res.headers.get(UNDO_HEADER), headers?.[GROUP_HEADER]);
   return data as T;
 }
 
@@ -69,7 +71,7 @@ export function uploadFile<T = any>(method: 'PUT' | 'POST', url: string, file: F
       reportReach(true);
       let data: any = null;
       try { data = JSON.parse(x.responseText); } catch { /* no body */ }
-      if (x.status >= 200 && x.status < 300) { onProgress?.(1); resolve(data as T); return; }
+      if (x.status >= 200 && x.status < 300) { onProgress?.(1); noteSteps(x.getResponseHeader(UNDO_HEADER)); resolve(data as T); return; }
       if (x.status === 401) onUnauthorized();
       reject(new ApiError(x.status, data?.error ?? 'error', data?.message ?? data?.error ?? `Error ${x.status}`, data));
     };

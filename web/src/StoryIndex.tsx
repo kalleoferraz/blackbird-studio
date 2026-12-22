@@ -45,7 +45,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
     'sep',
     { label: 'Delete', danger: true, onClick: () => {
       const cues = c.segments.reduce((n, s) => n + s.cueCount, 0);
-      setConfirm({ title: 'Delete chapter', message: `Delete "${c.title}" with ${c.segments.length} segment${c.segments.length === 1 ? '' : 's'} and ${cues} cue${cues === 1 ? '' : 's'}? This cannot be undone.`,
+      setConfirm({ title: 'Delete chapter', message: `Delete "${c.title}" with ${c.segments.length} segment${c.segments.length === 1 ? '' : 's'} and ${cues} cue${cues === 1 ? '' : 's'}?`,
         run: async () => { const s = await run(() => write('DELETE', `/api/chapters/${c.id}`));
           if (s && c.segments.some((x) => x.id === currentSegmentId)) { const first = s.chapters.flatMap((x) => x.segments)[0]; if (first) onOpenSegment(first.id); } } });
     } },
@@ -97,7 +97,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
                   { label: 'Move down', disabled: si === c.segments.length - 1, onClick: () => void run(() => write('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position + 1 })) },
                   'sep',
                   { label: 'Delete', danger: true, onClick: () => setConfirm({
-                    title: 'Delete segment', message: `Delete "${s.title}" with ${s.cueCount} cue${s.cueCount === 1 ? '' : 's'}? This cannot be undone.`,
+                    title: 'Delete segment', message: `Delete "${s.title}" with ${s.cueCount} cue${s.cueCount === 1 ? '' : 's'}?`,
                     run: async () => { const st = await run(() => write('DELETE', `/api/segments/${s.id}`));
                       if (st && s.id === currentSegmentId) { const next = st.chapters.flatMap((x) => x.segments)[0]; if (next) onOpenSegment(next.id); } } }) },
                 ]}>⋯</MenuButton>}

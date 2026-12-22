@@ -6,6 +6,7 @@ import { useNotes } from './notesContext.tsx';
 import { createPortal } from 'react-dom';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, useContext } from 'react';
 import { api, uploadFile } from './api.ts';
+import { undoGroup } from './undo/history.ts';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
 import type { Character, Clip, Cue, Lane, SegmentContent } from './types.ts';
@@ -31,7 +32,7 @@ import { AudioSliders, ENVELOPE_NAME, type AudioEdit } from './AudioSettings.tsx
 import { RemoveAudioDialog } from './RemoveAudio.tsx';
 import { DuckDialog, type DuckResult, type DuckRun } from './DuckDialog.tsx';
 import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } from './BalanceDialog.tsx';
-import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
+import { NEEDS_ONLINE, isOnline, useOnline } from './offline/status.ts';
 
 const LANE_H = 54;
 /** A finger, not a mouse: the lane of the cue being edited is taller, so its envelope points are easier to reach. */
@@ -222,19 +223,23 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       const ids = (k.multi.length ? k.multi : k.selId ? [k.selId] : []).filter((id) => k.scene.cues.some((c) => c.id === id));
       if (k.readOnly || !ids.length) return;
       e.preventDefault();
-      setDeleting(ids);
+      if (isOnline()) void deleteRef.current(ids); else setDeleting(ids); // online, Undo brings them back
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, []);
+  const deleteRef = useRef<(ids: string[]) => Promise<void>>(async () => undefined);
   const deleteCues = async (ids: string[]) => {
     try {
       let next: SegmentContent | null = null;
-      for (const id of ids) next = await api<SegmentContent>('DELETE', `/api/cues/${id}`);
+      const together = ids.length > 1 ? undoGroup(`Remove ${ids.length} cues`) : undefined;
+      for (const id of ids) next = await api<SegmentContent>('DELETE', `/api/cues/${id}`, undefined, together);
       if (next) onContent(next);
       setMulti([]); setSelId(null);
     } catch (e) { onError(errorText(e)); }
   };
+
+  deleteRef.current = deleteCues;
 
   const generic = `Scene ${scene.position}`;
   const sceneTitle = scene.label && scene.label !== generic ? `${generic} · ${scene.label}` : generic;
@@ -432,13 +437,14 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const region = compressing;
     if (!region || !analysis) return null;
     const cuts = cutsFor(analysis, laneIds, region.startMs, region.endMs);
+    const together = undoGroup('Compress lanes');
     try {
       let content2: SegmentContent | null = null;
       for (const c of heard) {
         const clip = c.clips.find((k) => k.id === c.clipId);
         if (!clip || !laneIds.includes(c.laneId)) continue;
         const pts = withCuts(clip.volumePoints, c.startMs, Math.min(c.lengthMs, clip.lengthMs), cuts, region.startMs);
-        if (pts) content2 = await api<SegmentContent>('PATCH', `/api/clips/${clip.id}`, { volumePoints: pts });
+        if (pts) content2 = await api<SegmentContent>('PATCH', `/api/clips/${clip.id}`, { volumePoints: pts }, together);
       }
       if (content2) onContent(content2);
       return content2 ? null : 'Nothing could be lowered: the selected lanes have no take there.';
