@@ -15,10 +15,10 @@ const FIELDS: { key: keyof DuckSettings; name: string; unit: string; hint: strin
   { key: 'mergeMs', name: 'Bridge gaps', unit: 'ms', hint: 'Pauses shorter than this do not let the lane come back up' },
 ];
 
-export function DuckDialog({ lane, content, run, onClose }: { lane: Lane; content: SegmentContent; run: DuckRun; onClose: () => void }) {
-  // The lanes that can be listened to: every other lane of the segment; those with no take playing yet are marked, since ducking only reacts to sound that is there.
-  const cues = content.scenes.flatMap((s) => s.cues);
-  const others = content.lanes.filter((l) => l.id !== lane.id);
+export function DuckDialog({ lane, content, sceneId, run, onClose }: { lane: Lane; content: SegmentContent; /** The scene shown in the timeline. */ sceneId: string; run: DuckRun; onClose: () => void }) {
+  // The lanes that can be listened to: the other lanes with cues in the scene shown; those with no take playing yet are marked, since ducking only reacts to sound that is there.
+  const cues = content.scenes.find((s) => s.id === sceneId)?.cues ?? [];
+  const others = content.lanes.filter((l) => l.id !== lane.id && cues.some((c) => c.laneId === l.id));
   const sounds = (l: Lane) => cues.some((c) => c.laneId === l.id && c.clipId && !c.muted);
   const isMusic = (l: Lane) => cues.filter((c) => c.laneId === l.id).every((c) => c.type === 'music');
   const [picked, setPicked] = useState<string[]>(() => others.filter((l) => !isMusic(l) && sounds(l)).map((l) => l.id));
@@ -48,7 +48,7 @@ export function DuckDialog({ lane, content, run, onClose }: { lane: Lane; conten
   return (
     <Dialog title="Automate Compression" onClose={onClose}>
       <p className="muted small">{lane.title} gives way while the lanes below play. This replaces the level envelope of its takes.</p>
-      {others.length === 0 ? <p className="muted">There is no other lane in this segment.</p> : (
+      {others.length === 0 ? <p className="muted">There is no other lane in this scene.</p> : (
         <div className="duck-lanes" role="group" aria-label="Lanes to listen to">
           {others.map((l) => (
             <label key={l.id} className="duck-lane">

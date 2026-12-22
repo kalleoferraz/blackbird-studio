@@ -870,7 +870,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       {deleting && <Confirm title={deleting.length === 1 ? 'Delete cue' : 'Delete cues'} confirmLabel="Delete" danger
         message={deleting.length === 1 ? 'Delete this cue?' : `Delete these ${deleting.length} cues?`} onConfirm={() => deleteCues(deleting)} onClose={() => setDeleting(null)} />}
       {compressing && analysis && <CompressRegionDialog region={compressing} analysis={analysis} lanes={content.lanes} onClose={() => setCompressing(null)} onApply={applyCompression} />}
-      {ducking && <DuckDialog lane={ducking} content={content} run={runDuck} onClose={() => setDucking(null)} />}
+      {ducking && <DuckDialog lane={ducking} content={content} sceneId={scene.id} run={runDuck} onClose={() => setDucking(null)} />}
       {balance && <BalanceDialog scope={balance.scope} run={runBalance} automate={runAutomate} onClose={() => setBalance(null)} />}
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
       {ask && (
