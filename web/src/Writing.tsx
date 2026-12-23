@@ -290,11 +290,12 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
           const prev = seg.cues.find((c) => c.id === afterId);
           const pseudo: Cue = { id: 'draft', laneId: '', type: here.type, characterId: here.characterId, startMs: prev ? prev.startMs + prev.lengthMs : 0,
             lengthMs: 0, lengthAuto: true, muted: false, text: '', clipId: null, clips: [] };
-          return <CueBlock key={'draft-' + afterId} cue={pseudo} lane={undefined} characters={characters} readOnly={false} call={call} isLast={afterId === (seg.cues[seg.cues.length - 1]?.id ?? null)}
+          return <CueBlock key={'draft-' + afterId} cue={pseudo} lane={undefined} characters={characters} sceneCast={sceneCast} readOnly={false} call={call} isLast={afterId === (seg.cues[seg.cues.length - 1]?.id ?? null)}
             drafting={{ patch: (b) => setDraft({ ...here, ...b }), save: saveDraft, cancel: () => setDraft(null), upload: uploadDraft }}
             startDraft={() => undefined} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} />;
         };
         const add = (afterId: string | null) => startDraft(seg.id, afterId);
+        const sceneCast = new Set(seg.cues.flatMap((c) => (c.type === 'speech' && c.characterId ? [c.characterId] : [])));
         const sceneBelow = () => addScene({ afterSceneId: seg.id });
         return (<>
           {seg.cues.length === 0 && draftAfter(null)}
@@ -305,7 +306,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
               onDrop={(e) => { if (!dragOn(e)) return; e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); dropCue(e.clientY > r.top + r.height / 2 ? c.id : i === 0 ? null : seg.cues[i - 1]!.id); }}>
               {i === 0 && draftAfter(null)}
               {i === 0 && !readOnly && <Gap onRecord={record} seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} onAddScene={sceneBelow} before />}
-              <CueBlock cue={c} lane={lanes.get(c.laneId)} characters={characters} readOnly={readOnly} call={call} isLast={i === seg.cues.length - 1}
+              <CueBlock cue={c} lane={lanes.get(c.laneId)} characters={characters} sceneCast={sceneCast} readOnly={readOnly} call={call} isLast={i === seg.cues.length - 1}
                 around={{ above: () => add(i === 0 ? null : seg.cues[i - 1]!.id), recordAbove: record && (() => record(i === 0 ? null : seg.cues[i - 1]!.id)), split: i > 0 ? () => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: c.id }) : undefined }}
                 move={moveOf(i)} startDraft={() => startDraft(seg.id, c.id)} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter}
                 onSeek={() => nav?.store.seek({ segmentId, scene: index, ms: c.startMs })} place={{ segmentId, sceneId: seg.id, chapterId }} />
@@ -341,8 +342,8 @@ function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onAddScene, onRecord
 /** A cue's moves; absent where that move is not possible. */
 interface CueMove { up?: () => void; down?: () => void; prevScene?: () => void; nextScene: () => void }
 
-function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, around, move, drafting, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter, onSeek, place }: {
-  cue: Cue; lane?: Lane; characters: Character[]; readOnly: boolean; call: Call; isLast: boolean; startDraft: () => void;
+function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, startDraft, around, move, drafting, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter, onSeek, place }: {
+  cue: Cue; lane?: Lane; characters: Character[]; /** The characters who speak in the cue's scene. */ sceneCast: Set<string>; readOnly: boolean; call: Call; isLast: boolean; startDraft: () => void;
   /** Adding above and splitting the scene here: the gaps between cues have these buttons on a mouse; on a phone the cue's own menu does. */
   around?: { above: () => void; recordAbove?: () => void; split?: () => void };
   move?: CueMove;
@@ -497,9 +498,14 @@ function CueBlock({ cue, lane, characters, readOnly, call, isLast, startDraft, a
 
   const typeMenu: MenuItem[] = (['speech', 'sfx', 'music'] as CueType[]).map((t) => ({
     label: TYPE_LABEL[t], checked: cue.type === t, onClick: () => void patch({ type: t }) }));
+  // The characters already in the scene come first, then the others; each list by name.
+  const byName = [...characters].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  const charItems = (list: Character[]) => list.map((c): MenuItem => ({ label: c.name, color: c.colour.toLowerCase() === '#000000' ? 'var(--text)' : c.colour, checked: cue.characterId === c.id, onClick: () => void patch({ characterId: c.id }) }));
+  const others = charItems(byName.filter((c) => !sceneCast.has(c.id)));
   const charMenu: MenuItem[] = [
     { label: 'None', checked: !cue.characterId, onClick: () => void patch({ characterId: null }) },
-    ...characters.map((c): MenuItem => ({ label: c.name, color: c.colour.toLowerCase() === '#000000' ? 'var(--text)' : c.colour, checked: cue.characterId === c.id, onClick: () => void patch({ characterId: c.id }) })),
+    ...charItems(byName.filter((c) => sceneCast.has(c.id))),
+    ...(others.length ? ['sep' as const, ...others] : []),
     'sep',
     { label: 'New character…', onClick: () => onNewCharacter((c) => void patch({ characterId: c.id })) },
   ];

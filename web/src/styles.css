@@ -1051,7 +1051,7 @@ label.vs-check { display: flex; gap: 8px; align-items: center; margin: .5em 0; }
   .voice-list li .muted.small { font-size: .74rem; }
 }
 /* Regenerate speeches dialog */
-.rg-tools { flex-wrap: wrap; gap: 6px; margin: 4px 0; } .rg-tools button { padding: 3px 10px; }
+.rg-tools { flex-wrap: wrap; gap: 6px; margin: 4px 0; } .rg-tools button { padding: 3px 10px; } .rg-tools select { width: auto; max-width: 100%; }
 .rg-list li.rg-chapter { background: var(--panel2); position: sticky; top: 0; z-index: 1; } .rg-list li input[type=checkbox] { width: auto; flex: none; }
 .rg-list li.rg-cue { padding-left: 18px; } .rg-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .rg-text.full { white-space: normal; overflow: visible; }
 .rg-fold { border: 0; background: none; padding: 0 2px; min-height: 0; width: 18px; flex: none; color: var(--muted); line-height: 1; }

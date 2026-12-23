@@ -22,6 +22,14 @@ type TakeRef = Pick<Clip, 'id' | 'origin' | 'assetId' | 'createdAt'>;
 const isGenerated = (o: string) => o === 'generated' || o === 'voice-converted';
 type State = { s: 'queued' } | { s: 'running' } | { s: 'done' } | { s: 'failed'; message: string };
 
+/** The menu above the list: picking an entry chooses exactly the cues it names; the checkboxes can change that after. */
+const WHICH = {
+  all: { label: 'All cues', fits: () => true },
+  ungenerated: { label: 'Only cues without a generated take', fits: (c: SpeechCue) => c.generatedTakes === 0 },
+  empty: { label: 'Only cues without any take', fits: (c: SpeechCue) => c.takes === 0 },
+};
+type Which = keyof typeof WHICH;
+
 /** Errors that stop the whole run: no credits, a plan limit, the key, voice features off. */
 const FATAL = new Set(['voice_quota_exceeded', 'voice_plan', 'voice_key_invalid', 'voice_not_configured', 'no_voice']);
 
@@ -31,7 +39,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   const sink = useContext(ContentSink);
   const [cues, setCues] = useState<SpeechCue[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [onlyNew, setOnlyNew] = useState(false);
+  const [which, setWhich] = useState<Which>('all');
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [played, setPlayed] = useState('');
   const playInBar = useContext(LibPlayContext);
@@ -73,6 +81,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   const failed = Object.values(states).filter((x) => x.s === 'failed').length;
   const total = Object.keys(states).length;
   const setAll = (ids: string[], on: boolean) => setPicked((p) => { const n = new Set(p); for (const id of ids) { if (on) n.add(id); else n.delete(id); } return n; });
+  const choose = (w: Which) => { setWhich(w); setPicked(new Set(shown.filter(WHICH[w].fits).map((c) => c.cueId))); };
 
   const start = async () => {
     const queue = chosen.map((c) => c.cueId);
@@ -136,9 +145,11 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
     <Dialog title={`Generate speeches with ${character.name}'s voice`} wide onClose={() => { if (!running) onClose(); }}>
       <p className="muted small">Each chosen cue gets a new take with {character.voice?.name ?? 'this voice'} and the settings now in the Voice card (saved or not); the new take becomes the one the cue plays. Earlier takes stay.</p>
       <div className="row rg-tools">
-        <label className="vs-check"><input type="checkbox" checked={onlyNew} disabled={running} onChange={(e) => { setOnlyNew(e.target.checked); setAll(shown.filter((c) => c.generatedTakes > 0).map((c) => c.cueId), !e.target.checked); }} /> Only cues without a generated take</label>
+        <select aria-label="Cues to choose" value={which} disabled={running || !cues} onChange={(e) => choose(e.target.value as Which)}>
+          {(Object.keys(WHICH) as Which[]).map((w) => <option key={w} value={w}>{WHICH[w].label}</option>)}
+        </select>
         <span className="grow" />
-        <button type="button" disabled={running} onClick={() => setAll(shown.map((c) => c.cueId), true)}>All</button>
+        <button type="button" disabled={running} onClick={() => choose('all')}>All</button>
         <button type="button" disabled={running} onClick={() => setAll(shown.map((c) => c.cueId), false)}>None</button>
       </div>
       {!cues && !error && <p className="muted">Loading…</p>}
