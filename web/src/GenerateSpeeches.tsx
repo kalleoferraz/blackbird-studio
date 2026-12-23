@@ -81,7 +81,12 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   const failed = Object.values(states).filter((x) => x.s === 'failed').length;
   const total = Object.keys(states).length;
   const setAll = (ids: string[], on: boolean) => setPicked((p) => { const n = new Set(p); for (const id of ids) { if (on) n.add(id); else n.delete(id); } return n; });
-  const choose = (w: Which) => { setWhich(w); setPicked(new Set(shown.filter(WHICH[w].fits).map((c) => c.cueId))); };
+  /** The menu, All and None: the chapters left without a chosen cue fold, the others open. */
+  const pickOnly = (fits: (c: SpeechCue) => boolean) => {
+    setPicked(new Set(shown.filter(fits).map((c) => c.cueId)));
+    setFolded(new Set(chapters.filter(([, list]) => !list.some(fits)).map(([title]) => title)));
+  };
+  const choose = (w: Which) => { setWhich(w); pickOnly(WHICH[w].fits); };
 
   const start = async () => {
     const queue = chosen.map((c) => c.cueId);
@@ -150,7 +155,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
         </select>
         <span className="grow" />
         <button type="button" disabled={running} onClick={() => choose('all')}>All</button>
-        <button type="button" disabled={running} onClick={() => setAll(shown.map((c) => c.cueId), false)}>None</button>
+        <button type="button" disabled={running} onClick={() => pickOnly(() => false)}>None</button>
       </div>
       {!cues && !error && <p className="muted">Loading…</p>}
       {cues && !shown.length && <p className="muted">{character.name} has no speech cues yet.</p>}
