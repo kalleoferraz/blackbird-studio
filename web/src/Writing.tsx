@@ -152,7 +152,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
       ))}
       {!readOnly && <div className="segment-end">
         <button className="add-scene" onClick={() => void call('POST', `/api/segments/${content.segment.id}/scenes`, {})}>+ Add scene</button>
-        {isMobile && capture && lastScene && <button className="record-end" disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon /> Record cue</button>}
+        {isMobile && capture && lastScene && !lastScene.hidden && <button className="record-end" disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon /> Record cue</button>}
       </div>}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
@@ -205,9 +205,18 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   const notes = useNotes();
   const sceneRole = usePerms().role;
   const sceneStaff = sceneRole === 'author' || sceneRole === 'editor';
+  const isMobile = useIsMobile();
+  const addScene = (place: { beforeSceneId: string } | { afterSceneId: string }) => void call('POST', `/api/segments/${segmentId}/scenes`, place);
+  const hide = (hidden: boolean) => {
+    if (hidden && draft?.sceneId === seg.id) setDraft(null);
+    void call('PATCH', `/api/scenes/${seg.id}`, { hidden });
+  };
   const menu: MenuItem[] = [
     { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
+    // The bars between cues add a scene below; a phone has no bars, and its menu adds one above.
+    ...(isMobile ? [{ label: 'Add scene above', onClick: () => addScene({ beforeSceneId: seg.id }) } as MenuItem] : []),
+    { label: 'Hide scene', checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },
     // Balancing and exporting a scene: authors and editors only.
     ...(sceneStaff ? [
       { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
@@ -245,7 +254,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   };
   const dragOn = (e: RDragEvent) => !readOnly && dragCue.id !== null && e.dataTransfer.types.includes(CUE_DRAG);
   return (
-    <section className={'scene' + (sceneWaiting ? ' waiting' : '')} data-scene-id={seg.id}
+    <section className={'scene' + (sceneWaiting ? ' waiting' : '') + (seg.hidden ? ' hidden-scene' : '')} data-scene-id={seg.id}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null); }}
       onDragOver={(e) => { if (seg.cues.length === 0 && dragOn(e)) { e.preventDefault(); setDropAt('start'); } }}
       onDrop={(e) => { if (seg.cues.length === 0 && dragOn(e)) { e.preventDefault(); dropCue(null); } }}>
@@ -259,7 +268,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
               if (e.key === 'Escape') { setLabel(seg.label ?? ''); setEditingTitle(false); }
             }} />
-        ) : seg.label ? <span className="seg-label">{seg.label}</span> : null}
+        ) : seg.label || seg.hidden ? <span className="seg-label">{seg.label || `Scene ${index + 1}`}</span> : null}
         <span className="line" />
         <span className="seg-start">{formatClock(seg.startMs)}</span>
         <span className="seg-length">{formatMinutes(seg.lengthMs)}</span>
@@ -274,7 +283,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
             return r?.automated ?? 'the request failed';
           }} />}
       </div>
-      {(() => {
+      {!seg.hidden && (() => {
         const here = draft && draft.sceneId === seg.id ? draft : null;
         const draftAfter = (afterId: string | null) => {
           if (!here || here.afterCueId !== afterId) return null;
@@ -286,21 +295,22 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
             startDraft={() => undefined} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} />;
         };
         const add = (afterId: string | null) => startDraft(seg.id, afterId);
+        const sceneBelow = () => addScene({ afterSceneId: seg.id });
         return (<>
           {seg.cues.length === 0 && draftAfter(null)}
-          {seg.cues.length === 0 && !readOnly && <Gap onRecord={record} seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} last always />}
+          {seg.cues.length === 0 && !readOnly && <Gap onRecord={record} seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} onAddScene={sceneBelow} last always />}
           {seg.cues.map((c, i) => (
             <div key={c.id} className={dropAt === c.id + ':b' ? 'drop-before' : dropAt === c.id + ':a' ? 'drop-after' : undefined}
               onDragOver={(e) => { if (!dragOn(e)) return; e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setDropAt(c.id + (e.clientY > r.top + r.height / 2 ? ':a' : ':b')); }}
               onDrop={(e) => { if (!dragOn(e)) return; e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); dropCue(e.clientY > r.top + r.height / 2 ? c.id : i === 0 ? null : seg.cues[i - 1]!.id); }}>
               {i === 0 && draftAfter(null)}
-              {i === 0 && !readOnly && <Gap onRecord={record} seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} before />}
+              {i === 0 && !readOnly && <Gap onRecord={record} seg={seg} afterId={null} canSplit={false} call={call} onAdd={add} onAddScene={sceneBelow} before />}
               <CueBlock cue={c} lane={lanes.get(c.laneId)} characters={characters} readOnly={readOnly} call={call} isLast={i === seg.cues.length - 1}
                 around={{ above: () => add(i === 0 ? null : seg.cues[i - 1]!.id), recordAbove: record && (() => record(i === 0 ? null : seg.cues[i - 1]!.id)), split: i > 0 ? () => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: c.id }) : undefined }}
                 move={moveOf(i)} startDraft={() => startDraft(seg.id, c.id)} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter}
                 onSeek={() => nav?.store.seek({ segmentId, scene: index, ms: c.startMs })} place={{ segmentId, sceneId: seg.id, chapterId }} />
               {draftAfter(c.id)}
-              {!readOnly && <Gap onRecord={record} seg={seg} afterId={c.id} canSplit={i < seg.cues.length - 1} nextId={seg.cues[i + 1]?.id} call={call} onAdd={add} last={i === seg.cues.length - 1} />}
+              {!readOnly && <Gap onRecord={record} seg={seg} afterId={c.id} canSplit={i < seg.cues.length - 1} nextId={seg.cues[i + 1]?.id} call={call} onAdd={add} onAddScene={sceneBelow} last={i === seg.cues.length - 1} />}
             </div>
           ))}
         </>);
@@ -309,8 +319,8 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   );
 }
 
-function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onRecord, last, before, always }: {
-  onRecord?: (afterId: string | null) => void; seg: Scene; afterId: string | null; canSplit: boolean; nextId?: string; call: Call; onAdd: (afterId: string | null) => void; last?: boolean; before?: boolean; always?: boolean;
+function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onAddScene, onRecord, last, before, always }: {
+  onRecord?: (afterId: string | null) => void; /** A new scene below this one. */ onAddScene: () => void; seg: Scene; afterId: string | null; canSplit: boolean; nextId?: string; call: Call; onAdd: (afterId: string | null) => void; last?: boolean; before?: boolean; always?: boolean;
 }) {
   // The space is reserved, so the layout does not move when the buttons appear on hover.
   const online = useOnline();
@@ -319,6 +329,7 @@ function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onRecord, last, befo
       <div className="gap-inner">
         <span className="gap-line" />
         <button onClick={() => onAdd(afterId)}>Add cue</button>
+        <button title="Add a scene below this one" onClick={onAddScene}>Add scene</button>
         {onRecord && <button disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => onRecord(afterId)}>Record cue</button>}
         {canSplit && nextId && <button onClick={() => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: nextId })}>Split scene here</button>}
         <span className="gap-line" />

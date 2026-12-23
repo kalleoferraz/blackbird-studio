@@ -69,7 +69,7 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
   useEffect(() => {
     if (!segmentId) return;
     if (expected.current === segmentId) { expected.current = null; return; }
-    if (store.wantedSegment() !== segmentId) store.jump(segmentId, 'start', false);
+    if (store.wantedSegment() !== segmentId) store.jump(segmentId, 'play', false);
   }, [segmentId, store]);
   // Follow: the view goes where its playhead goes (not while a cue is being edited).
   useEffect(() => {
@@ -142,7 +142,9 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
     if (si < 0) return;
     const q = content.scenes[si]!.cues.find((x) => x.id === showing.cueId)!;
     store.seek({ segmentId: content.segment.id, scene: si, ms: q.startMs });
-    setTimeout(() => (mainRef.current?.querySelector(`[data-cue-id="${showing.cueId}"]`) as HTMLElement | null)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+    // A cue of a hidden scene is not on screen: its scene's header is shown instead.
+    const sceneId = content.scenes[si]!.id;
+    setTimeout(() => ((mainRef.current?.querySelector(`[data-cue-id="${showing.cueId}"]`) ?? mainRef.current?.querySelector(`.scene[data-scene-id="${sceneId}"]`)) as HTMLElement | null)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
   }, [showing, content, store]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

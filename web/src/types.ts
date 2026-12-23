@@ -72,7 +72,7 @@ export interface Cue {
   /** What waits to be reviewed on the cue (src/shared/review.ts), with details for that nature. */
   review?: Review | null; reviewInfo?: Record<string, unknown> | null;
 }
-export interface Scene { id: string; position: number; label: string | null; startMs: number; lengthMs: number; cues: Cue[] }
+export interface Scene { id: string; position: number; label: string | null; /** Folded in the script and skipped by the player. */ hidden?: boolean; startMs: number; lengthMs: number; cues: Cue[] }
 export interface Lane { id: string; title: string; colour: string; characterId: string | null; position: number; auto: boolean;
   /** Mute and solo: see silentLanes (nav.ts). */
   muted: boolean; solo: boolean }

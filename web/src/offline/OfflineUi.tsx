@@ -61,7 +61,7 @@ export function OfflinePanel() {
   );
 }
 
-const FIELD: Record<string, string> = { text: 'Text', textMd: 'Text', title: 'Title', label: 'Title', type: 'Type', characterId: 'Character' };
+const FIELD: Record<string, string> = { text: 'Text', textMd: 'Text', title: 'Title', label: 'Title', type: 'Type', characterId: 'Character', hidden: 'Scene' };
 const TYPE: Record<string, string> = { speech: 'Speech', sfx: 'Sound effect', music: 'Music' };
 
 function Refused({ op, onClose }: { op: Op; onClose: () => void }) {
@@ -83,7 +83,7 @@ function Refused({ op, onClose }: { op: Op; onClose: () => void }) {
         .then((k) => setNames(new Map((k?.data.characters ?? []).map((c) => [c.id, c.name]))));
     }
   }, [op.seq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const show = (f: string, v: unknown) => (v === null || v === undefined || v === '' ? '—' : f === 'type' ? TYPE[String(v)] ?? String(v) : f === 'characterId' ? names.get(String(v)) ?? 'Another character' : String(v));
+  const show = (f: string, v: unknown) => (v === null || v === undefined || v === '' ? '—' : f === 'hidden' ? (v ? 'Hidden' : 'Shown') : f === 'type' ? TYPE[String(v)] ?? String(v) : f === 'characterId' ? names.get(String(v)) ?? 'Another character' : String(v));
   const act = async (fn: () => Promise<void>) => { setBusy(true); setError(''); try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
 
   if (p.kind === 'failed') return (

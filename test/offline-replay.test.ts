@@ -47,7 +47,7 @@ async function sendAll() {
   }
 }
 
-const shapeOfSegment = (c: any) => c.scenes.map((s: any) => ({ id: s.id, label: s.label, cues: s.cues.map((q: any) => ({ id: q.id, text: q.text, type: q.type, characterId: q.characterId })) }));
+const shapeOfSegment = (c: any) => c.scenes.map((s: any) => ({ id: s.id, label: s.label, hidden: !!s.hidden, cues: s.cues.map((q: any) => ({ id: q.id, text: q.text, type: q.type, characterId: q.characterId })) }));
 const shapeOfStory = (s: any) => s.chapters.map((c: any) => ({ id: c.id, title: c.title, index: c.index, segments: c.segments.map((g: any) => ({ id: g.id, title: g.title })) }));
 
 before(async () => {
@@ -95,6 +95,9 @@ describe('offline edits, replayed', () => {
     const scene2 = split.created as string;
     await offline('PATCH', `/api/scenes/${scene2}`, { label: 'Arrival' }, w);
     const added = await offline('POST', `/api/segments/${ids.seg}/scenes`, {}, w);
+    await offline('POST', `/api/segments/${ids.seg}/scenes`, { beforeSceneId: ids.scene }, w);
+    await offline('POST', `/api/segments/${ids.seg}/scenes`, { afterSceneId: ids.scene }, w);
+    await offline('PATCH', `/api/scenes/${scene2}`, { hidden: true }, w);
     await offline('POST', `/api/cues/${ids.cue}/move`, { sceneId: added.created, afterCueId: null }, w);
     await offline('DELETE', `/api/cues/${third}`, undefined, w);
     await offline('PATCH', `/api/cues/${second}`, { type: 'music' }, w);

@@ -1329,6 +1329,9 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 /* Offline: an item changed offline is outlined in blue until the change reaches the server. */
 :root { --waiting: #7FA7C9; }
 .cue-waiting { position: absolute; inset: 3px; z-index: 1; border: 1px dashed var(--waiting); border-radius: 5px; pointer-events: none; }
+/* A hidden scene: only its header is left, on dark red. */
+.scene.hidden-scene > .scene-head { background: #4A1518; border-radius: 5px; padding: 3px 4px 3px 8px; }
+.scene.hidden-scene .seg-label, .scene.hidden-scene .icon { color: var(--text); } .scene.hidden-scene .line { background: #7A2A2C; }
 .scene.waiting > .scene-head { box-shadow: inset 3px 0 0 var(--waiting); }
 .row-item.waiting::after { content: ""; flex: none; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--waiting); }
 

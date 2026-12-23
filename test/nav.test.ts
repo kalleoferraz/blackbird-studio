@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { advance, arrive, clampPos, libraryPathCandidates, nextMove, prevMove, scriptPathCandidates, where, type NavSegment, type Pos } from '../web/src/nav.ts';
+import { PlaybackStore } from '../web/src/playback.ts';
 
 // Two scenes: 4 s + 6 s of cues (a, b, then c), and a second segment, and a third.
 const A: NavSegment = { id: 'A', scenes: [
@@ -63,10 +64,38 @@ test('arriving in a segment', () => {
 test('the clock walks scene to scene, into the next segment, and stops at the end', () => {
   assert.deepEqual(advance(A, P('A', 0, 0), 100, order), { pos: P('A', 0, 100) });
   assert.deepEqual(advance(A, P('A', 0, 9950), 100, order), { pos: P('A', 1, 50) }); // carries the remainder
-  assert.deepEqual(advance(A, P('A', 1, 4950), 100, order), { move: { segmentId: 'B', arrive: 'start' } });
+  assert.deepEqual(advance(A, P('A', 1, 4950), 100, order), { move: { segmentId: 'B', arrive: 'play' } });
   assert.deepEqual(advance(A, P('A', 1, 4950), 100, ['A']), { end: P('A', 1, 5000) });
   // an empty scene is passed through at once
-  assert.deepEqual(advance(B, P('B', 0, 1950), 100, order), { move: { segmentId: 'C', arrive: 'start' } });
+  assert.deepEqual(advance(B, P('B', 0, 1950), 100, order), { move: { segmentId: 'C', arrive: 'play' } });
+});
+
+test('playing passes over hidden scenes', () => {
+  const scene = (id: string, hidden = false) => ({ id, startMs: 0, lengthMs: 1000, hidden, cues: [{ id: 'q' + id, startMs: 0, lengthMs: 1000 }] });
+  const H: NavSegment = { id: 'A', scenes: [scene('1', true), scene('2'), scene('3', true), scene('4'), scene('5', true)] };
+  assert.deepEqual(arrive(H, 'play'), P('A', 1, 0));
+  assert.deepEqual(arrive(H, 'start'), P('A', 0, 0));
+  assert.deepEqual(advance(H, P('A', 1, 950), 100, order), { pos: P('A', 3, 50) });
+  assert.deepEqual(advance(H, P('A', 3, 950), 100, order), { move: { segmentId: 'B', arrive: 'play' } });
+  assert.deepEqual(advance(H, P('A', 3, 950), 100, ['A']), { end: P('A', 3, 1000) });
+  assert.deepEqual(advance(H, P('A', 2, 0), 100, order), { pos: P('A', 2, 100) }); // the playhead put in one plays it
+});
+
+test('playing into a segment with all its scenes hidden goes on to the next, or stops', () => {
+  const only = (id: string, hidden: boolean): NavSegment => ({ id, scenes: [{ id: 's' + id, startMs: 0, lengthMs: 1000, hidden, cues: [] }] });
+  for (const last of [false, true]) {
+    const st = new PlaybackStore();
+    st.setOrder(last ? ['A', 'B'] : ['A', 'B', 'C']);
+    st.setData(only('A', false));
+    st.jump('A', 'play');
+    st.seek(P('A', 0, 1000));
+    st.play(); // resting at the end: goes into B
+    assert.equal(st.wantedSegment(), 'B');
+    st.setData(only('B', true));
+    assert.equal(st.wantedSegment(), last ? 'B' : 'C');
+    assert.equal(st.playing, !last);
+    st.dispose();
+  }
 });
 
 test('positions are kept inside the segment after edits', () => {

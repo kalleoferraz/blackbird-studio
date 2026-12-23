@@ -149,6 +149,7 @@ async function segmentContent(tx: Q, segmentId: string) {
       id: s.id,
       position: s.position,
       label: s.label,
+      hidden: s.hidden,
       startMs: start,
       lengthMs: length,
       cues: cues.map((c) => ({
@@ -457,8 +458,18 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     const body = asBody(request.body);
     const label = optString(body, 'label', 100, { allowNull: true });
+    // The new scene goes right before or after another one; without either, at the end.
+    const before = body.beforeSceneId === undefined ? null : checkId(body.beforeSceneId);
+    const after = body.afterSceneId === undefined ? null : checkId(body.afterSceneId);
+    if (before && after) throw badRequest('invalid_position');
     const result = await segmentWrite(request, 'segment', id, async (tx) => {
-      const created = await newScene(tx, id, undefined, label || null, await idFor(has(tx, scene), givenId(body)));
+      let at: number | undefined;
+      if (before || after) {
+        const by = (await tx.select({ position: scene.position }).from(scene).where(and(eq(scene.id, (before ?? after)!), eq(scene.segmentId, id))).limit(1))[0];
+        if (!by) throw badRequest('invalid_scene');
+        at = before ? by.position : by.position + 1;
+      }
+      const created = await newScene(tx, id, at, label || null, await idFor(has(tx, scene), givenId(body)));
       await onSceneCreated(tx, created);
       return { created };
     }, true);
@@ -477,11 +488,13 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     const body = asBody(request.body);
     const label = optString(body, 'label', 100, { allowNull: true });
-    if (label === undefined) throw badRequest('invalid_label');
+    const hidden = optBool(body, 'hidden');
+    if (label === undefined && hidden === undefined) throw badRequest('invalid_label');
+    const next = { ...(label !== undefined ? { label: label || null } : {}), ...(hidden !== undefined ? { hidden } : {}) };
     return segmentWrite(request, 'scene', id, async (tx) => {
-      const current = (await tx.select({ label: scene.label }).from(scene).where(eq(scene.id, id)).limit(1))[0]!;
-      checkBase(body.base, current, { label: label || null });
-      await tx.update(scene).set({ label: label || null, updatedAt: new Date() }).where(eq(scene.id, id));
+      const current = (await tx.select({ label: scene.label, hidden: scene.hidden }).from(scene).where(eq(scene.id, id)).limit(1))[0]!;
+      checkBase(body.base, current, next);
+      await tx.update(scene).set({ ...next, updatedAt: new Date() }).where(eq(scene.id, id));
     }, true);
   });
 

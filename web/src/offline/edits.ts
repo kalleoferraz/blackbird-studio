@@ -202,19 +202,24 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     label: 'New scene', kept: (w) => [segUrl(w)],
     targets: (_u, b) => [b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid() }),
     apply: (ctx, _url, b) => onSegment(ctx, (c) => {
-      c.scenes.push({ id: b.id, position: c.scenes.length + 1, label: b.label || `Scene ${c.scenes.length + 1}`, startMs: 0, lengthMs: 0, cues: [] });
+      const by = b.beforeSceneId ?? b.afterSceneId;
+      const near = by ? sceneIn(c, by) : -1;
+      if (by && near < 0) return false;
+      const at = !by ? c.scenes.length : b.beforeSceneId ? near : near + 1;
+      c.scenes.splice(at, 0, { id: b.id, position: at + 1, label: b.label || `Scene ${at + 1}`, startMs: 0, lengthMs: 0, cues: [] });
       (c as SegmentContent & { created?: string }).created = b.id;
       return undefined;
     }),
   }],
   ['PATCH', new RegExp(`^/api/scenes/${ID}$`), {
-    label: 'Scene title', kept: (w) => [segUrl(w)],
+    label: 'Scene change', kept: (w) => [segUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/scenes\/([^/]+)/)],
     apply: (ctx, url, b) => onSegment(ctx, (c) => {
       const s = c.scenes[sceneIn(c, idOf(url, /^\/api\/scenes\/([^/]+)/))];
       if (!s) return false;
-      const base = { label: s.label };
-      s.label = b.label || null;
+      const base: Body = {};
+      if ('label' in b) { base.label = s.label; s.label = b.label || null; }
+      if ('hidden' in b) { base.hidden = !!s.hidden; s.hidden = b.hidden; }
       return base;
     }),
   }],

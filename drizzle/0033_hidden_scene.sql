@@ -1,0 +1,1 @@
+ALTER TABLE `scene` ADD `hidden` boolean DEFAULT false NOT NULL;

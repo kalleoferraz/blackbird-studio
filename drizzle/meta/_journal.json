@@ -232,6 +232,13 @@
       "when": 1797936005854,
       "tag": "0032_undo",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "5",
+      "when": 1798017398052,
+      "tag": "0033_hidden_scene",
+      "breakpoints": true
     }
   ]
 }

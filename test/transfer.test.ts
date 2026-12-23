@@ -51,6 +51,7 @@ before(async () => {
   ids.seg = story.body.chapters[0].segments[0].id;
   const content = (await call('ann', 'GET', `/api/segments/${ids.seg}`)).body;
   ids.scene = content.scenes[0].id;
+  assert.equal((await call('ann', 'PATCH', `/api/scenes/${ids.scene}`, { hidden: true })).status, 200);
   const speech = await call('ann', 'POST', `/api/scenes/${ids.scene}/cues`, { type: 'speech', text: 'Olá, mundo!', characterId: ana.body.id });
   assert.equal(speech.status, 201, JSON.stringify(speech.body));
   const sfx = await call('ann', 'POST', `/api/scenes/${ids.scene}/cues`, { type: 'sfx', text: 'birds' });
@@ -139,6 +140,7 @@ describe('export, import and library zip', () => {
 
   it('keeps clips, the chosen clip, the library list (files marked missing) and note threads', async () => {
     const content = (await call('cy', 'GET', `/api/segments/${(await call('cy', 'GET', `/api/projects/${ids.copy}/story`)).body.chapters[0].segments[0].id}`)).body;
+    assert.equal(content.scenes[0].hidden, true);
     const sfx = content.scenes[0].cues.find((c: any) => c.type === 'sfx');
     assert.equal(sfx.clips.length, 1);
     assert.equal(sfx.clips[0].offsetMs, 500);

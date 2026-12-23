@@ -4,7 +4,7 @@ import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { MasterMeter } from './master-meter.ts';
 import {
   advance, arrive, clampPos, currentIndex, flatCues, nextMove, posKey, prevMove,
-  type Arrive, type FlatCue, type Level, type Move, type NavSegment, type Pos,
+  nextShown, type Arrive, type FlatCue, type Level, type Move, type NavSegment, type Pos,
 } from './nav.ts';
 
 const TICK_MS = 100;
@@ -57,7 +57,15 @@ export class PlaybackStore {
   /** Content of the segment the playhead is in (or entering). */
   setData(d: NavSegment) {
     this.data = d;
-    if (this.pending && this.pending.segmentId === d.id) { this.pos = arrive(d, this.pending.arrive); this.pending = null; }
+    if (this.pending && this.pending.segmentId === d.id) {
+      const { arrive: how } = this.pending;
+      this.pos = arrive(d, how); this.pending = null;
+      // Playing into a segment with all its scenes hidden: on to the next one, or the end of the script.
+      if (this.playing && how === 'play' && d.scenes[this.pos.scene]?.hidden) {
+        const next = this.order[this.order.indexOf(d.id) + 1];
+        if (next) this.pending = { segmentId: next, arrive: 'play' }; else this.stop();
+      }
+    }
     else if (this.pos && this.pos.segmentId === d.id) this.pos = clampPos(d, this.pos);
     this.emit();
   }
@@ -130,9 +138,10 @@ export class PlaybackStore {
     if (this.rec?.phase === 'rec' && !('pos' in s)) {
       // Recording: time runs on past the end of the cue (the other lanes keep playing; the cue keeps its length until
       // the take is reviewed), but not into another segment: at the end of this one the playhead waits there.
-      const last = d.scenes.length - 1;
+      let last = this.pos.scene;
+      for (let n = last; n >= 0; n = nextShown(d.scenes, n)) last = n;
       const end = d.scenes[last]?.lengthMs ?? this.pos.ms;
-      if (this.pos.scene !== last || this.pos.ms !== end) { this.pos = { ...this.pos, scene: Math.max(0, last), ms: end }; this.emit(); }
+      if (this.pos.scene !== last || this.pos.ms !== end) { this.pos = { ...this.pos, scene: last, ms: end }; this.emit(); }
       return;
     }
     if (this.holdScene && (!('pos' in s) || s.pos.scene !== this.pos.scene)) {

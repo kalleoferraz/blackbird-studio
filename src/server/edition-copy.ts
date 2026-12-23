@@ -33,7 +33,7 @@ export async function copyEdition(tx: Tx, source: EditionRow, target: EditionRow
   const scenes = segIds.length ? await tx.select().from(scene).where(inArray(scene.segmentId, segIds)) : [];
   const sceneMap = new Map(scenes.map((s) => [s.id, newUlid()]));
   await insertAll(scenes, (part) => tx.insert(scene).values(part.map((s) => ({
-    id: sceneMap.get(s.id)!, segmentId: segmentMap.get(s.segmentId)!, sourceId: s.id, position: s.position, label: s.label, createdAt: now, updatedAt: now,
+    id: sceneMap.get(s.id)!, segmentId: segmentMap.get(s.segmentId)!, sourceId: s.id, position: s.position, label: s.label, hidden: s.hidden, createdAt: now, updatedAt: now,
   }))));
 
   const lanes = segIds.length ? await tx.select().from(lane).where(inArray(lane.segmentId, segIds)) : [];

@@ -4,7 +4,7 @@ import { SoundTouchNode } from '@soundtouchjs/audio-worklet';
 import processorUrl from '@soundtouchjs/audio-worklet/processor?url';
 import { assetUrl } from './api.ts';
 import { envelopeGain, envelopeValue, sourceAt } from '../../src/shared/audio-settings.ts';
-import { posKey, type NavClip, type NavCue, type NavScene } from './nav.ts';
+import { nextShown, posKey, type NavClip, type NavCue, type NavScene } from './nav.ts';
 import type { PlaybackStore } from './playback.ts';
 import { MasterMeter } from './master-meter.ts';
 
@@ -76,7 +76,7 @@ export class AudioPlayer {
       if (n && n.clip) this.preload(n.c.id, n.clip);
     }
   }
-  /** The cue that starts right after `after` (same scene, else the next scene's first), or null past the last one. */
+  /** The cue that starts right after `after` (same scene, else the first of the next scene that is not hidden), or null past the last one. */
   private nextCue(scenes: NavScene[], sceneIndex: number, after: NavCue): { c: NavCue; clip: NavClip | null | undefined } | null {
     const scene = scenes[sceneIndex];
     if (scene) {
@@ -84,7 +84,7 @@ export class AudioPlayer {
       for (const c of scene.cues) if (c.startMs > after.startMs && (!best || c.startMs < best.startMs)) best = c;
       if (best) return { c: best, clip: best.clip };
     }
-    const next = scenes[sceneIndex + 1];
+    const next = scenes[nextShown(scenes, sceneIndex)];
     if (!next?.cues.length) return null;
     let first = next.cues[0]!;
     for (const c of next.cues) if (c.startMs < first.startMs) first = c;
@@ -211,7 +211,7 @@ export class AudioPlayer {
       } else l.el.volume = Math.min(1, volume);
     }
     // The first cues of the next scene are loaded before the playhead gets there.
-    const next = d.scenes[pos.scene + 1];
+    const next = d.scenes[nextShown(d.scenes, pos.scene)];
     const left = scene.lengthMs - now;
     if (next && left <= WARM_MS) {
       for (const c of next.cues) {

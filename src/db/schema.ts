@@ -447,6 +447,7 @@ export const scene = mysqlTable(
     sourceId: ulid('source_id'), // the linked scene in the source edition
     position: position(),
     label: varchar('label', { length: 100 }),
+    hidden: boolean('hidden').notNull().default(false), // folded in the script and skipped by the player
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

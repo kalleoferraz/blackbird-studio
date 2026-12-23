@@ -23,12 +23,12 @@ export type Level = 'cue' | 'scene' | 'segment';
 /** The audio a cue plays (its chosen clip). */
 export interface NavClip { assetId: string; light: boolean; offsetMs: number; lengthMs: number; gainDb: number; fadeInMs: number; fadeOutMs: number; speed: number; pitchCents: number; volumePoints: [number, number][] | null; speedPoints: [number, number][] | null; pitchPoints: [number, number][] | null }
 export interface NavCue { id: string; startMs: number; lengthMs: number; clip?: NavClip | null; muted?: boolean }
-export interface NavScene { id: string; startMs: number; lengthMs: number; cues: NavCue[]; /** The scene's title, when it has one. */ label?: string | null }
+export interface NavScene { id: string; startMs: number; lengthMs: number; cues: NavCue[]; /** The scene's title, when it has one. */ label?: string | null; /** The player passes over it. */ hidden?: boolean }
 export interface NavSegment { id: string; scenes: NavScene[] }
 /** `ms` is counted from the start of the scene. */
 export interface Pos { segmentId: string; scene: number; ms: number }
-/** Where to land when a move enters another segment (whose content is not loaded yet). */
-export type Arrive = 'start' | 'first-cue' | 'last-cue' | 'last-scene';
+/** Where to land when a move enters another segment (whose content is not loaded yet); 'play' is its first scene that is not hidden. */
+export type Arrive = 'start' | 'play' | 'first-cue' | 'last-cue' | 'last-scene';
 export type Move = { pos: Pos } | { segmentId: string; arrive: Arrive };
 export type Step = { pos: Pos } | { move: Move } | { end: Pos };
 
@@ -42,7 +42,7 @@ export function toNav(c: SegmentContent): NavSegment {
   return {
     id: c.segment.id,
     scenes: c.scenes.map((s) => ({
-      id: s.id, startMs: s.startMs, lengthMs: s.lengthMs, label: s.label,
+      id: s.id, startMs: s.startMs, lengthMs: s.lengthMs, label: s.label, hidden: s.hidden,
       cues: s.cues.map((q) => ({ id: q.id, startMs: q.startMs, lengthMs: q.lengthMs, clip: chosenClip(q), muted: q.muted || silent.has(q.laneId) })).sort((a, b) => a.startMs - b.startMs),
     })),
   };
@@ -125,25 +125,30 @@ export function nextMove(level: Level, seg: NavSegment, p: Pos, order: string[])
   return next ? { segmentId: next, arrive: 'start' } : null;
 }
 
+/** The scene played after this one: the next that is not hidden; -1 when the segment has no more. */
+export const nextShown = (scenes: readonly NavScene[], scene: number) => scenes.findIndex((s, i) => i > scene && !s.hidden);
+
 /** The position a move into this (now loaded) segment lands on. */
 export function arrive(seg: NavSegment, how: Arrive): Pos {
   const start: Pos = { segmentId: seg.id, scene: 0, ms: 0 };
   if (how === 'start') return start;
+  if (how === 'play') return { ...start, scene: Math.max(0, nextShown(seg.scenes, -1)) };
   if (how === 'last-scene') return { segmentId: seg.id, scene: Math.max(0, seg.scenes.length - 1), ms: 0 };
   const flat = flatCues(seg);
   const f = how === 'first-cue' ? flat[0] : flat[flat.length - 1];
   return f ? { segmentId: seg.id, scene: f.scene, ms: f.cue.startMs } : start;
 }
 
-/** Walks the clock forward by cue lengths, so time passes with or without audio. */
+/** Walks the clock forward by cue lengths, so time passes with or without audio. Hidden scenes are passed over. */
 export function advance(seg: NavSegment, p: Pos, dtMs: number, order: string[]): Step {
   let scene = p.scene, ms = p.ms + dtMs;
   for (;;) {
     const len = seg.scenes[scene]?.lengthMs ?? 0;
     if (ms < len) return { pos: { segmentId: seg.id, scene, ms } };
-    if (scene + 1 < seg.scenes.length) { ms -= len; scene++; continue; }
+    const after = nextShown(seg.scenes, scene);
+    if (after >= 0) { ms -= len; scene = after; continue; }
     const { next } = around(order, seg.id);
-    if (next) return { move: { segmentId: next, arrive: 'start' } };
+    if (next) return { move: { segmentId: next, arrive: 'play' } };
     return { end: { segmentId: seg.id, scene, ms: len } };
   }
 }

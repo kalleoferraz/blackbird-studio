@@ -119,6 +119,10 @@ describe('undo and redo', () => {
     await did('merge cue', 'POST', `/api/cues/${c0}/merge-next`);
     const sc2 = (await did('split scene', 'POST', `/api/scenes/${sc1}/split`, { beforeCueId: c0 })).body.created;
     await did('rename scene', 'PATCH', `/api/scenes/${sc2}`, { label: 'The garden' });
+    await did('hide scene', 'PATCH', `/api/scenes/${sc2}`, { hidden: true });
+    await did('show scene', 'PATCH', `/api/scenes/${sc2}`, { hidden: false });
+    const above = (await did('add scene above', 'POST', `/api/segments/${first}/scenes`, { beforeSceneId: sc1 })).body.created;
+    await did('remove scene', 'DELETE', `/api/scenes/${above}`);
     const task = (await did('note', 'POST', `/api/projects/${projectId}/notes`, { type: 'task', textMd: 'Check this', target: { kind: 'cue', id: c0 } })).body.id;
     await did('reply', 'POST', `/api/projects/${projectId}/notes`, { replyTo: task, textMd: 'Yes, soon' });
     await did('check', 'POST', `/api/notes/${task}/done`, { done: true });

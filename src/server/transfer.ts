@@ -115,6 +115,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
               .sort((a, b) => a.startMs - b.startMs || laneNo.get(a.laneId)! - laneNo.get(b.laneId)! || a.id.localeCompare(b.id));
             return {
               label: sc.label,
+              ...(sc.hidden ? { hidden: true } : {}),
               ...(edNo > 0 ? { source: src(sc.sourceId) } : {}),
               cues: inScene.map((c, qi) => {
                 targets.set(c.id, { kind: 'cue', path: [ci, si, sci, qi], ...at([ci, si, sci, qi]) });
@@ -484,7 +485,7 @@ export function parseBundle(raw: unknown) {
           const sorted = [...list].sort((x, y) => x.startMs - y.startMs);
           for (let i = 1; i < sorted.length; i++) if (sorted[i]!.startMs < sorted[i - 1]!.startMs + sorted[i - 1]!.lengthMs) fail(w, `cues overlap on lane ${laneNo}`);
         }
-        return { label: optStr(sco.label, `${w}.label`, 100), cues, source: optPath(sco.source, `${w}.source`, 3) };
+        return { label: optStr(sco.label, `${w}.label`, 100), hidden: sco.hidden === undefined ? false : bool(sco.hidden, `${w}.hidden`), cues, source: optPath(sco.source, `${w}.source`, 3) };
       });
       if (scenes.length === 0) fail(where, 'a segment needs at least one scene');
       return { title: str(so.title, `${where}.title`, 200), lanes, scenes, source: optPath(so.source, `${where}.source`, 2) };
@@ -736,7 +737,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
         for (const [sci, sc] of sg.scenes.entries()) {
           const sceneId = newUlid();
           sceneIds[ci]![si]!.push(sceneId); cueIds[ci]![si]!.push([]);
-          await tx.insert(scene).values({ id: sceneId, segmentId, position: sci + 1, label: sc.label, createdAt: now, updatedAt: now });
+          await tx.insert(scene).values({ id: sceneId, segmentId, position: sci + 1, label: sc.label, hidden: sc.hidden, createdAt: now, updatedAt: now });
           const ids = sc.cues.map(() => newUlid(now.getTime() + ++cueSeq));
           cueIds[ci]![si]![sci] = ids;
           if (sc.cues.length) {

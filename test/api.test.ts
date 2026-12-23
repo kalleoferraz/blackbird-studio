@@ -143,6 +143,24 @@ describe('projects and story', () => {
     assert.equal(last.status, 400);
   });
 
+  it('adds a scene above or below another, and hides one', async () => {
+    const list = async () => (await call('ann', 'GET', `/api/segments/${ids.sc1}`)).body.scenes;
+    const first = (await list())[0].id;
+    const url = `/api/segments/${ids.sc1}/scenes`;
+    const below = (await call('ann', 'POST', url, { afterSceneId: first })).body.created;
+    const above = (await call('ann', 'POST', url, { beforeSceneId: first })).body.created;
+    const end = (await call('ann', 'POST', url, {})).body.created;
+    assert.deepEqual((await list()).map((s: any) => s.id), [above, first, below, end]);
+    assert.equal((await call('ann', 'POST', url, { afterSceneId: ids.sc1 })).status, 400);
+    const hid = await call('ann', 'PATCH', `/api/scenes/${first}`, { hidden: true });
+    assert.equal(hid.body.scenes[1].hidden, true);
+    assert.equal(hid.body.scenes[1].cues.length, 2);
+    assert.equal((await call('ann', 'PATCH', `/api/scenes/${first}`, { label: 'Kept hidden' })).body.scenes[1].hidden, true);
+    assert.equal((await call('ann', 'PATCH', `/api/scenes/${first}`, { hidden: 'yes' })).status, 400);
+    assert.equal((await call('ann', 'PATCH', `/api/scenes/${first}`, { hidden: false })).body.scenes[1].hidden, false);
+    for (const id of [above, below, end]) await call('ann', 'DELETE', `/api/scenes/${id}`);
+  });
+
   it('manages characters', async () => {
     const c = await call('ann', 'POST', `/api/projects/${ids.p}/characters`, { name: 'Zed' });
     assert.equal(c.status, 201, JSON.stringify(c.body));
