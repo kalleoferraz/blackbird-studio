@@ -5,6 +5,7 @@ import { registerAdminRoutes } from './admin-routes.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import { registerCharacterRoutes } from './characters.js';
 import { registerErrorHandler } from './http.js';
+import { registerIntegrationRoutes } from './integrations.js';
 import { registerLibraryRoutes } from './library.js';
 import { registerNoteRoutes } from './notes.js';
 import { registerReferenceRoutes } from './references.js';
@@ -15,7 +16,6 @@ import { registerStoryRoutes } from './story.js';
 import { registerTransferRoutes } from './transfer.js';
 import { registerUndoRoutes } from './undo.js';
 import { registerUi } from './ui.js';
-import { registerVoiceAdminRoutes } from './voice-admin.js';
 import { registerVoiceRoutes } from './voices.js';
 
 export function buildApp(): FastifyInstance {
@@ -35,7 +35,7 @@ export function buildApp(): FastifyInstance {
   registerErrorHandler(app);
   registerAuthRoutes(app);
   registerAdminRoutes(app);
-  registerVoiceAdminRoutes(app);
+  registerIntegrationRoutes(app);
   registerTransferRoutes(app);
   registerProjectRoutes(app);
   registerUndoRoutes(app);

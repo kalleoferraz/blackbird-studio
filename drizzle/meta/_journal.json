@@ -239,6 +239,13 @@
       "when": 1798017398052,
       "tag": "0033_hidden_scene",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "5",
+      "when": 1798110169146,
+      "tag": "0034_user_setting",
+      "breakpoints": true
     }
   ]
 }

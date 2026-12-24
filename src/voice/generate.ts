@@ -71,7 +71,18 @@ async function neighbours(q: Q, cueId: string, segmentId: string): Promise<{ pre
   return { previous: t(speech[i - 1]), next: t(speech[i + 1]) };
 }
 
-export async function generateForCue(q: Q, cueId: string, input: GenerateInput): Promise<Generated> {
+/** A voice made or added by another member lives in that member's ElevenLabs account, so this person's may not have it. */
+async function withMyVoices<T>(call: Promise<T>): Promise<T> {
+  try { return await call; } catch (e) {
+    if (e instanceof HttpError && e.code === 'voice_not_found') {
+      throw new HttpError(409, 'voice_not_in_account', 'This voice is not in your ElevenLabs account. If another member chose, cloned or designed it, it exists only in theirs: they can generate this speech, or you choose a voice of your own account.');
+    }
+    throw e;
+  }
+}
+
+/** `userId`: whoever asks; their ElevenLabs account is used and charged. */
+export async function generateForCue(q: Q, userId: string, cueId: string, input: GenerateInput): Promise<Generated> {
   const row = (await q
     // The edition's language (an edition is in one language); the project's before editions.
     .select({ c: cue, segmentId: scene.segmentId, language: sql<string>`COALESCE(${edition.language}, ${project.language})`, projectId: project.id, ed: edition })
@@ -85,7 +96,7 @@ export async function generateForCue(q: Q, cueId: string, input: GenerateInput):
   // An edition speaks with the voice it chose for the character (Bible, section 5, Editions).
   const edVoice = ch0 && row.ed && !row.ed.isOriginal ? await voiceIn(q, ch0.id, row.ed) : undefined;
   const ch = ch0 && edVoice !== undefined ? { ...ch0, voiceId: edVoice?.voiceId ?? null } : ch0;
-  const { client, outputFormat, model } = await elevenLabs(row.projectId);
+  const { client, outputFormat, model } = await elevenLabs(userId, row.projectId);
   const settings = input.override ? input.override.settings : (ch?.voiceSettings ?? null) as VoiceSettings | null;
   const needVoice = () => {
     if (!ch) throw new HttpError(409, 'no_character', 'This cue has no character, so there is no voice to speak it. Choose a character for the cue first.');
@@ -102,7 +113,7 @@ export async function generateForCue(q: Q, cueId: string, input: GenerateInput):
       .where(and(eq(clip.id, srcId), eq(clip.cueId, cueId))).limit(1))[0];
     if (!src) throw badRequest('invalid_sourceClipId', 'That take is not one of this cue\'s takes.');
     if (src.a.status !== 'ready') throw new HttpError(409, 'not_ready', 'The take is still being processed.');
-    const audio = await client.changeVoice(voiceId, await assetAudio(src.a), { settings, removeNoise: input.removeNoise }, outputFormat);
+    const audio = await withMyVoices(client.changeVoice(voiceId, await assetAudio(src.a), { settings, removeNoise: input.removeNoise }, outputFormat));
     return {
       ...stored(audio, outputFormat), origin: 'voice-converted',
       record: { kind: 'voice_change', model: 'eleven_multilingual_sts_v2', voiceId, textSent: null, direction: null, settings: { voice: settings, removeNoise: input.removeNoise },
@@ -119,11 +130,11 @@ export async function generateForCue(q: Q, cueId: string, input: GenerateInput):
     const sent = tags ? `${tags} ${text}` : text;
     const ctx = input.context ? await neighbours(q, cueId, row.segmentId) : { previous: null, next: null };
     const languageCode = row.language.split('-')[0]!.toLowerCase();
-    const audio = await client.speech(voiceId, {
+    const audio = await withMyVoices(client.speech(voiceId, {
       text: sent, modelId: model, settings, previousText: ctx.previous, nextText: ctx.next,
       // Multilingual v2 does not take a language code; the newer models do.
       languageCode: model.startsWith('eleven_multilingual_v2') ? null : languageCode,
-    }, outputFormat);
+    }, outputFormat));
     return {
       ...stored(audio, outputFormat), origin: 'generated',
       record: { kind: 'speech', model, voiceId, textSent: sent, direction: input.direction, settings, sourceClipId: null, outputFormat,

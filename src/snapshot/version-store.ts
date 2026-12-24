@@ -22,25 +22,17 @@ export class GitHubVersionStore implements VersionStore {
     this.octokit = new Octokit({ auth: token });
   }
 
-  static fromEnv(): GitHubVersionStore {
-    const repo = process.env.SNAPSHOT_REPO?.trim();
-    const token = process.env.SNAPSHOT_REPO_TOKEN?.trim();
-    const m = repo ? REPO_PATTERN.exec(repo) : null;
-    if (!m || !token) throw new SnapshotsNotConfigured('Snapshots are not configured on this server.');
-    return new GitHubVersionStore(m[1]!, m[2]!, token, process.env.SNAPSHOT_BRANCH?.trim() || undefined);
-  }
-
-  /** From the settings saved in the admin area, falling back to the environment. Says what is missing. */
-  static async fromSettings(): Promise<GitHubVersionStore> {
+  /** From this person's own settings (the script's Integrations dialog). Says what is missing. */
+  static async fromSettings(userId: string): Promise<GitHubVersionStore> {
     const { snapshotSettings } = await import('../settings/settings.js');
-    const c = await snapshotSettings();
+    const c = await snapshotSettings(userId);
     const m = c.repo ? REPO_PATTERN.exec(c.repo) : null;
     const missing = [
       !m && (c.repo ? 'a valid repository (owner/name)' : 'the repository'),
       !c.token && (c.tokenUnreadable ? 'the token (the saved one can no longer be read: enter it again)' : 'the token'),
     ].filter(Boolean);
     if (missing.length > 0 || !m || !c.token) {
-      throw new SnapshotsNotConfigured(`Snapshots are not configured: missing ${missing.join(' and ')}. The administrator sets them in Administration, under Snapshots.`);
+      throw new SnapshotsNotConfigured(`Your snapshots are not set up: missing ${missing.join(' and ')}. Set them in the menu, under Integrations, GitHub snapshots.`);
     }
     return new GitHubVersionStore(m[1]!, m[2]!, c.token, c.branch ?? undefined);
   }

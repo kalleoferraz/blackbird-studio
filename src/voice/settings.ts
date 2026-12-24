@@ -1,46 +1,38 @@
 import { eq } from 'drizzle-orm';
 import { withDb } from '../db/client.js';
 import { project } from '../db/schema.js';
-import { decryptSecret, getSetting } from '../settings/settings.js';
+import { decryptSecret, getUserSetting } from '../settings/settings.js';
 import { DEFAULT_API_URL, DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL, isOutputFormat } from '../shared/voice.js';
 
 /**
- * The ElevenLabs settings the administrator edits in the app (the API URL and the key); environment variables of the
- * same name are the fallback. The speech model and the output format belong to each media project (Bible, decision log
+ * Each person's own ElevenLabs account (the API URL and the key), set in the script's Integrations dialog (Bible,
+ * decision log 2026-12-24). The speech model and the output format belong to each media project (decision log
  * 2026-11-20): see `projectVoiceSettings`.
  */
 export const ELEVENLABS_API_URL = 'ELEVENLABS_API_URL';
 export const ELEVENLABS_API_KEY = 'ELEVENLABS_API_KEY';
 
-type Source = 'app' | 'env' | null;
-
 export interface VoiceConfig {
   apiUrl: string;
+  /** The person's own URL (null: the default is used). */
+  ownApiUrl: string | null;
   key: string | null;
-  source: { apiUrl: Source; key: Source };
   /** A key is saved but cannot be read (SESSION_SECRET changed). */
   keyUnreadable: boolean;
 }
 
-/** Saved settings first, the environment second, then the defaults. */
-export async function voiceConfig(): Promise<VoiceConfig> {
-  const [url, key] = await withDb(async (db) => [await getSetting(db, ELEVENLABS_API_URL), await getSetting(db, ELEVENLABS_API_KEY)]);
-  const env = (n: string) => process.env[n]?.trim() || null;
-  const savedKey = key === null ? null : decryptSecret(key);
-  const pick = (app: string | null, name: string): { v: string | null; s: Source } => {
-    const a = app?.trim() || null;
-    if (a !== null) return { v: a, s: 'app' };
-    const e = env(name);
-    return e !== null ? { v: e, s: 'env' } : { v: null, s: null };
-  };
-  const u = pick(url, ELEVENLABS_API_URL), k = pick(savedKey, ELEVENLABS_API_KEY);
-  return {
-    apiUrl: (u.v ?? DEFAULT_API_URL).replace(/\/+$/, ''),
-    key: k.v,
-    source: { apiUrl: u.s, key: k.s },
-    keyUnreadable: key !== null && savedKey === null,
-  };
+/** This person's settings. There is no shared fallback: without a key of their own, their voice features are off. */
+export async function voiceConfig(userId: string): Promise<VoiceConfig> {
+  const [url, saved] = await withDb(async (db) => [await getUserSetting(db, userId, ELEVENLABS_API_URL), await getUserSetting(db, userId, ELEVENLABS_API_KEY)]);
+  const key = saved === null ? null : decryptSecret(saved);
+  const ownApiUrl = url?.trim().replace(/\/+$/, '') || null;
+  return { apiUrl: ownApiUrl ?? DEFAULT_API_URL, ownApiUrl, key, keyUnreadable: saved !== null && key === null };
 }
+
+/** Why this person's voice features are off, in words for the app. */
+export const voiceOffReason = (c: VoiceConfig): string => (c.keyUnreadable
+  ? 'Your saved ElevenLabs API key can no longer be read; enter it again in the menu, under Integrations.'
+  : 'You have not set an ElevenLabs API key yet: add yours in the menu, under Integrations.');
 
 export interface ProjectVoiceSettings {
   /** What generation uses: the project's choice, or the default. */

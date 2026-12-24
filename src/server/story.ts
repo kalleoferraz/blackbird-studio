@@ -788,7 +788,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const [kind, id] = q.cueId ? ['cue', checkId(q.cueId)] as const : ['scene', checkId(q.sceneId)] as const;
     const data = recordingOf(request.body);
     const projectId = await withDb(async (db) => (await accessToEntity(db, userId(request), kind, id, { need: 'ai.generate' })).projectId);
-    const { client } = await elevenLabs(projectId);
+    const { client } = await elevenLabs(userId(request), projectId);
     const clean = await client.isolate({ name: isWav(data) ? 'take.wav' : 'take.mp3', data, type: isWav(data) ? 'audio/wav' : 'audio/mpeg' });
     return reply.header('content-type', clean.contentType).header('cache-control', 'no-store').send(clean.data);
   });
@@ -851,7 +851,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     if (row.type !== 'speech') throw badRequest('speech_only', 'Only speech cues can be transcribed.');
     if (!preview && row.text.trim()) throw new HttpError(409, 'has_text', 'The cue already has text; clear it first.');
     if (!row.clipId || !row.a) throw badRequest('no_take', 'This cue has no audio to transcribe.');
-    const { client } = await elevenLabs(row.a.projectId);
+    const { client } = await elevenLabs(userId(request), row.a.projectId);
     // A take just recorded may still be encoding: until it is ready, the master is sent instead of the MP3 copy.
     const source = row.a.status === 'ready' ? row.a : { ...row.a, lightweightPath: null };
     const text = (await client.transcribe(await assetAudio(source), row.language.split('-')[0]!.toLowerCase())).slice(0, 20000);
@@ -908,7 +908,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       if (c?.type !== 'speech') throw badRequest('speech_only', 'Select a speech cue in the script to hear it in this voice.');
       return { projectId: access.projectId, voiceId: ch.voiceId };
     });
-    const made = await withDb((db) => generateForCue(db, id, {
+    const made = await withDb((db) => generateForCue(db, userId(request), id, {
       mode: 'text', direction: null, context: b.context === true, sourceClipId: null, removeNoise: false, override: { voiceId, direction, settings },
     }));
     const pid = newUlid();
@@ -980,7 +980,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       if (c?.type !== 'speech') throw badRequest('speech_only', 'Only speech cues can be spoken.');
       return { projectId: access.projectId, voiceId: ch.voiceId };
     });
-    const made = await withDb((db) => generateForCue(db, id, {
+    const made = await withDb((db) => generateForCue(db, userId(request), id, {
       mode: 'text', direction: null, context: b.context === true, sourceClipId: null, removeNoise: false, override: { voiceId, direction, settings },
     }));
     return reply.code(201).send(await storeGenerated(request, id, projectId, made, b.choose !== false));
@@ -1011,7 +1011,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const sourceClipId = typeof body.sourceClipId === 'string' ? checkId(body.sourceClipId) : null;
     const input = { mode, direction: direction || null, context: body.context === true, sourceClipId, removeNoise: body.removeNoise === true } as const;
     const projectId = await withDb(async (db) => (await accessToEntity(db, userId(request), 'cue', id, { edit: true })).projectId);
-    const made = await withDb((db) => generateForCue(db, id, input));
+    const made = await withDb((db) => generateForCue(db, userId(request), id, input));
     const result = await storeGenerated(request, id, projectId, made, true);
     return reply.code(201).send(result);
   });

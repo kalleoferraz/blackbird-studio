@@ -1,9 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { withDb, type Q } from '../db/client.js';
-import { appSetting } from '../db/schema.js';
+import { appSetting, userSetting } from '../db/schema.js';
 
-/** The settings the administrator can edit in the app. Environment variables of the same name are the fallback. */
+/** Each person's own snapshot repository, set in the script's Integrations dialog (table `user_setting`). */
 export const SNAPSHOT_REPO = 'SNAPSHOT_REPO';
 export const SNAPSHOT_BRANCH = 'SNAPSHOT_BRANCH';
 export const SNAPSHOT_REPO_TOKEN = 'SNAPSHOT_REPO_TOKEN';
@@ -48,27 +48,31 @@ export async function putSetting(q: Q, name: string, value: string | null): Prom
   await q.insert(appSetting).values({ key: name, value, updatedAt: now }).onDuplicateKeyUpdate({ set: { value, updatedAt: now } });
 }
 
+/** One of a person's own settings. */
+export async function getUserSetting(q: Q, userId: string, name: string): Promise<string | null> {
+  const r = (await q.select({ v: userSetting.value }).from(userSetting).where(and(eq(userSetting.userId, userId), eq(userSetting.key, name))).limit(1))[0];
+  return r ? r.v : null;
+}
+
+export async function putUserSetting(q: Q, userId: string, name: string, value: string | null): Promise<void> {
+  if (value === null) { await q.delete(userSetting).where(and(eq(userSetting.userId, userId), eq(userSetting.key, name))); return; }
+  const now = new Date();
+  await q.insert(userSetting).values({ userId, key: name, value, updatedAt: now }).onDuplicateKeyUpdate({ set: { value, updatedAt: now } });
+}
+
 export interface SnapshotSettings {
   repo: string | null;
   branch: string | null;
   token: string | null;
-  /** Where each value comes from: the admin area (`app`), the environment (`env`) or nowhere. */
-  source: { repo: 'app' | 'env' | null; branch: 'app' | 'env' | null; token: 'app' | 'env' | null };
   /** A token is saved but cannot be read (SESSION_SECRET changed). */
   tokenUnreadable: boolean;
 }
 
-/** Saved settings first, the environment second. */
-export async function snapshotSettings(): Promise<SnapshotSettings> {
-  const [repo, branch, token] = await withDb(async (db) => [
-    await getSetting(db, SNAPSHOT_REPO), await getSetting(db, SNAPSHOT_BRANCH), await getSetting(db, SNAPSHOT_REPO_TOKEN),
+/** Where this person's snapshots go. There is no shared fallback: whoever has not set it up cannot save snapshots. */
+export async function snapshotSettings(userId: string): Promise<SnapshotSettings> {
+  const [repo, branch, saved] = await withDb(async (db) => [
+    await getUserSetting(db, userId, SNAPSHOT_REPO), await getUserSetting(db, userId, SNAPSHOT_BRANCH), await getUserSetting(db, userId, SNAPSHOT_REPO_TOKEN),
   ]);
-  const env = (n: string) => process.env[n]?.trim() || null;
-  const savedToken = token === null ? null : decryptSecret(token);
-  const pick = <T,>(app: T | null, fromEnv: T | null): { v: T | null; s: 'app' | 'env' | null } =>
-    app !== null ? { v: app, s: 'app' } : fromEnv !== null ? { v: fromEnv, s: 'env' } : { v: null, s: null };
-  const r = pick(repo?.trim() || null, env(SNAPSHOT_REPO));
-  const b = pick(branch?.trim() || null, env(SNAPSHOT_BRANCH));
-  const t = pick(savedToken, env(SNAPSHOT_REPO_TOKEN));
-  return { repo: r.v, branch: b.v, token: t.v, source: { repo: r.s, branch: b.s, token: t.s }, tokenUnreadable: token !== null && savedToken === null };
+  const token = saved === null ? null : decryptSecret(saved);
+  return { repo: repo?.trim() || null, branch: branch?.trim() || null, token, tokenUnreadable: saved !== null && token === null };
 }

@@ -3,7 +3,7 @@
  * version; every call here adds its own (`/v2/voices`, `/v1/...`). Errors become HttpErrors with a clear message.
  */
 import { HttpError } from '../server/http.js';
-import { projectVoiceSettings, voiceConfig } from './settings.js';
+import { projectVoiceSettings, voiceConfig, voiceOffReason } from './settings.js';
 import { DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL } from '../shared/voice.js';
 import type { VoiceSettings } from '../shared/voice.js';
 
@@ -56,7 +56,7 @@ function errorOf(status: number, body: unknown, what: string): HttpError {
   if (lc.includes('quota') || lc.includes('credits') || lc.includes('character limit'))
     return new HttpError(402, 'voice_quota_exceeded', `The ElevenLabs plan has no characters left for this request. ${text}`, { provider: code || null });
   if (status === 401 && (lc.includes('api key') || lc.includes('api_key') || code === 'invalid_api_key' || !code))
-    return new HttpError(502, 'voice_key_invalid', `ElevenLabs refused the API key. Check it in the admin area. ${text}`.trim(), { provider: code || null });
+    return new HttpError(502, 'voice_key_invalid', `ElevenLabs refused the API key. Check it in the menu, under Integrations. ${text}`.trim(), { provider: code || null });
   if (lc.includes('output_format') || lc.includes('output format') || lc.includes('tier') || lc.includes('subscription') || lc.includes('plan'))
     return new HttpError(402, 'voice_plan', `The current ElevenLabs plan does not allow this (${what}). ${text}`, { provider: code || null });
   if (status === 404) return new HttpError(404, 'voice_not_found', `ElevenLabs could not find it (${what}). ${text}`, { provider: code || null });
@@ -307,16 +307,12 @@ function settingsBody(s: VoiceSettings): Record<string, number | boolean> {
 }
 
 /**
- * A client with the saved settings, with the speech model and output format of a media project (the defaults when none
- * is named), or a 409 `voice_not_configured` when no key is set.
+ * A client with this person's own account, and the speech model and output format of a media project (the defaults
+ * when none is named), or a 409 `voice_not_configured` when they have not set a key.
  */
-export async function elevenLabs(projectId?: string): Promise<{ client: ElevenLabs; outputFormat: string; model: string }> {
-  const c = await voiceConfig();
-  if (!c.key) {
-    throw new HttpError(409, 'voice_not_configured', c.keyUnreadable
-      ? 'The saved ElevenLabs API key can no longer be read; the admin must enter it again.'
-      : 'Voice features are off: no ElevenLabs API key is set in the admin area.');
-  }
+export async function elevenLabs(userId: string, projectId?: string): Promise<{ client: ElevenLabs; outputFormat: string; model: string }> {
+  const c = await voiceConfig(userId);
+  if (!c.key) throw new HttpError(409, 'voice_not_configured', voiceOffReason(c));
   const p = projectId ? await projectVoiceSettings(projectId) : { model: DEFAULT_SPEECH_MODEL, outputFormat: DEFAULT_OUTPUT_FORMAT };
   return { client: new ElevenLabs(c.apiUrl, c.key), outputFormat: p.outputFormat, model: p.model };
 }

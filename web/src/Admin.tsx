@@ -1,9 +1,8 @@
-import { formatDateTime } from './format.ts';
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { Brand } from './Brand.tsx';
-import { Confirm, Dialog, errorText, MenuButton, Message, PasswordInput } from './ui.tsx';
+import { Confirm, Dialog, errorText, MenuButton, Message } from './ui.tsx';
 
 interface AdminUser { id: string; email: string; displayName: string; isAdmin: boolean; disabled: boolean; mustChangePassword: boolean; memberships: { projectId: string; title: string; role: string }[] }
 interface AdminTeam { id: string; name: string; members: { id: string; email: string; displayName: string }[] }
@@ -164,9 +163,6 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
         </form>
       </section>
 
-      <SnapshotSettings />
-      <VoiceSettingsCard />
-
       {secrets && (
         <Dialog title={secrets.length === 1 ? 'Temporary password' : 'Temporary passwords'} onClose={() => setSecrets(null)}>
           {secrets.length === 1 ? (<>
@@ -203,124 +199,6 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
         onConfirm={act(() => api('DELETE', `/api/admin/teams/${confirmTeam.id}`))} onClose={() => setConfirmTeam(null)} />}
       {rename && <RenameTeam team={rename} onClose={() => setRename(null)} onSave={(n) => act(() => api('PATCH', `/api/admin/teams/${rename.id}`, { name: n }))()} />}
     </div>
-  );
-}
-
-interface SnapshotConfig { repo: string | null; branch: string | null; tokenSet: boolean; tokenUnreadable: boolean; canStoreToken: boolean; source: { repo: string | null; branch: string | null; token: string | null } }
-
-/** Where snapshots go: a GitHub repository and a token that can write to it. Saved here, so no server variables are needed. */
-function SnapshotSettings() {
-  const [cfg, setCfg] = useState<SnapshotConfig | null>(null);
-  const [repo, setRepo] = useState('');
-  const [branch, setBranch] = useState('');
-  const [token, setToken] = useState('');
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const show = (c: SnapshotConfig) => { setCfg(c); setRepo(c.source.repo === 'app' ? c.repo ?? '' : ''); setBranch(c.source.branch === 'app' ? c.branch ?? '' : ''); setToken(''); };
-  useEffect(() => { api<SnapshotConfig>('GET', '/api/admin/settings/snapshots').then(show).catch((e) => setNote({ ok: false, text: errorText(e) })); }, []);
-  const run = async (fn: () => Promise<void>) => { setBusy(true); setNote(null); try { await fn(); } catch (e) { setNote({ ok: false, text: errorText(e) }); } setBusy(false); };
-  const save = () => run(async () => {
-    const r = await api<SnapshotConfig>('PUT', '/api/admin/settings/snapshots', { repo, branch, ...(token ? { token } : {}) });
-    show(r); setNote({ ok: true, text: 'Saved.' });
-  });
-  const test = () => run(async () => {
-    const r = await api<{ ok: boolean; message: string }>('POST', '/api/admin/settings/snapshots/test', { repo: repo || undefined, branch: branch || undefined, ...(token ? { token } : {}) });
-    setNote({ ok: r.ok, text: r.message });
-  });
-  const clearToken = () => run(async () => { show(await api<SnapshotConfig>('PUT', '/api/admin/settings/snapshots', { clearToken: true })); setNote({ ok: true, text: 'The saved token was removed.' }); });
-  const state = !cfg ? '' : cfg.repo && cfg.tokenSet ? 'Snapshots are set up.' : `Snapshots are not set up: ${[!cfg.repo && 'no repository', !cfg.tokenSet && (cfg.tokenUnreadable ? 'the saved token can no longer be read' : 'no token')].filter(Boolean).join(', ')}.`;
-  const from = (s: string | null) => (s === 'env' ? ' (now taken from the server settings)' : '');
-  return (
-    <section className="card">
-      <h2>Snapshots</h2>
-      <p className="muted">Saving a snapshot commits the project's text to a private GitHub repository. {state}</p>
-      <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <label>Repository<input placeholder="owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} autoComplete="off" />
-          <span className="muted small">For example kalleoferraz/media-projects{cfg ? from(cfg.source.repo) : ''}</span></label>
-        <label>Branch (optional)<input placeholder="the repository's default branch" value={branch} onChange={(e) => setBranch(e.target.value)} autoComplete="off" />
-          <span className="muted small">{cfg ? from(cfg.source.branch) : ''}</span></label>
-        <label>Access token<PasswordInput placeholder={cfg?.tokenSet ? '•••••••• saved (type to replace)' : 'Paste a GitHub token'} value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" />
-          <span className="muted small">A fine-grained token with access to that repository and Contents: Read and write. It is stored encrypted and never shown again{cfg ? from(cfg.source.token) : ''}.</span></label>
-        {cfg && !cfg.canStoreToken && <p className="error">A token cannot be stored: SESSION_SECRET is missing on this server.</p>}
-        <div className="row">
-          <button className="primary" disabled={busy || !cfg}>Save</button>
-          <button type="button" disabled={busy || !cfg} onClick={() => void test()}>Test connection</button>
-          {cfg?.source.token === 'app' && <button type="button" disabled={busy} onClick={() => void clearToken()}>Remove saved token</button>}
-        </div>
-      </form>
-      {note?.ok && <p className="muted" role="status">{note.text}</p>}
-        <Message text={note && !note.ok ? note.text : ''} onClose={() => setNote(null)} />
-    </section>
-  );
-}
-
-interface VoiceConfig {
-  apiUrl: string; keySet: boolean; keyUnreadable: boolean; canStoreKey: boolean;
-  source: { apiUrl: string | null; key: string | null };
-  defaults: { apiUrl: string };
-}
-interface Plan { tier: string; status: string; characterCount: number; characterLimit: number; nextResetUnix: number | null; voiceLimit: number; voiceSlotsUsed: number; canClone: boolean }
-
-/** ElevenLabs: API URL (without a version) and key, plus the plan's figures. The speech model and output format are set per project (Integrations). */
-function VoiceSettingsCard() {
-  const [cfg, setCfg] = useState<VoiceConfig | null>(null);
-  const [apiUrl, setApiUrl] = useState('');
-  const [key, setKey] = useState('');
-  const [plan, setPlan] = useState<Plan | null>(null);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const show = (c: VoiceConfig) => {
-    setCfg(c); setApiUrl(c.source.apiUrl === 'app' ? c.apiUrl : ''); setKey('');
-  };
-  const loadPlan = () => api<{ plan: Plan | null }>('GET', '/api/admin/settings/voices/plan').then((r) => setPlan(r.plan)).catch((e) => setNote({ ok: false, text: errorText(e) }));
-  useEffect(() => {
-    api<VoiceConfig>('GET', '/api/admin/settings/voices').then((c) => { show(c); if (c.keySet) void loadPlan(); }).catch((e) => setNote({ ok: false, text: errorText(e) }));
-  }, []);
-  const run = async (fn: () => Promise<void>) => { setBusy(true); setNote(null); try { await fn(); } catch (e) { setNote({ ok: false, text: errorText(e) }); } setBusy(false); };
-  const save = () => run(async () => {
-    const r = await api<VoiceConfig>('PUT', '/api/admin/settings/voices', { apiUrl, ...(key ? { key } : {}) });
-    show(r); setNote({ ok: true, text: 'Saved.' }); if (r.keySet) void loadPlan(); else setPlan(null);
-  });
-  const test = () => run(async () => {
-    const r = await api<{ ok: boolean; message: string; plan?: Plan }>('POST', '/api/admin/settings/voices/test', { apiUrl: apiUrl || undefined, ...(key ? { key } : {}) });
-    setNote({ ok: r.ok, text: r.message }); if (r.plan) setPlan(r.plan);
-  });
-  const clearKey = () => run(async () => { show(await api<VoiceConfig>('PUT', '/api/admin/settings/voices', { clearKey: true })); setPlan(null); setNote({ ok: true, text: 'The saved key was removed.' }); });
-  const from = (s: string | null) => (s === 'env' ? ' (now taken from the server settings)' : '');
-  const state = !cfg ? '' : cfg.keySet ? 'Voice features are on.' : `Voice features are off: ${cfg.keyUnreadable ? 'the saved key can no longer be read' : 'no API key'}.`;
-  const n = (v: number) => v.toLocaleString();
-  return (
-    <section className="card">
-      <h2>Voices (ElevenLabs)</h2>
-      <p className="muted">Speech, sound effects, music and the voice changer in the studio use this ElevenLabs account. {state}</p>
-      <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <label>API URL<input placeholder={cfg?.defaults.apiUrl ?? 'https://api.elevenlabs.io'} value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} autoComplete="off" />
-          <span className="muted small">Without a version: each call adds its own (for example /v1/text-to-speech, /v2/voices){cfg ? from(cfg.source.apiUrl) : ''}.</span></label>
-        <label>API key<PasswordInput placeholder={cfg?.keySet ? '•••••••• saved (type to replace)' : 'Paste an ElevenLabs API key'} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" />
-          <span className="muted small">Stored encrypted and never shown again{cfg ? from(cfg.source.key) : ''}.</span></label>
-        {cfg && !cfg.canStoreKey && <p className="error">A key cannot be stored: SESSION_SECRET is missing on this server.</p>}
-        <p className="muted small">The speech model and the output format are chosen per media project, in the script's Integrations dialog.</p>
-        <div className="row">
-          <button className="primary" disabled={busy || !cfg}>Save</button>
-          <button type="button" disabled={busy || !cfg} onClick={() => void test()}>Test key</button>
-          {cfg?.source.key === 'app' && <button type="button" disabled={busy} onClick={() => void clearKey()}>Remove saved key</button>}
-        </div>
-      </form>
-      {note?.ok && <p className="muted" role="status">{note.text}</p>}
-        <Message text={note && !note.ok ? note.text : ''} onClose={() => setNote(null)} />
-      {plan && (
-        <div className="voice-plan">
-          <h3>Plan</h3>
-          <dl>
-            <dt>Plan</dt><dd>{plan.tier || '—'}{plan.status ? ` · ${plan.status}` : ''}</dd>
-            <dt>Characters</dt><dd>{n(plan.characterCount)} of {n(plan.characterLimit)} used · {n(Math.max(0, plan.characterLimit - plan.characterCount))} left</dd>
-            <dt>Resets</dt><dd>{plan.nextResetUnix ? formatDateTime(plan.nextResetUnix * 1000) : '—'}</dd>
-            <dt>Voice slots</dt><dd>{plan.voiceSlotsUsed} of {plan.voiceLimit} used</dd>
-            <dt>Voice cloning</dt><dd>{plan.canClone ? 'Allowed' : 'Not in this plan'}</dd>
-          </dl>
-          <button type="button" disabled={busy} onClick={() => void loadPlan()}>Refresh</button>
-        </div>)}
-    </section>
   );
 }
 

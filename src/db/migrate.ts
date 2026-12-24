@@ -4,6 +4,9 @@ import { drizzle } from 'drizzle-orm/mysql2';
 import { migrate } from 'drizzle-orm/mysql2/migrator';
 import { connect } from './connection.js';
 import { newUlid } from './ids.js';
+import { sessionConfigured } from '../auth/session.js';
+import { SNAPSHOT_BRANCH, SNAPSHOT_REPO, SNAPSHOT_REPO_TOKEN, decryptSecret, encryptSecret, getSetting, putSetting } from '../settings/settings.js';
+import { ELEVENLABS_API_KEY, ELEVENLABS_API_URL } from '../voice/settings.js';
 import { DEFAULT_GROUPS, documentKey, replaceCitations, storedDocumentKey } from '../shared/documents.js';
 
 // One name for the whole app; a second instance (Preview and Published share the database)
@@ -90,6 +93,50 @@ export async function seedDocumentGroups(conn: Connection): Promise<void> {
   }
 }
 
+/** Who takes over the integrations that were set for the whole server until 2026-12-24. Everyone else sets their own. */
+export const INTEGRATIONS_HEIR = 'kalleo@blackbirdstudio.app';
+export const INTEGRATIONS_MOVED = 'INTEGRATIONS_MOVED_TO_USER';
+
+/**
+ * Copies the general snapshot repository and ElevenLabs account (admin area first, then the environment, as they were
+ * read before) to the account of INTEGRATIONS_HEIR, once: a mark in `app_setting` keeps a setting removed later from
+ * coming back. Until that account exists nothing happens. The old rows stay, because Published, while it is older than
+ * Preview, still reads them; this version does not. Returns whether something was copied. Tests pass another account and mark.
+ */
+export async function moveIntegrationsToUser(conn: Connection, heir = INTEGRATIONS_HEIR, mark = INTEGRATIONS_MOVED): Promise<boolean> {
+  const db = drizzle(conn);
+  if ((await getSetting(db, mark)) !== null) return false;
+  const [users] = await conn.query<RowDataPacket[]>('SELECT id FROM user WHERE email = ?', [heir]);
+  const userId = users[0]?.id as string | undefined;
+  if (!userId) return false;
+  const found: [string, string][] = [];
+  for (const name of [SNAPSHOT_REPO, SNAPSHOT_BRANCH, ELEVENLABS_API_URL]) {
+    const v = (await getSetting(db, name))?.trim() || process.env[name]?.trim();
+    if (v) found.push([name, v]);
+  }
+  for (const name of [SNAPSHOT_REPO_TOKEN, ELEVENLABS_API_KEY]) {
+    const saved = await getSetting(db, name), env = process.env[name]?.trim();
+    if (saved !== null && (decryptSecret(saved) !== null || !env)) found.push([name, saved]);
+    else if (env) {
+      if (!sessionConfigured()) return false; // a secret cannot be stored yet: try again at the next start
+      found.push([name, encryptSecret(env)]);
+    }
+  }
+  if (!found.length) return false;
+  await conn.beginTransaction();
+  try {
+    // What the person has already set themselves wins.
+    for (const [name, value] of found) await conn.query('INSERT IGNORE INTO user_setting (user_id, `key`, value, updated_at) VALUES (?, ?, ?, ?)', [userId, name, value, new Date()]);
+    await putSetting(db, mark, new Date().toISOString());
+    await conn.commit();
+  } catch (e) {
+    await conn.rollback();
+    throw e;
+  }
+  console.log(`Integrations moved to ${heir}: ${found.map(([n]) => n).join(', ')}`);
+  return true;
+}
+
 /**
  * Applies the pending SQL migrations from ./drizzle under a MySQL advisory lock.
  * Throws if the lock is not
@@ -107,6 +154,7 @@ export async function runMigrations(): Promise<void> {
       await adoptReferences(conn);
       await seedDocumentGroups(conn);
       await splitDocumentReferences(conn);
+      await moveIntegrationsToUser(conn);
     } finally {
       await conn.query('SELECT RELEASE_LOCK(?)', [MIGRATION_LOCK_NAME]);
     }

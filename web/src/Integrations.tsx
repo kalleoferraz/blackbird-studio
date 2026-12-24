@@ -1,19 +1,22 @@
-// The script's Integrations dialog: where snapshots go (GitHub) and the ElevenLabs plan, side by side.
+// The script's Integrations dialog: one tab for ElevenLabs, one for GitHub snapshots. The accounts are the signed-in
+// person's own (decision log 2026-12-24); the speech model and output format are the media project's.
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from './api.ts';
 import { ago, formatDateTime } from './format.ts';
-import { Dialog, errorText, Message } from './ui.tsx';
+import { Dialog, errorText, Message, PasswordInput } from './ui.tsx';
+import { refreshVoiceStatus } from './voiceStatus.ts';
 import type { OutputFormat } from '../../src/shared/voice.ts';
 
 interface Info {
-  github: {
+  /** Only with a project. */
+  github?: {
     configured: boolean; reason?: string; repo?: string; branch?: string | null; folder: string | null; folderUrl?: string | null;
     head?: { branch: string; sha: string; date: string | null; message: string; url: string } | null; headError?: string;
     lastSnapshot: { sha: string; revision: number; label: string | null; at: string; by: string | null; url?: string } | null;
     dirtySince: string | null; revision: number; lastEditedAt: string | null;
   };
   elevenlabs: {
-    configured: boolean; reason?: string; model: string; outputFormat: string; own: { model: string | null; outputFormat: string | null }; planError?: string;
+    configured: boolean; reason?: string; planError?: string;
     plan?: { tier: string; status: string; characterCount: number; characterLimit: number; nextResetUnix: number | null; voiceLimit: number; voiceSlotsUsed: number; professionalVoiceLimit: number | null; canClone: boolean } | null;
   };
 }
@@ -35,11 +38,15 @@ function Quota({ label, used, limit, unit = '' }: { label: string; used: number;
     </div>);
 }
 
-export function IntegrationsDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+const TABS = [{ id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'github', label: 'GitHub snapshots' }] as const;
+
+/** Opened from a script, with that project's settings and snapshots; from the account menu, with the person's accounts only. */
+export function IntegrationsDialog({ projectId, onClose }: { projectId?: string; onClose: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = async () => { setBusy(true); setError(''); try { setInfo(await api<Info>('GET', `/api/projects/${projectId}/integrations`)); } catch (e) { setError(errorText(e)); } setBusy(false); };
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('elevenlabs');
+  const load = async () => { setBusy(true); setError(''); try { setInfo(await api<Info>('GET', projectId ? `/api/projects/${projectId}/integrations` : '/api/me/integrations/plan')); } catch (e) { setError(errorText(e)); } setBusy(false); };
   useEffect(() => { void load(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const g = info?.github, e = info?.elevenlabs;
   const changes = g?.dirtySince ? Math.max(1, g.revision - (g.lastSnapshot?.revision ?? 0)) : 0;
@@ -47,11 +54,19 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId: string; 
     <Dialog title="Integrations" wide onClose={onClose}>
       {!info && !error && <p className="muted">Loading…</p>}
       <Message text={error} onClose={() => { if (info) setError(''); else onClose(); }} />
-      {info && g && e && (
-        <div className="integrations">
-          <section className="integ-panel">
-            <h3>ElevenLabs</h3>
-            {!e.configured ? <p className="muted small">{e.reason}</p> : <>
+      <div className="tabs integ-tabs" role="tablist">
+        {TABS.map((t) => <button key={t.id} type="button" role="tab" id={`integ-tab-${t.id}`} aria-controls={`integ-${t.id}`} aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}</button>)}
+      </div>
+      {/* Both tabs stay in the page, so that what was typed in one is still there after a look at the other. */}
+      <div className="integrations" role="tabpanel" id="integ-elevenlabs" aria-labelledby="integ-tab-elevenlabs" hidden={tab !== 'elevenlabs'}>
+        <section className="integ-panel">
+          <h3>Your account</h3>
+          <VoiceAccount onSaved={() => { refreshVoiceStatus(); void load(); }} />
+        </section>
+        <section className="integ-panel">
+          <h3>Plan</h3>
+          {info && e && <>
+            {!e.configured ? <p className="muted small">Your plan and what is left of it show here once your API key is saved.</p> : <>
               <dl className="integ-list">
                 <Row k="Plan">{e.plan ? `${e.plan.tier || '—'}${e.plan.status ? ` · ${e.plan.status}` : ''}` : '—'}</Row>
                 {e.plan && <Row k="Quota resets">{e.plan.nextResetUnix ? formatDateTime(e.plan.nextResetUnix * 1000) : '—'}</Row>}
@@ -63,11 +78,19 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId: string; 
               </>}
               {e.planError && <p className="error small">{e.planError}</p>}
             </>}
-            <ProjectVoiceSettings projectId={projectId} onSaved={() => void load()} />
-          </section>
-          <section className="integ-panel">
-            <h3>GitHub snapshots</h3>
-            {!g.configured ? <p className="muted small">{g.reason}</p> : (
+          </>}
+          {projectId && <ProjectVoiceSettings projectId={projectId} onSaved={() => void load()} />}
+        </section>
+      </div>
+      <div className={'integrations' + (projectId ? '' : ' one')} role="tabpanel" id="integ-github" aria-labelledby="integ-tab-github" hidden={tab !== 'github'}>
+        <section className="integ-panel">
+          <h3>Your repository</h3>
+          <SnapshotAccount onSaved={() => void load()} />
+        </section>
+        {projectId && <section className="integ-panel">
+          <h3>This project</h3>
+          {info && g && <>
+            {!g.configured ? <p className="muted small">The project's folder and last snapshot show here once your repository and token are saved.</p> : (
               <dl className="integ-list">
                 <Row k="Repository"><Link href={`https://github.com/${g.repo}`}>{g.repo}</Link></Row>
                 <Row k="Branch">{g.head?.branch ?? g.branch ?? 'default'}</Row>
@@ -81,10 +104,88 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId: string; 
                 <Row k="Not in a snapshot">{g.dirtySince ? <span className="dirty">{changes} saved change{changes === 1 ? '' : 's'}, the first {ago(g.dirtySince)}</span> : <span className="muted">no changes</span>}</Row>
                 <Row k="Since last snapshot">{g.lastSnapshot ? ago(g.lastSnapshot.at) : '—'}</Row>
               </dl>)}
-          </section>
-        </div>)}
+          </>}
+        </section>}
+      </div>
       <div className="row end"><button type="button" disabled={busy} onClick={() => void load()}>Refresh</button><button type="button" className="primary" onClick={onClose}>Close</button></div>
     </Dialog>);
+}
+
+interface AccountNote { ok: boolean; text: string }
+
+/** Runs a form's requests one at a time and keeps its last answer. */
+function useAccountForm() {
+  const [note, setNote] = useState<AccountNote | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<AccountNote | void>) => {
+    setBusy(true); setNote(null);
+    try { setNote((await fn()) ?? null); } catch (e) { setNote({ ok: false, text: errorText(e) }); }
+    setBusy(false);
+  };
+  const shown = <>
+    {note?.ok && <p className="muted small" role="status">{note.text}</p>}
+    <Message text={note && !note.ok ? note.text : ''} onClose={() => setNote(null)} />
+  </>;
+  return { busy, run, shown };
+}
+
+interface VoiceAccountInfo { apiUrl: string | null; keySet: boolean; keyUnreadable: boolean; canStoreKey: boolean; defaults: { apiUrl: string } }
+
+/** The person's own ElevenLabs account: API URL (without a version) and key. */
+function VoiceAccount({ onSaved }: { onSaved: () => void }) {
+  const [cfg, setCfg] = useState<VoiceAccountInfo | null>(null);
+  const [apiUrl, setApiUrl] = useState('');
+  const [key, setKey] = useState('');
+  const { busy, run, shown } = useAccountForm();
+  const show = (c: VoiceAccountInfo) => { setCfg(c); setApiUrl(c.apiUrl ?? ''); setKey(''); };
+  const put = async (body: object, text: string) => { show(await api<VoiceAccountInfo>('PUT', '/api/me/integrations/voices', body)); onSaved(); return { ok: true, text }; };
+  useEffect(() => { void run(async () => show(await api<VoiceAccountInfo>('GET', '/api/me/integrations/voices'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(() => put({ apiUrl, ...(key ? { key } : {}) }, 'Saved.')); }}>
+      <p className="muted small">Used, and charged, only for the audio you generate. Every member sets their own.</p>
+      <label>API key<PasswordInput placeholder={cfg?.keySet ? '•••••••• saved (type to replace)' : 'Paste an ElevenLabs API key'} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" />
+        <span className="muted small">Stored encrypted and never shown again.</span></label>
+      <label>API URL (optional)<input placeholder={cfg?.defaults.apiUrl ?? 'https://api.elevenlabs.io'} value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} autoComplete="off" />
+        <span className="muted small">Only for a regional ElevenLabs address, without a version.</span></label>
+      {cfg?.keyUnreadable && <p className="error small">The saved key can no longer be read: enter it again.</p>}
+      {cfg && !cfg.canStoreKey && <p className="error small">A key cannot be stored: SESSION_SECRET is missing on this server.</p>}
+      <div className="row">
+        <button className="primary" disabled={busy || !cfg}>Save</button>
+        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/voices/test', { apiUrl: apiUrl || undefined, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: r.message })))}>Test key</button>
+        {(cfg?.keySet || cfg?.keyUnreadable) && <button type="button" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, 'The saved key was removed.'))}>Remove key</button>}
+      </div>
+      {shown}
+    </form>);
+}
+
+interface SnapshotAccountInfo { repo: string | null; branch: string | null; tokenSet: boolean; tokenUnreadable: boolean; canStoreToken: boolean }
+
+/** Where the person's snapshots go: a GitHub repository and a token that can write to it. */
+function SnapshotAccount({ onSaved }: { onSaved: () => void }) {
+  const [cfg, setCfg] = useState<SnapshotAccountInfo | null>(null);
+  const [repo, setRepo] = useState('');
+  const [branch, setBranch] = useState('');
+  const [token, setToken] = useState('');
+  const { busy, run, shown } = useAccountForm();
+  const show = (c: SnapshotAccountInfo) => { setCfg(c); setRepo(c.repo ?? ''); setBranch(c.branch ?? ''); setToken(''); };
+  const put = async (body: object, text: string) => { show(await api<SnapshotAccountInfo>('PUT', '/api/me/integrations/snapshots', body)); onSaved(); return { ok: true, text }; };
+  useEffect(() => { void run(async () => show(await api<SnapshotAccountInfo>('GET', '/api/me/integrations/snapshots'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(() => put({ repo, branch, ...(token ? { token } : {}) }, 'Saved.')); }}>
+      <p className="muted small">The snapshots you save, of any project, are committed to this private repository. Every member sets their own.</p>
+      <label>Repository<input placeholder="owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} autoComplete="off" /></label>
+      <label>Branch (optional)<input placeholder="the repository's default branch" value={branch} onChange={(e) => setBranch(e.target.value)} autoComplete="off" /></label>
+      <label>Access token<PasswordInput placeholder={cfg?.tokenSet ? '•••••••• saved (type to replace)' : 'Paste a GitHub token'} value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" />
+        <span className="muted small">A fine-grained token with access to that repository and Contents: Read and write. Stored encrypted and never shown again.</span></label>
+      {cfg?.tokenUnreadable && <p className="error small">The saved token can no longer be read: enter it again.</p>}
+      {cfg && !cfg.canStoreToken && <p className="error small">A token cannot be stored: SESSION_SECRET is missing on this server.</p>}
+      <div className="row">
+        <button className="primary" disabled={busy || !cfg}>Save</button>
+        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/snapshots/test', { repo, branch, ...(token ? { token } : {}) }).then((r) => ({ ok: r.ok, text: r.message })))}>Test connection</button>
+        {(cfg?.tokenSet || cfg?.tokenUnreadable) && <button type="button" disabled={busy} onClick={() => void run(() => put({ clearToken: true }, 'The saved token was removed.'))}>Remove token</button>}
+      </div>
+      {shown}
+    </form>);
 }
 
 interface VoiceSettingsInfo {

@@ -298,7 +298,7 @@ export function registerCharacterRoutes(app: FastifyInstance): void {
     }).then(async (gone) => {
       // Its voice stays in the ElevenLabs account, renamed as unused when the app created it.
       if (gone?.voiceId) {
-        try { const { client } = await elevenLabs(); await withDb((db) => retireVoice(db, client, gone, request.log)); } catch { /* no key */ }
+        try { const { client } = await elevenLabs(request.account!.id); await withDb((db) => retireVoice(db, client, gone, request.log)); } catch { /* no key */ }
       }
       return { ok: true };
     });

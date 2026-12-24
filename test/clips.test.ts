@@ -205,8 +205,13 @@ describe('clips', () => {
       req.on('end', () => { sent.push(`${req.url}\n${body}`); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ text: ' Once upon a time. ' })); });
     });
     await new Promise<void>((ok) => fake.listen(0, '127.0.0.1', ok));
-    process.env.ELEVENLABS_API_KEY = 'k-test';
-    process.env.ELEVENLABS_API_URL = `http://127.0.0.1:${(fake.address() as { port: number }).port}`;
+    const { withDb } = await import('../src/db/client.js');
+    const { encryptSecret, putUserSetting } = await import('../src/settings/settings.js');
+    const annId = (await call('ann', 'GET', '/api/me')).body.user.id as string;
+    await withDb(async (db) => {
+      await putUserSetting(db, annId, 'ELEVENLABS_API_KEY', encryptSecret('k-test'));
+      await putUserSetting(db, annId, 'ELEVENLABS_API_URL', `http://127.0.0.1:${(fake.address() as { port: number }).port}`);
+    });
     try {
       const done = await call('ann', 'POST', `/api/cues/${r.body.cueId}/transcribe`, {});
       assert.equal(done.status, 200, JSON.stringify(done.body));
@@ -223,8 +228,7 @@ describe('clips', () => {
       assert.deepEqual(heard.body, { text: 'Once upon a time.' });
       assert.equal(sent.length, 2);
     } finally {
-      delete process.env.ELEVENLABS_API_KEY;
-      delete process.env.ELEVENLABS_API_URL;
+      await withDb(async (db) => { await putUserSetting(db, annId, 'ELEVENLABS_API_KEY', null); await putUserSetting(db, annId, 'ELEVENLABS_API_URL', null); });
       fake.close();
     }
   });

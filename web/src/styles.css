@@ -931,8 +931,9 @@ label.vs-check { display: flex; gap: 8px; align-items: center; margin: .5em 0; }
 .sfx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: end; } .sfx-grid label { margin: .4em 0; }
 .sfx-influence { grid-template-columns: 110px 1fr 44px 60px; margin: 6px 0 10px; } .sfx-count { display: flex; gap: 6px; align-items: center; margin: 0; }
 .sfx-n { width: 20px; text-align: center; color: var(--muted); } .sfx-play { white-space: nowrap; margin: 0; }
-/* Integrations dialog: GitHub and ElevenLabs side by side */
-.integrations { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } @media (max-width: 720px) { .integrations { grid-template-columns: 1fr; } }
+/* Integrations dialog: a tab each for ElevenLabs and GitHub; in a tab, the person's account beside the project's state */
+.integ-tabs { margin-bottom: 12px; } .integ-panel .settings-form label, .integ-panel .settings-form p { margin: 0; } .integ-panel .settings-form .row { flex-wrap: wrap; } .integrations[hidden] { display: none; }
+.integrations { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .integrations.one { grid-template-columns: 1fr; } @media (max-width: 720px) { .integrations { grid-template-columns: 1fr; } }
 .integ-panel { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel2); min-width: 0; } .integ-panel h3 { font-size: .95rem; margin: 0 0 8px; color: var(--primary); }
 .integ-list { display: grid; grid-template-columns: max-content 1fr; gap: 5px 12px; margin: 0 0 10px; font-size: .88rem; } .integ-list dt { color: var(--muted); } .integ-list dd { margin: 0; overflow-wrap: anywhere; }
 .quota { margin: 8px 0; } .quota-head { display: flex; justify-content: space-between; gap: 8px; font-size: .88rem; margin-bottom: 3px; }

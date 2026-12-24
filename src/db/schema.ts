@@ -693,6 +693,18 @@ export const appSetting = mysqlTable('app_setting', {
   updatedAt: updatedAt(),
 });
 
+/** Each person's own integrations: snapshot repository and ElevenLabs account (Bible, decision log 2026-12-24). Secrets are stored encrypted. */
+export const userSetting = mysqlTable(
+  'user_setting',
+  {
+    userId: ulid('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+    key: asciiVarchar('key', { length: 64 }).notNull(),
+    value: text('value').notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+);
+
 // ---- generated takes: how each one was made (Bible, decision log 2026-11-20) -------------
 
 export const generation = mysqlTable(

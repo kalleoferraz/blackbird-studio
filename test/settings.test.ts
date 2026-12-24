@@ -5,7 +5,13 @@ import { buildApp } from '../src/server/app.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { withDb } from '../src/db/client.js';
 import { createUser } from '../src/auth/accounts.js';
-import { SNAPSHOT_REPO_TOKEN, decryptSecret, encryptSecret, getSetting, putSetting } from '../src/settings/settings.js';
+import { eq } from 'drizzle-orm';
+import { connect } from '../src/db/connection.js';
+import { user, userSetting } from '../src/db/schema.js';
+import { moveIntegrationsToUser } from '../src/db/migrate.js';
+import { elevenLabs } from '../src/voice/elevenlabs.js';
+import { voiceConfig } from '../src/voice/settings.js';
+import { SNAPSHOT_REPO_TOKEN, decryptSecret, encryptSecret, getSetting, getUserSetting, putSetting, putUserSetting, snapshotSettings } from '../src/settings/settings.js';
 import { setVersionStoreFactory } from '../src/server/snapshots.js';
 import { GitHubVersionStore } from '../src/snapshot/version-store.js';
 
@@ -24,23 +30,29 @@ async function login(who: string, email: string) {
   cookies[who] = String(res.headers['set-cookie']).split(';')[0]!;
 }
 
+const ids: Record<string, string> = {};
+const ENV = ['SNAPSHOT_REPO', 'SNAPSHOT_REPO_TOKEN', 'SNAPSHOT_BRANCH', 'ELEVENLABS_API_KEY', 'ELEVENLABS_API_URL'];
+const MARK = `TEST_MOVED_${run}`;
+
 before(async () => {
-  delete process.env.SNAPSHOT_REPO; delete process.env.SNAPSHOT_REPO_TOKEN; delete process.env.SNAPSHOT_BRANCH;
+  for (const n of ENV) delete process.env[n];
   await runMigrations();
   app = buildApp();
   await app.ready();
-  process.env.ADMIN_EMAIL = `admin.set.${run}@t.test`;
-  await withDb(async (db) => {
-    await createUser(db, { email: process.env.ADMIN_EMAIL!, displayName: 'Admin', password: 'Test-password-123!', mustChangePassword: false });
-    await createUser(db, { email: `ann.set.${run}@t.test`, displayName: 'ann', password: 'Test-password-123!', mustChangePassword: false });
-  });
-  await login('admin', process.env.ADMIN_EMAIL!);
-  await login('ann', `ann.set.${run}@t.test`);
-  await withDb((db) => putSetting(db, 'SNAPSHOT_REPO', null).then(() => putSetting(db, 'SNAPSHOT_BRANCH', null)).then(() => putSetting(db, SNAPSHOT_REPO_TOKEN, null)));
+  for (const who of ['ann', 'bob']) {
+    const email = `${who}.set.${run}@t.test`;
+    ids[who] = (await withDb((db) => createUser(db, { email, displayName: who, password: 'Test-password-123!', mustChangePassword: false })))!.id;
+    await login(who, email);
+  }
 });
-after(async () => { await withDb(async (db) => { await putSetting(db, 'SNAPSHOT_REPO', null); await putSetting(db, SNAPSHOT_REPO_TOKEN, null); }); await app.close(); });
+after(async () => {
+  await withDb(async (db) => { await putSetting(db, MARK, null); for (const id of Object.values(ids)) await db.delete(user).where(eq(user.id, id)); });
+  await app.close();
+});
 
-describe('snapshot settings in the admin area', () => {
+const SNAP = '/api/me/integrations/snapshots', VOICE = '/api/me/integrations/voices';
+
+describe("each person's own integrations", () => {
   it('encrypts a secret and refuses a damaged one', () => {
     const e = encryptSecret('ghp_secret');
     assert.ok(!e.includes('ghp_secret'));
@@ -49,63 +61,114 @@ describe('snapshot settings in the admin area', () => {
     assert.equal(decryptSecret('nonsense'), null);
   });
 
-  it('is for the admin only, and starts empty', async () => {
-    assert.equal((await call('ann', 'GET', '/api/admin/settings/snapshots')).status, 403);
-    const r = await call('admin', 'GET', '/api/admin/settings/snapshots');
-    assert.equal(r.status, 200);
-    assert.equal(r.body.repo, null);
-    assert.equal(r.body.tokenSet, false);
+  it('needs a signed-in person, starts empty, and is no longer in the admin area', async () => {
+    assert.equal((await call('nobody', 'GET', SNAP)).status, 401);
+    assert.equal((await call('nobody', 'GET', VOICE)).status, 401);
+    assert.deepEqual((await call('ann', 'GET', SNAP)).body, { repo: null, branch: null, tokenSet: false, tokenUnreadable: false, canStoreToken: true });
+    assert.equal((await call('ann', 'GET', VOICE)).body.keySet, false);
+    assert.equal((await call('ann', 'GET', '/api/admin/settings/snapshots')).status, 404);
+    assert.equal((await call('ann', 'GET', '/api/admin/settings/voices')).status, 404);
   });
 
   it('says what is missing when a snapshot is saved before it is set up', async () => {
-    setVersionStoreFactory(() => GitHubVersionStore.fromSettings());
+    setVersionStoreFactory((userId) => GitHubVersionStore.fromSettings(userId));
     const p = await call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `Snap ${run}`, language: 'en-US' });
     const r = await call('ann', 'POST', `/api/projects/${p.body.id}/snapshot`, {});
     assert.equal(r.status, 503, JSON.stringify(r.body));
     assert.match(r.body.message, /missing the repository and the token/);
+    const i = await call('ann', 'GET', `/api/projects/${p.body.id}/integrations`);
+    assert.equal(i.body.github.configured, false);
+    assert.equal(i.body.elevenlabs.configured, false);
     await call('ann', 'DELETE', `/api/projects/${p.body.id}`, { confirmTitle: `Snap ${run}` });
   });
 
-  it('saves the repository and the token (the token is stored encrypted and never returned)', async () => {
-    assert.equal((await call('admin', 'PUT', '/api/admin/settings/snapshots', { repo: 'https://github.com/x/y' })).status, 400);
-    assert.equal((await call('admin', 'PUT', '/api/admin/settings/snapshots', { repo: 'kalleoferraz/media-projects', branch: 'main', token: 'github_pat_abc' })).status, 200);
-    const r = await call('admin', 'GET', '/api/admin/settings/snapshots');
-    assert.equal(r.body.repo, 'kalleoferraz/media-projects');
+  it('saves the repository and the token, for this person only (the token is stored encrypted and never returned)', async () => {
+    assert.equal((await call('ann', 'PUT', SNAP, { repo: 'https://github.com/x/y' })).status, 400);
+    assert.equal((await call('ann', 'PUT', SNAP, { repo: 'ann/media', branch: 'main', token: 'github_pat_abc' })).status, 200);
+    const r = await call('ann', 'GET', SNAP);
+    assert.equal(r.body.repo, 'ann/media');
     assert.equal(r.body.branch, 'main');
     assert.equal(r.body.tokenSet, true);
     assert.ok(!JSON.stringify(r.body).includes('github_pat_abc'));
-    assert.equal(r.body.source.token, 'app');
-    const raw = await withDb((db) => getSetting(db, SNAPSHOT_REPO_TOKEN));
+    const raw = await withDb((db) => getUserSetting(db, ids.ann!, SNAPSHOT_REPO_TOKEN));
     assert.ok(raw && !raw.includes('github_pat_abc'));
     // leaving the token out keeps it
-    await call('admin', 'PUT', '/api/admin/settings/snapshots', { repo: 'kalleoferraz/media-projects' });
-    assert.equal((await call('admin', 'GET', '/api/admin/settings/snapshots')).body.tokenSet, true);
-    // the store is built from them
-    const store = await GitHubVersionStore.fromSettings();
-    assert.ok(store);
+    await call('ann', 'PUT', SNAP, { repo: 'ann/media' });
+    assert.equal((await call('ann', 'GET', SNAP)).body.tokenSet, true);
+    assert.deepEqual((await GitHubVersionStore.fromSettings(ids.ann!)).where, { repo: 'ann/media', branch: 'main' });
+    // nothing of it reaches bob
+    assert.equal((await call('bob', 'GET', SNAP)).body.repo, null);
+    await assert.rejects(GitHubVersionStore.fromSettings(ids.bob!), /missing the repository and the token/);
+    assert.equal((await call('ann', 'PUT', SNAP, { clearToken: true })).body.tokenSet, false);
   });
 
-  it('falls back to the environment, and removes the saved token', async () => {
-    assert.equal((await call('admin', 'PUT', '/api/admin/settings/snapshots', { clearToken: true, repo: '' })).status, 200);
-    let r = (await call('admin', 'GET', '/api/admin/settings/snapshots')).body;
-    assert.equal(r.tokenSet, false);
-    assert.equal(r.repo, null);
-    process.env.SNAPSHOT_REPO = 'env-owner/env-repo';
-    process.env.SNAPSHOT_REPO_TOKEN = 'env-token';
-    r = (await call('admin', 'GET', '/api/admin/settings/snapshots')).body;
-    assert.equal(r.repo, 'env-owner/env-repo');
-    assert.equal(r.source.repo, 'env');
-    assert.equal(r.tokenSet, true);
-    delete process.env.SNAPSHOT_REPO; delete process.env.SNAPSHOT_REPO_TOKEN;
+  it('keeps an ElevenLabs key per person, and takes only ElevenLabs addresses', async () => {
+    for (const apiUrl of ['http://api.elevenlabs.io', 'https://127.0.0.1', 'https://evil.test', 'https://elevenlabs.io.evil.test', 'https://api.elevenlabs.io:8443', 'https://api.elevenlabs.io/v1']) {
+      assert.equal((await call('ann', 'PUT', VOICE, { apiUrl })).status, 400, apiUrl);
+      assert.equal((await call('ann', 'POST', `${VOICE}/test`, { apiUrl, key: 'k' })).status, 400, apiUrl);
+    }
+    const r = await call('ann', 'PUT', VOICE, { apiUrl: 'https://api.us.elevenlabs.io/', key: 'sk_ann' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.apiUrl, 'https://api.us.elevenlabs.io');
+    assert.equal(r.body.keySet, true);
+    assert.ok(!JSON.stringify(r.body).includes('sk_ann'));
+    assert.equal((await call('ann', 'GET', '/api/voices/status')).body.enabled, true);
+    assert.equal((await call('bob', 'GET', '/api/me/integrations/plan')).body.elevenlabs.configured, false);
+    const bob = (await call('bob', 'GET', '/api/voices/status')).body;
+    assert.equal(bob.enabled, false);
+    assert.match(bob.reason, /Integrations/);
+    await assert.rejects(elevenLabs(ids.bob!), (e: any) => e.code === 'voice_not_configured');
+  });
+
+  it('does not fall back to the server\'s environment', async () => {
+    process.env.SNAPSHOT_REPO = 'env-owner/env-repo'; process.env.SNAPSHOT_REPO_TOKEN = 'env-token'; process.env.ELEVENLABS_API_KEY = 'env-key';
+    try {
+      assert.equal((await snapshotSettings(ids.bob!)).repo, null);
+      assert.equal((await voiceConfig(ids.bob!)).key, null);
+    } finally { for (const n of ENV) delete process.env[n]; }
   });
 
   it('a saved token that cannot be read is reported, not hidden', async () => {
-    await withDb((db) => putSetting(db, SNAPSHOT_REPO_TOKEN, 'v1:AAAA:BBBB:CCCC'));
-    const r = (await call('admin', 'GET', '/api/admin/settings/snapshots')).body;
+    await withDb((db) => putUserSetting(db, ids.ann!, SNAPSHOT_REPO_TOKEN, 'v1:AAAA:BBBB:CCCC'));
+    const r = (await call('ann', 'GET', SNAP)).body;
     assert.equal(r.tokenSet, false);
     assert.equal(r.tokenUnreadable, true);
-    const t = await call('admin', 'POST', '/api/admin/settings/snapshots/test', { repo: 'a/b' });
+    const t = await call('ann', 'POST', `${SNAP}/test`, { repo: 'a/b' });
     assert.equal(t.body.ok, false);
     assert.match(t.body.message, /can no longer be read/);
+  });
+
+  it('moves the general settings to one account, once', async () => {
+    const heir = `bob.set.${run}@t.test`;
+    // The general rows are put back afterwards: on a developer's database they may be real.
+    const before = await withDb(async (db) => { const o: Record<string, string | null> = {}; for (const n of ENV) o[n] = await getSetting(db, n); return o; });
+    const conn = await connect();
+    try {
+      await withDb(async (db) => {
+        await putSetting(db, 'SNAPSHOT_REPO', 'general/repo'); await putSetting(db, 'SNAPSHOT_REPO_TOKEN', encryptSecret('general-token'));
+        for (const n of ['SNAPSHOT_BRANCH', 'ELEVENLABS_API_KEY', 'ELEVENLABS_API_URL']) await putSetting(db, n, null);
+      });
+      process.env.ELEVENLABS_API_KEY = 'env-key'; // the environment was the fallback, so it moves too
+      assert.equal(await moveIntegrationsToUser(conn, `nobody.${run}@t.test`, MARK), false); // waits for the account
+      assert.equal(await moveIntegrationsToUser(conn, heir, MARK), true);
+      const s = await snapshotSettings(ids.bob!);
+      assert.equal(s.repo, 'general/repo');
+      assert.equal(s.token, 'general-token');
+      assert.equal((await voiceConfig(ids.bob!)).key, 'env-key');
+      assert.equal((await snapshotSettings(ids.ann!)).repo, 'ann/media');
+      // Removed by its owner, it does not come back at the next start.
+      await call('bob', 'PUT', VOICE, { clearKey: true });
+      assert.equal(await moveIntegrationsToUser(conn, heir, MARK), false);
+      assert.equal((await voiceConfig(ids.bob!)).key, null);
+    } finally {
+      delete process.env.ELEVENLABS_API_KEY;
+      await withDb(async (db) => { for (const n of ENV) await putSetting(db, n, before[n] ?? null); });
+      await conn.end();
+    }
+  });
+
+  it('an account that is removed takes its secrets with it', async () => {
+    await withDb((db) => db.delete(user).where(eq(user.id, ids.bob!)));
+    assert.equal((await withDb((db) => db.select().from(userSetting).where(eq(userSetting.userId, ids.bob!)))).length, 0);
   });
 });

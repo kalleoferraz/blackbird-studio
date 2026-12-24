@@ -280,7 +280,7 @@ describe('snapshots', () => {
 
   it('answers 503 when the repository is not configured', async () => {
     const { GitHubVersionStore } = await import('../src/snapshot/version-store.js');
-    setVersionStoreFactory(() => GitHubVersionStore.fromEnv());
+    setVersionStoreFactory((userId) => GitHubVersionStore.fromSettings(userId));
     const p = await call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `NoRepo ${run}`, language: 'en-US' });
     const r = await call('ann', 'POST', `/api/projects/${p.body.id}/snapshot`, {});
     assert.equal(r.status, 503, JSON.stringify(r.body));
