@@ -146,6 +146,7 @@ export const project = mysqlTable('project', {
   trashHours: smallint('trash_hours', { unsigned: true }).notNull().default(24), // how long deleted files stay in the Trash
   // The author whose accounts the project uses (Bible, decision log 2026-12-25). Read it with projectOwner (src/server/owner.ts): it may be empty.
   ownerUserId: ulid('owner_user_id').references((): AnyMySqlColumn => user.id, { onDelete: 'set null' }),
+  aiPrompt: text('ai_prompt'), // what every AI assistant is told about this project
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('project_repo_folder_uq').on(t.repoFolder)]);
@@ -748,6 +749,27 @@ export const llmPrice = mysqlTable(
     webSearch: rate('web_search'), // per 1,000 searches
   },
   (t) => [index('llm_price_model_idx').on(t.modelId, t.validFrom)],
+);
+
+/** What an assistant always reads: the whole script (of the edition it is asked in) or parts of one, and documents. IDs that are gone are passed over. */
+export interface AssistantContext { script: boolean; parts: { kind: 'chapter' | 'segment' | 'scene'; id: string }[]; documents: string[] }
+
+/** An AI assistant of a media project, set up by its owner. A removed one stays for what it wrote in shared threads. */
+export const assistant = mysqlTable(
+  'assistant',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+    nickname: varchar('nickname', { length: 60 }).notNull(),
+    colour: asciiChar('colour', { length: 7 }).notNull(), // #rrggbb
+    modelId: ulid('model_id').references(() => llmModel.id, { onDelete: 'set null' }), // null: the admin removed it; another is to be chosen
+    prompt: text('prompt').notNull(),
+    context: json('context').$type<AssistantContext>().notNull(),
+    removedAt: ts('removed_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('assistant_project_idx').on(t.projectId)],
 );
 
 // ---- generated takes: how each one was made (Bible, decision log 2026-11-20) -------------

@@ -32,6 +32,7 @@ export const PERMISSIONS = [
   'notes.deleteOthers',
   'documents.view',
   'documents.edit',
+  'assistants.use', // the AI assistants: private chats and shared threads; only the project's owner sets them up
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -51,10 +52,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'notes.comment', 'notes.task', 'notes.check', 'documents.view',
   ],
   translator: [
-    'project.view', 'script.translate', 'notes.comment', 'notes.task', 'notes.check', 'documents.view',
+    'project.view', 'script.translate', 'notes.comment', 'notes.task', 'notes.check', 'documents.view', 'assistants.use',
   ],
   reviewer: [
-    'project.view', 'notes.comment', 'notes.task', 'notes.check', 'notes.reference', 'documents.view',
+    'project.view', 'notes.comment', 'notes.task', 'notes.check', 'notes.reference', 'documents.view', 'assistants.use',
   ],
   reader: ['project.view'],
 };
