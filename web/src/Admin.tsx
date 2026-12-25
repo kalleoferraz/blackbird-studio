@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
+import { AdminModels } from './AdminModels.tsx';
 import { Brand } from './Brand.tsx';
 import { Confirm, Dialog, errorText, MenuButton, Message } from './ui.tsx';
 
@@ -162,6 +163,8 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
           <button className="primary" disabled={!newTeam.trim()}>Create team</button>
         </form>
       </section>
+
+      <AdminModels />
 
       {secrets && (
         <Dialog title={secrets.length === 1 ? 'Temporary password' : 'Temporary passwords'} onClose={() => setSecrets(null)}>

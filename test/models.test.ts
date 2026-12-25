@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/server/app.js';
+import { runMigrations } from '../src/db/migrate.js';
+import { withDb } from '../src/db/client.js';
+import { createUser, normalizeEmail } from '../src/auth/accounts.js';
+import { llmModel, user } from '../src/db/schema.js';
+import { listModels } from '../src/server/models.js';
+import { costOf, formatMoney, formatSum, MODEL_SUGGESTIONS, type Price } from '../src/shared/llm.js';
+
+const price: Price = { currency: 'USD', input: 4, cached: 0.2, cacheWrite: 5, output: 20, longFrom: null, long: null, webSearch: 10 };
+describe('the cost of an answer', () => {
+  it('charges each kind of token at its own rate', () => {
+    assert.equal(costOf(price, { input: 1e6, cached: 1e6, cacheWrite: 1e6, output: 1e6, reasoning: 5e5, webSearches: 100 }), 4 + 0.2 + 5 + 20 + 1);
+  });
+  it('charges a rate that is not set like input', () => {
+    assert.equal(costOf({ ...price, cached: null, cacheWrite: null }, { input: 0, cached: 1e6, cacheWrite: 1e6, output: 0, reasoning: null, webSearches: 0 }), 8);
+  });
+  it('charges a long prompt the long rates for all its tokens', () => {
+    const p = { ...price, longFrom: 200_000, long: { input: 8, cached: 0.4, cacheWrite: 10, output: 30 } };
+    const u = { input: 100_000, cached: 100_000, cacheWrite: 0, output: 1000, reasoning: null, webSearches: 0 };
+    assert.equal(costOf(p, u).toFixed(4), '0.4400');
+    assert.equal(costOf(p, { ...u, input: 100_001 }).toFixed(4), '0.8700');
+  });
+  it('writes amounts, and one sum per currency', () => {
+    assert.equal(formatMoney(0.0342, 'USD'), '$0.034');
+    assert.equal(formatMoney(0.0022, 'EUR'), '€0.0022');
+    assert.equal(formatMoney(12.5, 'USD'), '$12.50');
+    assert.equal(formatSum({ EUR: 0.1, USD: 0.3 }), '$0.300 + €0.100');
+    assert.equal(formatSum({}), '0');
+  });
+});
+
+let app: FastifyInstance;
+const run = Date.now().toString(36);
+const cookies: Record<string, string> = {};
+const users: string[] = [];
+async function call(who: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) {
+  const res = await app.inject({ method, url, payload: payload as object, headers: { cookie: cookies[who] ?? '' } });
+  return { status: res.statusCode, body: res.json() as any };
+}
+const adminWas = process.env.ADMIN_EMAIL;
+before(async () => {
+  await runMigrations();
+  process.env.ADMIN_EMAIL = normalizeEmail(`boss.mod.${run}@t.test`)!;
+  app = buildApp();
+  await app.ready();
+  for (const who of ['boss', 'ann']) {
+    const email = `${who}.mod.${run}@t.test`;
+    users.push((await withDb((db) => createUser(db, { email, displayName: who, password: 'Test-password-123!', mustChangePassword: false })))!.id);
+    const res = await app.inject({ method: 'POST', url: '/api/login', payload: { email, password: 'Test-password-123!' } });
+    cookies[who] = String(res.headers['set-cookie']).split(';')[0]!;
+  }
+});
+after(async () => {
+  await withDb(async (db) => { await db.delete(llmModel).where(eq(llmModel.model, `m-${run}`)); for (const id of users) await db.delete(user).where(eq(user.id, id)); });
+  if (adminWas === undefined) delete process.env.ADMIN_EMAIL; else process.env.ADMIN_EMAIL = adminWas;
+  await app.close();
+});
+
+describe('the list of AI models', () => {
+  let id = '';
+  const body = () => ({ provider: 'anthropic', model: `m-${run}`, name: 'Test model', contextTokens: 1000, prices: [price] });
+  it('is the admin\'s', async () => {
+    assert.equal((await call('ann', 'GET', '/api/admin/models')).status, 403);
+    assert.equal((await call('ann', 'POST', '/api/admin/models', body())).status, 403);
+  });
+  it('takes a model with its price, once', async () => {
+    const r = await call('boss', 'POST', '/api/admin/models', body());
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    id = r.body.id;
+    assert.equal(r.body.price.input, 4);
+    assert.equal(r.body.price.cached, 0.2);
+    assert.equal((await call('boss', 'POST', '/api/admin/models', body())).body.error, 'model_exists');
+    assert.equal((await call('boss', 'POST', '/api/admin/models', { ...body(), provider: 'nobody' })).status, 400);
+    assert.equal((await call('boss', 'POST', '/api/admin/models', { ...body(), model: 'a b' })).status, 400);
+    assert.equal((await call('boss', 'POST', '/api/admin/models', { ...body(), model: 'x', prices: [{ ...price, input: -1 }] })).status, 400);
+    assert.equal((await call('boss', 'POST', '/api/admin/models', { ...body(), model: 'x', prices: [] })).status, 400);
+  });
+  it('keeps the price of the day when it changes', async () => {
+    const before = new Date();
+    await new Promise((r) => setTimeout(r, 5));
+    const r = await call('boss', 'POST', `/api/admin/models/${id}/prices`, { ...price, currency: 'EUR', input: 3, longFrom: 200_000, long: { input: 6, output: 30 } });
+    assert.equal(r.body.price.currency, 'EUR');
+    assert.deepEqual(r.body.price.long, { input: 6, cached: null, cacheWrite: null, output: 30 });
+    const then = (await withDb((db) => listModels(db, before))).find((m) => m.id === id)!;
+    assert.equal(then.price!.input, 4);
+  });
+  it('takes a price that begins later, which can be removed until then', async () => {
+    const later = new Date(Date.now() + 86_400_000);
+    const r = await call('boss', 'POST', `/api/admin/models/${id}/prices`, { ...price, input: 9, from: later.toISOString() });
+    assert.equal(r.body.price.input, 3);
+    assert.equal(r.body.later[0].input, 9);
+    const then = (await withDb((db) => listModels(db, new Date(later.getTime() + 1000)))).find((m) => m.id === id)!;
+    assert.equal(then.price!.input, 9);
+    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}/prices/${r.body.price.id}`)).body.error, 'price_in_use');
+    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}/prices/${r.body.later[0].id}`)).body.later.length, 0);
+  });
+  it('can be disabled and removed', async () => {
+    assert.equal((await call('boss', 'PATCH', `/api/admin/models/${id}`, { enabled: false })).body.enabled, false);
+    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}`)).status, 200);
+    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}`)).status, 404);
+  });
+  it('suggests only complete prices', () => {
+    for (const s of MODEL_SUGGESTIONS) { assert.ok(s.prices.some((p) => !p.from), s.model); for (const p of s.prices) assert.equal(p.longFrom === null, p.long === null, s.model); }
+  });
+});

@@ -707,6 +707,49 @@ export const userSetting = mysqlTable(
   (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
 
+// ---- AI models and prices (Bible, decision log 2026-12-25) --------------------------------
+
+/** The models the admin offers. `model`: the provider's own name for it. */
+export const llmModel = mysqlTable(
+  'llm_model',
+  {
+    id: ulid('id').primaryKey(),
+    provider: asciiVarchar('provider', { length: 16 }).notNull(),
+    model: asciiVarchar('model', { length: 128 }).notNull(),
+    name: varchar('name', { length: 100 }).notNull(),
+    contextTokens: int('context_tokens', { unsigned: true }), // null: not known
+    maxOutput: int('max_output', { unsigned: true }),
+    enabled: boolean('enabled').notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('llm_model_uq').on(t.provider, t.model)],
+);
+
+const rate = (name: string) => decimal(name, { precision: 14, scale: 6, mode: 'number' });
+/** What a model costs from a day on, per million tokens in the currency its provider charges. Rows of the past are never changed. */
+export const llmPrice = mysqlTable(
+  'llm_price',
+  {
+    id: ulid('id').primaryKey(),
+    modelId: ulid('model_id').notNull().references(() => llmModel.id, { onDelete: 'cascade' }),
+    validFrom: ts('valid_from').notNull(),
+    currency: asciiVarchar('currency', { length: 3 }).notNull(),
+    input: rate('input').notNull(),
+    cached: rate('cached'), // null: like input
+    cacheWrite: rate('cache_write'),
+    output: rate('output').notNull(),
+    // Prompts of more input tokens than long_from pay the long_ rates for all their tokens.
+    longFrom: int('long_from', { unsigned: true }),
+    longInput: rate('long_input'),
+    longCached: rate('long_cached'),
+    longCacheWrite: rate('long_cache_write'),
+    longOutput: rate('long_output'),
+    webSearch: rate('web_search'), // per 1,000 searches
+  },
+  (t) => [index('llm_price_model_idx').on(t.modelId, t.validFrom)],
+);
+
 // ---- generated takes: how each one was made (Bible, decision log 2026-11-20) -------------
 
 export const generation = mysqlTable(

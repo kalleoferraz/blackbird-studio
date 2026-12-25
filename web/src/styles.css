@@ -1406,3 +1406,10 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
   .script .topbar .undo-btn > button { min-height: 40px; padding: 4px; } .script .topbar .undo-btn > .undo-arrow { padding: 4px 6px 4px 2px; }
   .undo-lines > button { padding: 9px 12px; } .undo-foot { padding: 13px; }
 }
+
+/* Administration: AI models and their prices. */
+.table-scroll { overflow-x: auto; margin-bottom: 10px; } .table-scroll .table { margin: 0; }
+.models-table .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.model-form { display: grid; gap: 12px; margin-bottom: 14px; } .model-form h3 { margin: 4px 0 -4px; font-size: .95rem; } .model-form p { margin: 0; }
+.rate-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; } .rate-fields label, .price-from { display: grid; gap: 4px; align-content: start; font-size: .88rem; }
+.rate-fields input, .rate-fields select { width: 100%; } .price-from input { width: 170px; }

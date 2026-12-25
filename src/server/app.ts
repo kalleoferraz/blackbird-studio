@@ -7,6 +7,7 @@ import { registerCharacterRoutes } from './characters.js';
 import { registerErrorHandler } from './http.js';
 import { registerIntegrationRoutes } from './integrations.js';
 import { registerLibraryRoutes } from './library.js';
+import { registerModelRoutes } from './models.js';
 import { registerNoteRoutes } from './notes.js';
 import { registerReferenceRoutes } from './references.js';
 import { registerDocumentRoutes } from './documents.js';
@@ -35,6 +36,7 @@ export function buildApp(): FastifyInstance {
   registerErrorHandler(app);
   registerAuthRoutes(app);
   registerAdminRoutes(app);
+  registerModelRoutes(app);
   registerIntegrationRoutes(app);
   registerTransferRoutes(app);
   registerProjectRoutes(app);
