@@ -413,8 +413,8 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     }
   }, [characters, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A scene picked in a view's tab.
-  const [jumping, setJumping] = useState<{ tabId: string; sceneId: string } | null>(null);
+  // A scene picked in a view's tab or in the index; it waits until its segment is the one in the view.
+  const [jumping, setJumping] = useState<{ tabId: string; segmentId: string; sceneId: string } | null>(null);
 
   // A citation the open document is asked to show; n makes asking twice for the same one count.
   const [spot, setSpot] = useState<(DocSpot & { docId: string; n: number }) | null>(null);
@@ -776,9 +776,10 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             {(['script', 'documents'] as const).map((t) => <button key={t} role="tab" aria-selected={leftShown === t} className={leftShown === t ? 'on' : ''} onClick={() => setLeftTab(t)}>{t === 'script' ? 'Script' : 'Documents'}</button>)}
             {!isMobile && <button type="button" className="fold" aria-label="Collapse the left panel" title="Collapse" onClick={() => setLeftFolded(true)}><ChevronIcon /></button>}
           </div>
-          {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} readOnly={!!readOnly}
+          {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} currentSceneId={covered ? null : curScene} scenesOf={(s) => segments[s.id]?.scenes ?? s.scenes ?? []} readOnly={!!readOnly}
+            onOpenScene={(id, sceneId) => { if (playback.rec) { setError('Stop the recording first.'); return; } setJumping({ tabId: views.lastScript, segmentId: id, sceneId }); if (id !== segmentId || docId) openSegment(id); showView('script'); }}
             onPick={() => showView('script')}
-            onStory={setStory} onOpenSegment={openSegment} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); reloadSegments(); }} />
+            onStory={setStory} onOpenSegment={(id) => { setJumping(null); openSegment(id); }} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); reloadSegments(); }} />
           : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} dirty={dirtyDocs} readOnly={!perms.can('documents.edit')} onGroups={setDocuments} onOpen={openDocument}
             onDeleted={(ids) => {
               const gone = views.tabs.filter((t) => t.kind === 'doc' && ids.includes(t.docId)).map((t) => t.id);
@@ -797,7 +798,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             if (t.segmentId !== id) openSegment(id);
             else centreEl?.querySelector(`[data-view-id="${t.id}"]`)?.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          onScene={(t, sceneId) => { if (storeOf(t).rec) setError('Stop the recording first.'); else setJumping({ tabId: t.id, sceneId }); }}
+          onScene={(t, sceneId) => { if (storeOf(t).rec) setError('Stop the recording first.'); else setJumping({ tabId: t.id, segmentId: t.segmentId!, sceneId }); }}
           documents={documents} dirty={dirtyDocs} storeOf={storeOf} onClose={closeView} onAdd={addView}
           split={isMobile ? undefined : { room, onSplit: (id) => rearrange(splitAt(viewsRef.current, id)), onJoin: () => rearrange(joinGroups(viewsRef.current)) }}
           onMove={isMobile || (groups.length > 1 && !splitOn) ? undefined : (id, group, before) => {
@@ -812,7 +813,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <div className={'centre' + (splitOn ? ' split' : '')} ref={setCentreEl} style={columnsStyle}>
           {mounted.map((t) => t.kind === 'script' ? (
             <ScriptColumn key={t.id} tab={t} store={storeOf(t)} content={t.segmentId ? segments[t.segmentId] : undefined}
-              jumpScene={jumping?.tabId === t.id ? jumping.sceneId : null} onJumped={() => setJumping(null)}
+              jumpScene={jumping?.tabId === t.id && jumping.segmentId === t.segmentId ? jumping.sceneId : null} onJumped={() => setJumping(null)}
               shown={visible.has(t.id)} style={columnStyle(t)}
               follow={follow} narrow={isMobile} landscape={landscape} readOnly={!!readOnly} scrolls={scrolls}
               resume={t.id === views.lastScript && !!resume.current && resume.current.segmentId === t.segmentId}

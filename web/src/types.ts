@@ -44,7 +44,9 @@ export interface Edition {
   myRole?: Role; myCharacterIds?: string[];
 }
 
-export interface StorySegment { id: string; position: number; title: string; cueCount: number; sourceId?: string | null; toTranslate?: number }
+export interface StorySegment { id: string; position: number; title: string; cueCount: number; sourceId?: string | null; toTranslate?: number;
+  /** Missing in a story kept for offline use before 2026-12-26. */ scenes?: StoryScene[] }
+export interface StoryScene { id: string; position: number; label: string | null; hidden?: boolean }
 export interface StoryChapter { id: string; position: number; index: string; title: string; introductory: boolean; segments: StorySegment[]; sourceId?: string | null; toTranslate?: number }
 export interface Story { chapters: StoryChapter[]; created?: string; edition?: string; sourceEditionId?: string | null }
 

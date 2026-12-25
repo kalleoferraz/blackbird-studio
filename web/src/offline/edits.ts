@@ -349,7 +349,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
       const r = await onStory(ctx, (s) => {
         const c = chapterOf(s, chapterId);
         if (!c) return false;
-        c.segments.push({ id: b.id, position: c.segments.length + 1, title: b.title, cueCount: 0 });
+        c.segments.push({ id: b.id, position: c.segments.length + 1, title: b.title, cueCount: 0, scenes: [{ id: b.sceneId, position: 1, label: 'Scene 1' }] });
         s.created = b.id;
         return undefined;
       });

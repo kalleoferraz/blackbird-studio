@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
 import { editionParam } from './edition.ts';
-import type { Story, StoryChapter } from './types.ts';
+import type { Story, StoryChapter, StoryScene, StorySegment } from './types.ts';
 import { Confirm, MenuButton, PlusIcon, errorText, useLocalState, type MenuItem } from './ui.tsx';
 import { plainIndex } from './format.ts';
 import { useNotes } from './notesContext.tsx';
@@ -10,13 +10,18 @@ import { useNotes } from './notesContext.tsx';
 
 type Drag = { kind: 'chapter'; id: string } | { kind: 'segment'; id: string } | null;
 
-export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onStory, onOpenSegment, onPick, onError, onChanged }: {
+const Arrow = () => <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+
+export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId, scenesOf, readOnly, onStory, onOpenSegment, onOpenScene, onPick, onError, onChanged }: {
   projectId: string; story: Story; currentSegmentId?: string; readOnly: boolean;
   onStory: (s: Story) => void; onOpenSegment: (id: string) => void; onError: (m: string) => void; onChanged: () => void;
+  currentSceneId?: string | null; scenesOf: (s: StorySegment) => StoryScene[]; onOpenScene: (segmentId: string, sceneId: string) => void;
   /** The reader clicked a segment row (not a segment made or opened by a menu action). */
   onPick?: (id: string) => void;
 }) {
   const [collapsed, setCollapsed] = useLocalState<string[]>(`story-collapsed-${projectId}`, []);
+  // The segments whose scenes are listed: closed until opened, unlike the chapters.
+  const [opened, setOpened] = useLocalState<string[]>(`story-scenes-${projectId}`, []);
   const [editing, setEditing] = useState<string | null>(null); // chapter or segment id; 'new-chapter' for the new row
   const [confirm, setConfirm] = useState<null | { title: string; message: string; run: () => Promise<void> }>(null);
   const drag = useRef<Drag>(null);
@@ -68,16 +73,16 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
               onDragStart={() => { drag.current = { kind: 'chapter', id: c.id }; }}
               onDragOver={(e) => { if (drag.current) { e.preventDefault(); setOver(c.id); } }} onDragLeave={() => setOver(null)}
               onDrop={() => onDropChapter(c)} onClick={() => editing !== c.id && toggle(c.id)}>
-              <span className={'caret' + (open ? ' open' : '')} aria-hidden>
-                <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+              <span className={'caret' + (open ? ' open' : '')} aria-hidden><Arrow /></span>
               <span className="idx">{plainIndex(c.index)}</span>
               {editing === c.id ? (
                 <TitleInput value={c.title} onDone={(v) => { setEditing(null); if (v && v !== c.title) void run(() => write('PATCH', `/api/chapters/${c.id}`, { title: v })); }} />
               ) : <span className="title" onDoubleClick={() => !readOnly && setEditing(c.id)}>{c.title}</span>}
               {!readOnly && <MenuButton className="more" items={chapterMenu(c, ci)} title="Chapter options">⋯</MenuButton>}
             </div>
-            {open && c.segments.map((s, si) => (
-              <div key={s.id} title={waiting.has(s.id) ? WAITING : s.toTranslate ? `${s.toTranslate} cue${s.toTranslate === 1 ? '' : 's'} to translate` : undefined} className={'row-item segment-row' + (s.id === currentSegmentId ? ' current' : '') + (over === s.id ? ' over' : '') + (s.toTranslate ? ' to-translate' : '') + (waiting.has(s.id) ? ' waiting' : '')}
+            {open && c.segments.map((s, si) => { const scenes = scenesOf(s), shown = opened.includes(s.id); return (
+              <Fragment key={s.id}>
+              <div title={waiting.has(s.id) ? WAITING : s.toTranslate ? `${s.toTranslate} cue${s.toTranslate === 1 ? '' : 's'} to translate` : undefined} className={'row-item segment-row' + (s.id === currentSegmentId ? ' current' : '') + (over === s.id ? ' over' : '') + (s.toTranslate ? ' to-translate' : '') + (waiting.has(s.id) ? ' waiting' : '')}
                 draggable={!readOnly && editing !== s.id}
                 onDragStart={(e) => { e.stopPropagation(); drag.current = { kind: 'segment', id: s.id }; }}
                 onDragOver={(e) => { if (drag.current?.kind === 'segment') { e.preventDefault(); e.stopPropagation(); setOver(s.id); } }}
@@ -85,6 +90,8 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
                 onDrop={(e) => { e.stopPropagation(); const d = drag.current; drag.current = null; setOver(null);
                   if (d?.kind === 'segment' && d.id !== s.id) void run(() => write('POST', `/api/segments/${d.id}/move`, { chapterId: c.id, position: s.position })); }}
                 onClick={() => { if (editing !== s.id) { onOpenSegment(s.id); onPick?.(s.id); } }}>
+                {scenes.length > 0 && <button type="button" className="seg-open" aria-expanded={shown} aria-label={`${shown ? 'Hide' : 'Show'} the scenes of ${s.title}`} title={shown ? 'Hide the scenes' : 'Show the scenes'}
+                  onClick={(e) => { e.stopPropagation(); setOpened(shown ? opened.filter((x) => x !== s.id) : [...opened, s.id]); }}><span className={'caret' + (shown ? ' open' : '')} aria-hidden><Arrow /></span></button>}
                 <span className="idx seg-idx">{plainIndex(c.index)}.{s.position}</span>
                 {editing === s.id ? (
                   <TitleInput value={s.title} onDone={(v) => { setEditing(null); if (v && v !== s.title) void run(() => write('PATCH', `/api/segments/${s.id}`, { title: v })); }} />
@@ -101,7 +108,14 @@ export function StoryIndex({ projectId, story, currentSegmentId, readOnly, onSto
                     run: async () => { const st = await run(() => write('DELETE', `/api/segments/${s.id}`));
                       if (st && s.id === currentSegmentId) { const next = st.chapters.flatMap((x) => x.segments)[0]; if (next) onOpenSegment(next.id); } } }) },
                 ]}>⋯</MenuButton>}
-              </div>))}
+              </div>
+              {shown && scenes.map((sc) => (
+                <div key={sc.id} className={'row-item segment-row scene-row' + (sc.id === currentSceneId ? ' on' : '') + (sc.hidden ? ' off' : '')} title={sc.hidden ? 'Hidden: not played' : undefined} onClick={() => onOpenScene(s.id, sc.id)}>
+                  {/* As wide as the segment's number, so that the scenes begin where its title does. */}
+                  <span className="idx seg-idx" aria-hidden>{plainIndex(c.index)}.{s.position}</span>
+                  <span className="title">{sc.label?.trim() || `Scene ${sc.position}`}</span>
+                </div>))}
+              </Fragment>); })}
           </div>);
       })}
       {!readOnly && (editing === 'new-chapter' ? (

@@ -96,6 +96,9 @@ export async function storyOf(q: Q, editionId: string) {
         .where(inArray(scene.segmentId, segmentIds))
         .groupBy(scene.segmentId)
     : [];
+  const scenes = segmentIds.length
+    ? await q.select({ segmentId: scene.segmentId, id: scene.id, position: scene.position, label: scene.label, hidden: scene.hidden }).from(scene).where(inArray(scene.segmentId, segmentIds)).orderBy(asc(scene.position))
+    : [];
   const cueCount = new Map(counts.map((c) => [c.segmentId, Number(c.n)]));
   // Editions: how many cues of each segment wait for translation (chapters and segments show orange while any do).
   const toTranslate = new Map(counts.map((c) => [c.segmentId, Number(c.todo)]));
@@ -114,7 +117,8 @@ export async function storyOf(q: Q, editionId: string) {
       toTranslate: segments.filter((s) => s.chapterId === c.id).reduce((n, s) => n + (toTranslate.get(s.id) ?? 0), 0),
       segments: segments
         .filter((s) => s.chapterId === c.id)
-        .map((s) => ({ id: s.id, position: s.position, title: s.title, cueCount: cueCount.get(s.id) ?? 0, sourceId: s.sourceId, toTranslate: toTranslate.get(s.id) ?? 0 })),
+        .map((s) => ({ id: s.id, position: s.position, title: s.title, cueCount: cueCount.get(s.id) ?? 0, sourceId: s.sourceId, toTranslate: toTranslate.get(s.id) ?? 0,
+          scenes: scenes.filter((x) => x.segmentId === s.id).map((x) => ({ id: x.id, position: x.position, label: x.label, hidden: x.hidden })) })),
     })),
   };
 }

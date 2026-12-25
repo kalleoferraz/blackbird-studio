@@ -1515,3 +1515,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-edit > .ai-edit-body { flex: 0 1 auto; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 14px; margin-right: -12px; padding: 2px 12px 2px 2px; border-block: 1px solid var(--line); padding-block: 12px; }
 .ai-edit-body > label { display: grid; gap: 4px; font-size: .88rem; } .ai-edit .ai-remove { gap: 8px; margin-block: 0; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .dialog button.swatch { min-height: 0; } .dialog .swatch { width: 32px; height: 32px; } }
+/* The index: a segment's scenes, in a darker tone and in line with its title. */
+.seg-open { position: absolute; left: 0; top: 0; bottom: 0; width: 24px; min-height: 0; padding: 0 0 0 6px; border: 0; background: none; display: flex; align-items: center; } .seg-open:hover .caret { color: var(--primary); }
+.story .scene-row { padding-top: 3px; padding-bottom: 3px; color: #8d807a; font-size: .92em; } .scene-row .idx { visibility: hidden; font-size: 1.087em; } .scene-row:hover { color: var(--text); } .scene-row.on { color: var(--primary); } .scene-row.off { opacity: .6; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .story .scene-row { padding-top: 8px; padding-bottom: 8px; } }
