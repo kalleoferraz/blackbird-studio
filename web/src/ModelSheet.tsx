@@ -1,8 +1,9 @@
 // Administration: the price table of every known AI model, grouped by provider (Bible, decision log 2026-12-25). It opens
-// from the Add model dialog. Works like a sheet: Enter and the arrows move between rows, and cells can be pasted from one.
+// from the list of AI models. Works like a sheet: Enter and the arrows move between rows, and cells can be pasted from one.
 import { Fragment, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { LLM_PROVIDERS, formatMoney, type LlmProviderId, type Price } from '../../src/shared/llm.ts';
 import type { ModelView } from '../../src/server/models.ts';
+import type { OpenRouterModel } from '../../src/llm/openrouter.ts';
 import { api } from './api.ts';
 import { formatDate } from './format.ts';
 import { Confirm, Dialog, Message, errorText } from './ui.tsx';
@@ -17,7 +18,7 @@ type Cells = Record<Key, string>;
 interface Row { key: string; id?: string; provider: LlmProviderId; model: string; cells: Cells; was: ModelView | null }
 
 const text = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
-function cellsOf(m: ModelView): Cells {
+function cellsOf(m: Pick<ModelView, 'name' | 'contextTokens' | 'maxOutput'> & { price: Price | null }): Cells {
   const p = m.price;
   return {
     name: m.name, contextTokens: text(m.contextTokens), maxOutput: text(m.maxOutput), input: text(p?.input), cached: text(p?.cached), cacheWrite: text(p?.cacheWrite), output: text(p?.output), webSearch: text(p?.webSearch),
@@ -46,6 +47,7 @@ export function ModelSheet({ models, onChanged, onClose }: { models: ModelView[]
   const [note, setNote] = useState('');
   const [leaving, setLeaving] = useState(false);
   const [removing, setRemoving] = useState<Row | null>(null);
+  const [finding, setFinding] = useState(false);
   const table = useRef<HTMLTableElement>(null), fresh = useRef(0), focusNew = useRef('');
   const order = useMemo(() => LLM_PROVIDERS.map((p) => ({ ...p, rows: rows.filter((r) => r.provider === p.id) })), [rows]);
   const flat = order.flatMap((p) => p.rows);
@@ -82,43 +84,39 @@ export function ModelSheet({ models, onChanged, onClose }: { models: ModelView[]
     setBusy(true); setError(''); setNote('');
     try {
       const body = { rows: changed.map((r) => ({ id: r.id, provider: r.provider, model: r.model.trim(), name: r.cells.name.trim(), contextTokens: num(r.cells.contextTokens), maxOutput: num(r.cells.maxOutput), price: priceOf(r.cells) })) };
-      const { models: next } = await api<{ models: ModelView[] }>('PUT', '/api/admin/model-sheet', body);
+      const { models: next } = await api<{ models: ModelView[] }>('PUT', '/api/admin/models', body);
       setRows(rowsOf(next)); onChanged(next); setNote('Saved.');
     } catch (e) { setError(errorText(e)); }
     setBusy(false);
   };
   const drop = async (r: Row) => {
     if (!r.id) { setRows(rows.filter((x) => x.key !== r.key)); return; }
-    try { const { models: next } = await api<{ models: ModelView[] }>('DELETE', `/api/admin/model-sheet/${r.id}`); onChanged(next); setRows(rows.filter((x) => x.key !== r.key)); } catch (e) { setError(errorText(e)); }
-  };
-  const dropLater = async (r: Row, priceId: string) => {
-    try { const { models: next } = await api<{ models: ModelView[] }>('DELETE', `/api/admin/model-sheet/${r.id}/prices/${priceId}`); onChanged(next); setRows((all) => all.map((x) => (x.id ? { ...x, was: next.find((m) => m.id === x.id) ?? x.was } : x))); } catch (e) { setError(errorText(e)); }
+    try { const { models: next } = await api<{ models: ModelView[] }>('DELETE', `/api/admin/models/${r.id}`); onChanged(next); setRows(rows.filter((x) => x.key !== r.key)); } catch (e) { setError(errorText(e)); }
   };
   const close = () => { if (changed.length) setLeaving(true); else onClose(); };
   let at = -1;
   return (
     <Dialog title="Price table" wide onClose={close}>
       <div className="model-sheet">
-        <p className="muted small">US dollars per million tokens. An empty cached or cache write price counts like input. A changed price applies at once, also to the models already offered; earlier answers keep the price of their day.</p>
+        <p className="muted small">US dollars per million tokens. An empty cached or cache write price counts like input. A changed price applies at once, also for models in use; earlier answers keep the price of their day.</p>
         <div className="sheet-scroll"><table ref={table}>
-          <thead><tr><th rowSpan={2} className="stick">Model</th><th colSpan={4} /><th colSpan={5}>Price</th><th colSpan={5}>Long prompts</th><th /></tr>
-            <tr>{COLUMNS.map(([k, label]) => <Fragment key={k}><th className={k === 'input' || k === 'longFrom' ? 'edge' : ''}>{label}</th>{k === 'name' && <th>Last update</th>}</Fragment>)}<th /></tr></thead>
+          <thead><tr><th rowSpan={2} className="stick">Model</th><th colSpan={3} /><th colSpan={6} className="edge">Price</th><th colSpan={5}>Long prompts</th><th /></tr>
+            <tr>{COLUMNS.map(([k, label]) => <Fragment key={k}>{k === 'input' && <th className="edge">Last update</th>}<th className={k === 'longFrom' ? 'edge' : ''}>{label}</th></Fragment>)}<th /></tr></thead>
           {order.map((p) => (
             <tbody key={p.id}>
-              <tr className="group"><th className="stick" scope="rowgroup">{p.name}</th><td colSpan={COLUMNS.length + 2}><button type="button" className="linklike small" onClick={() => add(p.id)}>Add row</button></td></tr>
+              <tr className="group"><th className="stick" scope="rowgroup">{p.name}</th><td colSpan={COLUMNS.length + 2}><button type="button" className="linklike small" onClick={() => add(p.id)}>Add row</button>{p.id === 'openrouter' && <button type="button" className="linklike small sheet-find" onClick={() => setFinding(true)}>Find a model</button>}</td></tr>
               {p.rows.map((r) => {
                 at += 1;
                 const row = at;
                 return (
                   <tr key={r.key} className={isChanged(r) ? 'changed' : ''}>
-                    <th className="stick" scope="row">{r.was ? <><span className="sheet-model">{r.model}</span>{r.was.added && <span className="sheet-used" title="Offered to project owners">offered</span>}</>
-                      : <input data-model={r.key} value={r.model} placeholder="model, as the provider writes it" aria-label="Model" onChange={(e) => setRows(rows.map((x) => (x.key === r.key ? { ...x, model: e.target.value } : x)))} />}
-                      {r.was?.later.map((l) => <span key={l.id} className="sheet-later">From {formatDate(l.validFrom)}: {laterText(l, r.was!.price)} <button type="button" className="linklike" onClick={() => void dropLater(r, l.id)}>remove</button></span>)}</th>
+                    <th className="stick" scope="row">{r.was ? <><span className="sheet-model">{r.model}</span>{r.was.enabled && <span className="sheet-used" title="Project owners can use it">available</span>}</>
+                      : <input data-model={r.key} value={r.model} placeholder="model, as the provider writes it" aria-label="Model" onChange={(e) => setRows(rows.map((x) => (x.key === r.key ? { ...x, model: e.target.value } : x)))} />}</th>
                     {COLUMNS.map(([k, label, kind], col) => (
-                      <Fragment key={k}><td className={k === 'input' || k === 'longFrom' ? 'edge' : ''}>
+                      <Fragment key={k}>{k === 'input' && <td className="edge when">{r.was?.lastUpdate ? formatDate(r.was.lastUpdate) : ''}</td>}<td className={k === 'longFrom' ? 'edge' : ''}>
                         <input data-cell={`${row}:${col}`} className={kind + (wrong(kind, r.cells[k]) ? ' wrong' : '')} inputMode={kind === 'text' ? 'text' : 'decimal'} value={r.cells[k]} aria-label={`${r.model || 'New model'}: ${label}`}
-                          onChange={(e) => put(r.key, { [k]: e.target.value })} onKeyDown={(e) => move(e, row, col)} onPaste={(e) => paste(e, row, col)} onFocus={(e) => e.currentTarget.select()} /></td>{k === 'name' && <td className="when">{r.was?.lastUpdate ? formatDate(r.was.lastUpdate) : ''}</td>}</Fragment>))}
-                    <td>{!r.was?.added && <button type="button" className="icon-x" aria-label={`Delete ${r.model || 'the new row'}`} title="Delete" onClick={() => (r.id ? setRemoving(r) : void drop(r))}>×</button>}</td>
+                          onChange={(e) => put(r.key, { [k]: e.target.value })} onKeyDown={(e) => move(e, row, col)} onPaste={(e) => paste(e, row, col)} onFocus={(e) => e.currentTarget.select()} /></td></Fragment>))}
+                    <td>{!r.was?.enabled && <button type="button" className="icon-x" aria-label={`Delete ${r.model || 'the new row'}`} title="Delete" onClick={() => (r.id ? setRemoving(r) : void drop(r))}>×</button>}</td>
                   </tr>);
               })}
             </tbody>))}
@@ -128,13 +126,28 @@ export function ModelSheet({ models, onChanged, onClose }: { models: ModelView[]
           <button type="button" onClick={close}>Close</button>
           <button type="button" className="primary" disabled={!changed.length || busy || changed.some((r) => COLUMNS.some(([k, , kind]) => wrong(kind, r.cells[k])))} onClick={() => void save()}>{changed.length ? `Save ${changed.length} ${changed.length === 1 ? 'row' : 'rows'}` : 'Save'}</button></div>
       </div>
+      {finding && <FindModel onClose={() => setFinding(false)} onTake={(m) => {
+        setFinding(false); setNote('');
+        if (rows.some((x) => x.provider === 'openrouter' && x.model === m.model)) { setError(`${m.name} is already in the table.`); return; }
+        setRows([...rows, { key: `new${fresh.current++}`, provider: 'openrouter', model: m.model, was: null, cells: cellsOf({ name: m.name, contextTokens: m.contextTokens, maxOutput: m.maxOutput, price: m.price }) }]);
+      }} />}
       {leaving && <Confirm title="Unsaved changes" danger confirmLabel="Discard" message={`${changed.length} changed ${changed.length === 1 ? 'row is' : 'rows are'} not saved.`} onConfirm={async () => onClose()} onClose={() => setLeaving(false)} />}
       {removing && <Confirm title="Delete model" danger confirmLabel="Delete" message={`Delete ${removing.cells.name || removing.model} and its prices from the table?`} onConfirm={() => drop(removing)} onClose={() => setRemoving(null)} />}
     </Dialog>);
 }
 const rowsOf = (models: ModelView[]): Row[] => models.map((m) => ({ key: m.id, id: m.id, provider: m.provider, model: m.model, cells: cellsOf(m), was: m }));
-/** What a later price changes: "$1.50 in, $7.50 out", or only the part that differs. */
-function laterText(l: Price, now: Price | null): string {
-  const parts = ([['input', 'in'], ['output', 'out'], ['cached', 'cached'], ['cacheWrite', 'cache write']] as const).filter(([k]) => l[k] !== null && l[k] !== now?.[k]).map(([k, w]) => `${formatMoney(l[k]!, l.currency)} ${w}`);
-  return parts.join(', ') || `${formatMoney(l.input, l.currency)} in, ${formatMoney(l.output, l.currency)} out`;
+
+/** OpenRouter has hundreds of models: they are searched in its public list, which also gives the prices. */
+function FindModel({ onTake, onClose }: { onTake: (m: OpenRouterModel) => void; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<OpenRouterModel[] | null>(null);
+  const [error, setError] = useState('');
+  const search = async () => { setError(''); try { setFound((await api<{ models: OpenRouterModel[] }>('GET', `/api/admin/models/openrouter?q=${encodeURIComponent(q)}`)).models); } catch (e) { setError(errorText(e)); } };
+  return (
+    <Dialog title="Find an OpenRouter model" onClose={onClose}>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); void search(); }}><input autoFocus placeholder="Part of its name" value={q} onChange={(e) => setQ(e.target.value)} /><button className="primary">Search</button></form>
+      <Message text={error} onClose={() => setError('')} />
+      {found && <div className="found">{found.map((m) => <div key={m.model} className="row"><span className="grow">{m.name} <span className="muted small">{formatMoney(m.price.input, 'USD')} in, {formatMoney(m.price.output, 'USD')} out</span></span><button type="button" onClick={() => onTake(m)}>Use</button></div>)}{!found.length && <p className="muted">No model found.</p>}</div>}
+      <div className="row end"><button type="button" onClick={onClose}>Cancel</button></div>
+    </Dialog>);
 }

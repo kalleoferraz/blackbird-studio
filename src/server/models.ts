@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, gt, lte } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { withDb, inTransaction, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { llmModel, llmPrice } from '../db/schema.js';
@@ -7,20 +7,20 @@ import { openRouterModels } from '../llm/openrouter.js';
 import { CURRENCIES, isLlmProvider, type Currency, type LlmProviderId, type Price, type Rates } from '../shared/llm.js';
 import { checkId } from './access.js';
 import { authenticate, requireAdmin } from './auth-routes.js';
-import { HttpError, asBody, badRequest, notFound, optBool, reqString } from './http.js';
+import { HttpError, asBody, badRequest, notFound, reqString } from './http.js';
 
-/** AI models and their prices (Bible, decision log 2026-12-25). The admin keeps them in one sheet and offers some of them; keys are the project owners'. */
+/** AI models and their prices (Bible, decision log 2026-12-25). The admin keeps them in one table and ticks those that project owners can use; keys are the project owners'. */
 
 type PriceRow = typeof llmPrice.$inferSelect;
 export interface DatedPrice extends Price { id: string; validFrom: string }
 export interface ModelView {
   id: string; provider: LlmProviderId; model: string; name: string; contextTokens: number | null; maxOutput: number | null;
-  /** Whether the admin offers it; the others are only known, with their prices. */
-  added: boolean; enabled: boolean;
+  /** Whether project owners can use it: the admin's choice. */
+  enabled: boolean;
   /** When its price, name or sizes last changed. */
   lastUpdate: string | null;
-  /** What it costs now (null: no price has begun yet), and the prices that begin later. */
-  price: DatedPrice | null; later: DatedPrice[];
+  /** What it costs; null when it had no price then. */
+  price: DatedPrice | null;
 }
 
 function priceView(r: PriceRow): DatedPrice {
@@ -30,16 +30,16 @@ function priceView(r: PriceRow): DatedPrice {
   };
 }
 
-/** The models the admin offers, or with `all` every known one, with their price at `at`, by provider and name. */
-export async function listModels(q: Q, at = new Date(), all = false): Promise<ModelView[]> {
-  const models = await q.select().from(llmModel).where(all ? undefined : eq(llmModel.added, true)).orderBy(asc(llmModel.provider), asc(llmModel.name));
+/** Every model with its price at `at`, by provider and name. */
+export async function listModels(q: Q, at = new Date()): Promise<ModelView[]> {
+  const models = await q.select().from(llmModel).orderBy(asc(llmModel.provider), asc(llmModel.name));
   const prices = await q.select().from(llmPrice).orderBy(asc(llmPrice.validFrom), asc(llmPrice.id));
   return models.map((m) => {
     const mine = prices.filter((p) => p.modelId === m.id);
     const now = mine.filter((p) => p.validFrom <= at).at(-1);
     return {
-      id: m.id, provider: m.provider as LlmProviderId, model: m.model, name: m.name, contextTokens: m.contextTokens, maxOutput: m.maxOutput, added: m.added, enabled: m.enabled, lastUpdate: m.pricedAt?.toISOString() ?? null,
-      price: now ? priceView(now) : null, later: mine.filter((p) => p.validFrom > at).map(priceView),
+      id: m.id, provider: m.provider as LlmProviderId, model: m.model, name: m.name, contextTokens: m.contextTokens, maxOutput: m.maxOutput, enabled: m.enabled, lastUpdate: m.pricedAt?.toISOString() ?? null,
+      price: now ? priceView(now) : null,
     };
   });
 }
@@ -65,14 +65,6 @@ const priceRow = (modelId: string, p: Price, validFrom: Date) => ({
   id: newUlid(), modelId, validFrom, currency: p.currency, input: p.input, cached: p.cached, cacheWrite: p.cacheWrite, output: p.output,
   longFrom: p.longFrom, longInput: p.long?.input ?? null, longCached: p.long?.cached ?? null, longCacheWrite: p.long?.cacheWrite ?? null, longOutput: p.long?.output ?? null, webSearch: p.webSearch,
 });
-/** When a price begins: now, or a later moment. The past is closed, since answers were charged by it. */
-function readFrom(v: unknown): Date {
-  const now = new Date();
-  if (v === undefined || v === null || v === '') return now;
-  const d = typeof v === 'string' ? new Date(v) : new Date(NaN);
-  if (Number.isNaN(d.getTime()) || d.getTime() > now.getTime() + 5 * 365 * 86_400_000) throw badRequest('invalid_validFrom', 'The day the price begins is not valid.');
-  return d < now ? now : d;
-}
 const tokens = (v: unknown, key: string): number | null => {
   if (v === undefined || v === null) return null;
   if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 100_000_000) throw badRequest(`invalid_${key}`, 'A size must be a whole number of tokens.');
@@ -90,12 +82,19 @@ export function samePrice(a: Price, b: Price): boolean {
   const rates = (x: Rates | null, y: Rates | null) => (!x || !y ? !x && !y : RATE_KEYS.every((k) => x[k] === y[k]));
   return a.currency === b.currency && rates(a, b) && a.longFrom === b.longFrom && rates(a.long, b.long) && a.webSearch === b.webSearch;
 }
-/** Sets a price from a moment on, unless it is the one that holds then already. */
-async function setPrice(tx: Tx, modelId: string, p: Price, from: Date): Promise<void> {
-  const at = (await tx.select().from(llmPrice).where(and(eq(llmPrice.modelId, modelId), lte(llmPrice.validFrom, from))).orderBy(desc(llmPrice.validFrom), desc(llmPrice.id)).limit(1))[0];
-  if (at && samePrice(priceView(at), p)) return;
-  await tx.insert(llmPrice).values(priceRow(modelId, p, from));
-  await tx.update(llmModel).set({ pricedAt: new Date() }).where(eq(llmModel.id, modelId));
+const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+/**
+ * Sets a model's price, unless it is this one already. There is one price per day: another change on the same day replaces
+ * it, a change on another day begins a new row, so that every day keeps its price.
+ */
+async function setPrice(tx: Tx, modelId: string, p: Price): Promise<void> {
+  const now = new Date();
+  const last = (await tx.select().from(llmPrice).where(eq(llmPrice.modelId, modelId)).orderBy(desc(llmPrice.validFrom), desc(llmPrice.id)).limit(1).for('update'))[0];
+  if (last && samePrice(priceView(last), p)) return;
+  const { id, modelId: _, validFrom, ...values } = priceRow(modelId, p, now);
+  if (last && dayOf(last.validFrom) === dayOf(now)) await tx.update(llmPrice).set(values).where(eq(llmPrice.id, last.id));
+  else await tx.insert(llmPrice).values({ id, modelId, validFrom, ...values });
+  await tx.update(llmModel).set({ pricedAt: now }).where(eq(llmModel.id, modelId));
 }
 
 type Fields = Pick<typeof llmModel.$inferSelect, 'name' | 'contextTokens' | 'maxOutput'>;
@@ -105,86 +104,28 @@ const updated = (was: Fields, now: Partial<Fields>): { pricedAt?: Date } => ((Ob
 export function registerModelRoutes(app: FastifyInstance): void {
   const admin = { preHandler: [authenticate(), requireAdmin], bodyLimit: 8192 };
   const idOf = (request: { params: unknown }) => checkId((request.params as { id: string }).id);
-  const oneOf = async (id: string) => (await withDb((db) => listModels(db))).find((m) => m.id === id);
+  const list = async () => ({ models: await withDb((db) => listModels(db)) });
 
-  app.get('/api/admin/models', admin, async () => ({ models: await withDb((db) => listModels(db)) }));
+  app.get('/api/admin/models', admin, list);
 
-  // OpenRouter's public list with its prices, for the form; `q`: part of the name.
+  // OpenRouter's public list with its prices, to fill in a row; `q`: part of the name.
   app.get('/api/admin/models/openrouter', admin, async (request) => {
     const words = String((request.query as { q?: string }).q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
     const all = await openRouterModels();
     return { models: all.filter((m) => words.every((w) => `${m.model} ${m.name}`.toLowerCase().includes(w))).slice(0, 20) };
   });
 
-  app.post('/api/admin/models', admin, async (request, reply) => {
-    const b = asBody(request.body);
-    const { provider, model } = readModel(b);
-    const name = reqString(b, 'name', 100);
-    if (!Array.isArray(b.prices) || !b.prices.length || b.prices.length > 10) throw badRequest('invalid_prices', 'A model needs a price.');
-    const prices = b.prices.map((p) => ({ price: readPrice(p), from: readFrom((p as { from?: unknown }).from) }));
-    const now = new Date(), values = { name, contextTokens: tokens(b.contextTokens, 'contextTokens'), maxOutput: tokens(b.maxOutput, 'maxOutput'), added: true, enabled: true, updatedAt: now };
-    const id = await inTransaction(async (tx) => {
-      // A model of the sheet is there already, with its prices: it is offered from now on, as the form says.
-      const known = (await tx.select().from(llmModel).where(and(eq(llmModel.provider, provider), eq(llmModel.model, model))).limit(1).for('update'))[0];
-      if (known?.added) throw new HttpError(409, 'model_exists', 'This model is already in the list.');
-      const id = known?.id ?? newUlid();
-      if (known) { await tx.update(llmModel).set({ ...values, ...updated(known, { name, contextTokens: values.contextTokens, maxOutput: values.maxOutput }) }).where(eq(llmModel.id, id)); await tx.delete(llmPrice).where(and(eq(llmPrice.modelId, id), gt(llmPrice.validFrom, now))); }
-      else await tx.insert(llmModel).values({ id, provider, model, ...values, createdAt: now });
-      for (const p of prices.sort((x, y) => x.from.getTime() - y.from.getTime())) await setPrice(tx, id, p.price, p.from);
-      return id;
-    });
-    return reply.code(201).send(await oneOf(id));
-  });
-
+  // Whether project owners can use a model.
   app.patch('/api/admin/models/:id', admin, async (request) => {
-    const id = idOf(request), b = asBody(request.body);
-    const enabled = optBool(b, 'enabled');
-    const set: Partial<typeof llmModel.$inferInsert> = { updatedAt: new Date() };
-    if ('name' in b) set.name = reqString(b, 'name', 100);
-    if ('contextTokens' in b) set.contextTokens = tokens(b.contextTokens, 'contextTokens');
-    if ('maxOutput' in b) set.maxOutput = tokens(b.maxOutput, 'maxOutput');
-    if (enabled !== undefined) set.enabled = enabled;
-    await inTransaction(async (tx) => {
-      const was = (await tx.select().from(llmModel).where(eq(llmModel.id, id)).limit(1))[0];
-      if (was) await tx.update(llmModel).set({ ...set, ...updated(was, { name: set.name, contextTokens: set.contextTokens, maxOutput: set.maxOutput }) }).where(eq(llmModel.id, id));
-    });
-    const m = await oneOf(id);
-    if (!m) throw notFound();
-    return m;
-  });
-
-  // A new price, from now or from a later day (`from`). Earlier answers keep the price of their day.
-  app.post('/api/admin/models/:id/prices', admin, async (request, reply) => {
-    const id = idOf(request), b = asBody(request.body);
-    const price = readPrice(b), from = readFrom(b.from);
-    if (!(await oneOf(id))) throw notFound();
-    await inTransaction((tx) => setPrice(tx, id, price, from));
-    return reply.code(201).send(await oneOf(id));
-  });
-
-  const dropLater = async (request: { params: unknown }) => {
-    const id = idOf(request), priceId = checkId((request.params as { priceId: string }).priceId);
-    const [r] = await withDb((db) => db.delete(llmPrice).where(and(eq(llmPrice.id, priceId), eq(llmPrice.modelId, id), gt(llmPrice.validFrom, new Date()))));
-    if (!r.affectedRows) throw new HttpError(409, 'price_in_use', 'Only a price that has not begun can be removed.');
-    return id;
-  };
-  app.delete('/api/admin/models/:id/prices/:priceId', admin, async (request) => oneOf(await dropLater(request)));
-
-  // No longer offered. It stays in the sheet with its prices, and comes back as it was when it is added again.
-  app.delete('/api/admin/models/:id', admin, async (request) => {
-    const id = idOf(request);
-    const [r] = await withDb((db) => db.update(llmModel).set({ added: false, enabled: false, updatedAt: new Date() }).where(and(eq(llmModel.id, id), eq(llmModel.added, true))));
+    const id = idOf(request), enabled = asBody(request.body).enabled;
+    if (typeof enabled !== 'boolean') throw badRequest('invalid_enabled');
+    const [r] = await withDb((db) => db.update(llmModel).set({ enabled, updatedAt: new Date() }).where(eq(llmModel.id, id)));
     if (!r.affectedRows) throw notFound();
-    return { ok: true };
+    return list();
   });
-
-  // ---- the sheet: every known model, offered or not -------------------------------------------------
-
-  const sheet = async () => ({ models: await withDb((db) => listModels(db, new Date(), true)) });
-  app.get('/api/admin/model-sheet', admin, sheet);
 
   /** Saves the changed rows together; changed prices begin at once. */
-  app.put('/api/admin/model-sheet', { ...admin, bodyLimit: 512 * 1024 }, async (request) => {
+  app.put('/api/admin/models', { ...admin, bodyLimit: 512 * 1024 }, async (request) => {
     const b = asBody(request.body), now = new Date();
     if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > 500) throw badRequest('invalid_rows');
     const rows = b.rows;
@@ -196,28 +137,26 @@ export function registerModelRoutes(app: FastifyInstance): void {
           const price = readPrice(row.price);
           if (row.id === undefined) {
             const id = newUlid(), { provider, model } = readModel(row);
-            if ((await tx.select({ id: llmModel.id }).from(llmModel).where(and(eq(llmModel.provider, provider), eq(llmModel.model, model))).limit(1)).length) throw new HttpError(409, 'model_exists', 'This model is already in the sheet.');
-            await tx.insert(llmModel).values({ id, provider, model, ...fields, added: false, enabled: false, createdAt: now, updatedAt: now });
-            await setPrice(tx, id, price, now);
+            if ((await tx.select({ id: llmModel.id }).from(llmModel).where(and(eq(llmModel.provider, provider), eq(llmModel.model, model))).limit(1)).length) throw new HttpError(409, 'model_exists', 'This model is already in the table.');
+            await tx.insert(llmModel).values({ id, provider, model, ...fields, enabled: false, createdAt: now, updatedAt: now });
+            await setPrice(tx, id, price);
           } else {
             const id = checkId(row.id);
             const was = (await tx.select().from(llmModel).where(eq(llmModel.id, id)).limit(1))[0];
             if (!was) throw notFound();
             await tx.update(llmModel).set({ ...fields, ...updated(was, fields), updatedAt: now }).where(eq(llmModel.id, id));
-            await setPrice(tx, id, price, now);
+            await setPrice(tx, id, price);
           }
         } catch (e) { throw e instanceof HttpError ? new HttpError(e.status, e.code, `${label}: ${e.message}`) : e; }
       }
     });
-    return sheet();
+    return list();
   });
 
-  app.delete('/api/admin/model-sheet/:id/prices/:priceId', admin, async (request) => { await dropLater(request); return sheet(); });
-
-  app.delete('/api/admin/model-sheet/:id', admin, async (request) => {
+  app.delete('/api/admin/models/:id', admin, async (request) => {
     const id = idOf(request);
-    const [r] = await withDb((db) => db.delete(llmModel).where(and(eq(llmModel.id, id), eq(llmModel.added, false))));
-    if (!r.affectedRows) throw new HttpError(409, 'model_offered', 'A model that is offered is first removed from the list of AI models.');
-    return sheet();
+    const [r] = await withDb((db) => db.delete(llmModel).where(and(eq(llmModel.id, id), eq(llmModel.enabled, false))));
+    if (!r.affectedRows) throw new HttpError(409, 'model_available', 'Make the model unavailable before you delete it.');
+    return list();
   });
 }

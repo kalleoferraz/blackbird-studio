@@ -6,7 +6,7 @@ import { buildApp } from '../src/server/app.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { withDb } from '../src/db/client.js';
 import { createUser, normalizeEmail } from '../src/auth/accounts.js';
-import { llmModel, user } from '../src/db/schema.js';
+import { llmModel, llmPrice, user } from '../src/db/schema.js';
 import { setLlmFactory } from '../src/llm/index.js';
 import { llmKeyName, projectModels } from '../src/llm/settings.js';
 import { getUserSetting } from '../src/settings/settings.js';
@@ -72,42 +72,42 @@ after(async () => {
 
 describe('the list of AI models', () => {
   let id = '';
-  const body = () => ({ provider: 'anthropic', model: `m-${run}`, name: 'Test model', contextTokens: 1000, prices: [price] });
+  const put = (rows: object[]) => call('boss', 'PUT', '/api/admin/models', { rows });
+  const body = () => ({ provider: 'anthropic', model: `m-${run}`, name: 'Test model', contextTokens: 1000, maxOutput: null, price });
+  const mineOf = (r: { body: any }) => r.body.models.find((m: any) => m.id === id);
+  const setPrice = async (p: object) => put([{ id, name: 'Test model', contextTokens: 1000, maxOutput: null, price: p }]);
   it('is the admin\'s', async () => {
     assert.equal((await call('ann', 'GET', '/api/admin/models')).status, 403);
-    assert.equal((await call('ann', 'POST', '/api/admin/models', body())).status, 403);
+    assert.equal((await call('ann', 'PUT', '/api/admin/models', { rows: [body()] })).status, 403);
   });
-  it('takes a model with its price, once', async () => {
-    const r = await call('boss', 'POST', '/api/admin/models', body());
-    assert.equal(r.status, 201, JSON.stringify(r.body));
-    id = r.body.id;
-    assert.equal(r.body.price.input, 4);
-    assert.equal(r.body.price.cached, 0.2);
-    assert.equal((await call('boss', 'POST', '/api/admin/models', body())).body.error, 'model_exists');
-    assert.equal((await call('boss', 'POST', '/api/admin/models', { ...body(), provider: 'nobody' })).status, 400);
-    assert.equal((await call('boss', 'POST', '/api/admin/models', { ...body(), model: 'a b' })).status, 400);
-    assert.equal((await call('boss', 'POST', '/api/admin/models', { ...body(), model: 'x', prices: [{ ...price, input: -1 }] })).status, 400);
-    assert.equal((await call('boss', 'POST', '/api/admin/models', { ...body(), model: 'x', prices: [] })).status, 400);
+  it('takes a model with its price, once, and makes it available when ticked', async () => {
+    const r = await put([body()]);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const m = r.body.models.find((x: any) => x.model === `m-${run}`);
+    id = m.id;
+    assert.deepEqual([m.price.input, m.price.cached, m.enabled], [4, 0.2, false]);
+    assert.equal((await put([body()])).body.error, 'model_exists');
+    for (const bad of [{ ...body(), provider: 'nobody' }, { ...body(), model: 'a b' }, { ...body(), model: 'x', price: { ...price, input: -1 } }, { ...body(), model: 'x', price: undefined }]) assert.equal((await put([bad])).status, 400);
+    assert.equal((await call('ann', 'PATCH', `/api/admin/models/${id}`, { enabled: true })).status, 403);
+    const on = mineOf(await call('boss', 'PATCH', `/api/admin/models/${id}`, { enabled: true }));
+    assert.deepEqual([on.enabled, on.lastUpdate], [true, m.lastUpdate]); // ticking it is no price update
   });
   it('keeps the price of the day when it changes', async () => {
-    const before = new Date();
-    await new Promise((r) => setTimeout(r, 5));
-    const r = await call('boss', 'POST', `/api/admin/models/${id}/prices`, { ...price, input: 3, longFrom: 200_000, long: { input: 6, output: 30 } });
-    assert.equal(r.body.price.currency, 'USD');
-    assert.equal((await call('boss', 'POST', `/api/admin/models/${id}/prices`, { ...price, currency: 'EUR' })).body.error, 'invalid_currency');
-    assert.deepEqual(r.body.price.long, { input: 6, cached: null, cacheWrite: null, output: 30 });
+    // As if the first price had been set two days ago.
+    const before = new Date(Date.now() - 86_400_000);
+    await withDb((db) => db.update(llmPrice).set({ validFrom: new Date(Date.now() - 2 * 86_400_000) }).where(eq(llmPrice.modelId, id)));
+    const r = mineOf(await setPrice({ ...price, input: 3, longFrom: 200_000, long: { input: 6, output: 30 } }));
+    assert.equal(r.price.currency, 'USD');
+    assert.equal((await setPrice({ ...price, currency: 'EUR' })).body.error, 'invalid_currency');
+    assert.deepEqual(r.price.long, { input: 6, cached: null, cacheWrite: null, output: 30 });
     const then = (await withDb((db) => listModels(db, before))).find((m) => m.id === id)!;
     assert.equal(then.price!.input, 4);
   });
-  it('takes a price that begins later, which can be removed until then', async () => {
-    const later = new Date(Date.now() + 86_400_000);
-    const r = await call('boss', 'POST', `/api/admin/models/${id}/prices`, { ...price, input: 9, from: later.toISOString() });
-    assert.equal(r.body.price.input, 3);
-    assert.equal(r.body.later[0].input, 9);
-    const then = (await withDb((db) => listModels(db, new Date(later.getTime() + 1000)))).find((m) => m.id === id)!;
-    assert.equal(then.price!.input, 9);
-    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}/prices/${r.body.price.id}`)).body.error, 'price_in_use');
-    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}/prices/${r.body.later[0].id}`)).body.later.length, 0);
+  it('has one price per day: the same day replaces it', async () => {
+    const rows = async () => (await withDb((db) => db.select().from(llmPrice).where(eq(llmPrice.modelId, id)))).length;
+    assert.equal(await rows(), 2);
+    assert.equal(mineOf(await setPrice({ ...price, input: 3.5 })).price.input, 3.5);
+    assert.equal(await rows(), 2);
   });
   it('is offered to project owners, who set a key and choose', async () => {
     const AI = '/api/me/integrations/ai';
@@ -143,16 +143,15 @@ describe('the list of AI models', () => {
     assert.equal(await usable(), false);
     await call('ann', 'DELETE', `/api/projects/${project}`, { confirmTitle: `AI ${run}` });
   });
-  it('keeps every known model in a sheet, with one price for the sheet and the models offered', async () => {
-    assert.equal((await call('ann', 'GET', '/api/admin/model-sheet')).status, 403);
-    const sheet = (await call('boss', 'GET', '/api/admin/model-sheet')).body.models as any[];
+  it('knows every model with its price, and saves changed rows together', async () => {
+    const sheet = (await call('boss', 'GET', '/api/admin/models')).body.models as any[];
     // The known models came with the migration, complete.
     for (const m of ['claude-fable-5-2', 'gpt-6.2-sol', 'gemini-3.8-flash']) { const x = sheet.find((s) => s.model === m); assert.ok(x?.lastUpdate && x.price, m); assert.equal(x.price.longFrom === null, x.price.long === null); }
     const carbon = sheet.find((s) => s.model === 'gemini-4-carbon');
-    assert.deepEqual([carbon.price.input, carbon.price.cacheWrite, carbon.price.webSearch, carbon.later[0].cacheWrite, carbon.later[0].validFrom.slice(0, 10)], [4, null, 14, 5, '2027-01-12']);
+    assert.deepEqual([carbon.price.input, carbon.price.cacheWrite, carbon.price.webSearch], [4, null, 14]);
+    assert.equal((await withDb((db) => db.select().from(llmPrice))).filter((x) => x.validFrom > new Date()).length, 0, 'no price waits for a later day');
     assert.ok(!sheet.some((s) => s.model === 'gemini-4-argon'));
     const mine = sheet.find((m) => m.id === id);
-    const put = (rows: object[]) => call('boss', 'PUT', '/api/admin/model-sheet', { rows });
     const row = { id, name: 'Renamed', contextTokens: 5000, maxOutput: null, price: { ...price, input: 2 } };
     const fresh = { provider: 'openai', model: `m-${run}`, name: 'Sheet model', contextTokens: null, maxOutput: null, price };
     // All or nothing, and the message names the row.
@@ -162,28 +161,20 @@ describe('the list of AI models', () => {
     assert.equal((await call('boss', 'GET', '/api/admin/models')).body.models.find((m: any) => m.id === id).name, 'Test model');
     const r = await put([row, fresh]);
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    const offered = (await call('boss', 'GET', '/api/admin/models')).body.models as any[];
-    assert.deepEqual([offered.find((m) => m.id === id).price.input, offered.find((m) => m.id === id).name], [2, 'Renamed']);
-    assert.ok(offered.find((m) => m.id === id).lastUpdate > mine.lastUpdate);
-    assert.ok(!offered.some((m) => m.name === 'Sheet model'), 'known, not offered');
+    const sheetModel = r.body.models.find((m: any) => m.name === 'Sheet model');
+    assert.deepEqual([mineOf(r).price.input, mineOf(r).name, sheetModel.enabled], [2, 'Renamed', false]);
+    assert.ok(mineOf(r).lastUpdate > mine.lastUpdate);
     // Saving what is there already is no update.
     const was = r.body.models.find((m: any) => m.id === id);
     assert.equal((await put([row])).body.models.find((m: any) => m.id === id).lastUpdate, was.lastUpdate);
     // Any other field counts as an update too.
     const sized = (await put([{ ...row, contextTokens: 6000 }])).body.models.find((m: any) => m.id === id);
     assert.ok(sized.lastUpdate > was.lastUpdate);
-    // Offered through the form; what is offered is not deleted from the sheet.
-    const added = await call('boss', 'POST', '/api/admin/models', { ...fresh, prices: [price] });
-    assert.equal(added.status, 201, JSON.stringify(added.body));
-    assert.equal(added.body.id, r.body.models.find((m: any) => m.name === 'Sheet model').id);
-    assert.equal((await call('boss', 'DELETE', `/api/admin/model-sheet/${added.body.id}`)).body.error, 'model_offered');
-    await call('boss', 'DELETE', `/api/admin/models/${added.body.id}`);
-    assert.ok(!(await call('boss', 'DELETE', `/api/admin/model-sheet/${added.body.id}`)).body.models.some((m: any) => m.id === added.body.id));
+    assert.ok(!(await call('boss', 'DELETE', `/api/admin/models/${sheetModel.id}`)).body.models.some((m: any) => m.id === sheetModel.id));
   });
-  it('can be disabled and removed', async () => {
-    assert.equal((await call('boss', 'PATCH', `/api/admin/models/${id}`, { enabled: false })).body.enabled, false);
-    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}`)).status, 200);
-    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}`)).status, 404);
-    assert.equal((await call('boss', 'GET', '/api/admin/model-sheet')).body.models.find((m: any) => m.id === id).added, false, 'still known');
+  it('is deleted only when it is not available', async () => {
+    assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}`)).body.error, 'model_available');
+    assert.equal(mineOf(await call('boss', 'PATCH', `/api/admin/models/${id}`, { enabled: false })).enabled, false);
+    assert.equal(mineOf(await call('boss', 'DELETE', `/api/admin/models/${id}`)), undefined);
   });
 });

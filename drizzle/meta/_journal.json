@@ -295,6 +295,20 @@
       "when": 1798231346582,
       "tag": "0041_llm_prices_checked",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "5",
+      "when": 1798232129940,
+      "tag": "0042_llm_no_future_prices",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "5",
+      "when": 1798232393651,
+      "tag": "0043_llm_available",
+      "breakpoints": true
     }
   ]
 }

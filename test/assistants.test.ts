@@ -87,7 +87,7 @@ describe('setting up assistants', () => {
     assert.match(await problem(), /Integrations/);
     await p.call('ann', 'PUT', `/api/me/integrations/ai/models/${modelId}`, { on: true });
     await withDb((db) => db.update(llmModel).set({ enabled: false }).where(eq(llmModel.id, modelId)));
-    assert.match(await problem(), /switched off by the admin/);
+    assert.match(await problem(), /not made available by the admin/);
     await withDb((db) => db.update(llmModel).set({ enabled: true }).where(eq(llmModel.id, modelId)));
     assert.equal(await problem(), null);
   });

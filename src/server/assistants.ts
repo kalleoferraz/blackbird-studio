@@ -52,7 +52,7 @@ export function readiness(a: Pick<AssistantRow, 'modelId'>, models: ModelView[],
   if (usable) return { model: usable, problem: null };
   const known = all.find((m) => m.id === a.modelId) ?? null;
   if (!known) return { model: null, problem: 'Its model is no longer offered: the project\'s owner chooses another.' };
-  if (!known.enabled || !known.price) return { model: known, problem: `${known.name} is switched off by the admin.` };
+  if (!known.enabled || !known.price) return { model: known, problem: `${known.name} is not made available by the admin.` };
   return { model: known, problem: `${known.name} is not available: the project's owner sets the key and the models in Integrations.` };
 }
 
