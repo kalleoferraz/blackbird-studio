@@ -16,6 +16,7 @@ import { authenticate } from './auth-routes.js';
 import { TRASH } from '../library/managed.js';
 import { blobStore } from '../storage/blob-store.js';
 import { createCharacter } from './characters.js';
+import { projectOwner } from './owner.js';
 import { createSegment, insertCue, narratorOf } from './content.js';
 import { HttpError, asBody, badRequest, forbidden, optString, reqString } from './http.js';
 
@@ -154,6 +155,7 @@ export async function createProject(
     revision: 0,
     repoFolder: await suggestRepoFolder(tx, input.title),
     documentsReady: true,
+    ownerUserId: userId,
     createdAt: now,
     updatedAt: now,
   });
@@ -295,9 +297,10 @@ export function registerProjectRoutes(app: FastifyInstance): void {
         .from(editionMember).where(eq(editionMember.projectId, id));
       const assigned = await db.select({ userId: editionMemberCharacter.userId, editionId: editionMemberCharacter.editionId, characterId: editionMemberCharacter.characterId })
         .from(editionMemberCharacter).where(inArray(editionMemberCharacter.editionId, db.select({ id: edition.id }).from(edition).where(eq(edition.projectId, id))));
+      const owner = await projectOwner(db, id);
       return {
         members: rows.map((r) => ({
-          userId: r.userId, name: r.name, email: r.email, role: levelName(r.role), addedAt: r.addedAt.toISOString(),
+          userId: r.userId, name: r.name, email: r.email, role: levelName(r.role), owner: r.userId === owner, addedAt: r.addedAt.toISOString(),
           editions: roles.filter((x) => x.userId === r.userId).map((x) => ({ editionId: x.editionId, role: x.role,
             characterIds: assigned.filter((a) => a.userId === r.userId && a.editionId === x.editionId).map((a) => a.characterId) })),
         })),
@@ -343,6 +346,30 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     return Number(rows[0]?.n ?? 0);
   }
 
+  /** The owner stays an author of the project until it is handed over. */
+  async function refuseOwner(q: Q, projectId: string, userId: string): Promise<void> {
+    if ((await projectOwner(q, projectId)) === userId) throw new HttpError(409, 'project_owner', 'The project uses the owner\'s accounts. Make another author the owner first.');
+  }
+
+  // Hands the project over to another of its authors. Only the owner does this; any author may when the owner's account is disabled.
+  app.put('/api/projects/:id/owner', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const to = checkId(asBody(request.body).userId);
+    return inTransaction(async (tx) => {
+      await accessTo(tx, request.account!.id, id, { need: 'members.manage' });
+      const owner = await projectOwner(tx, id);
+      if (owner && owner !== request.account!.id) {
+        const row = (await tx.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, owner)).limit(1))[0];
+        if (!row?.disabledAt) throw new HttpError(403, 'not_owner', 'Only the owner can hand the project over.');
+      }
+      const target = (await tx.select({ role: membership.role, disabledAt: user.disabledAt }).from(membership).innerJoin(user, eq(user.id, membership.userId))
+        .where(and(eq(membership.projectId, id), eq(membership.userId, to))).limit(1))[0];
+      if (!target || levelOf(target.role) !== 'author' || target.disabledAt) throw new HttpError(409, 'not_an_author', 'The new owner must be an author of the project.');
+      await tx.update(project).set({ ownerUserId: to }).where(eq(project.id, id));
+      return { ok: true };
+    });
+  });
+
   app.put('/api/projects/:id/members/:userId', { ...auth, bodyLimit: 1024 }, async (request) => {
     const params = request.params as { id: string; userId: string };
     const id = checkId(params.id);
@@ -383,6 +410,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
         if (levelOf(existing.role) === 'author' && role !== 'author' && (await authorCount(tx, id)) <= 1) {
           throw new HttpError(409, 'last_author', 'The last author cannot be demoted.');
         }
+        if (role !== 'author') await refuseOwner(tx, id, userId);
         await tx
           .update(membership)
           .set({ role: role === 'author' ? 'author' : 'reader' })
@@ -435,6 +463,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
       if (levelOf(existing.role) === 'author' && (await authorCount(tx, id)) <= 1) {
         throw new HttpError(409, 'last_author', 'The last author cannot be removed.');
       }
+      await refuseOwner(tx, id, userId);
       await tx.delete(editionMember).where(and(eq(editionMember.projectId, id), eq(editionMember.userId, userId)));
       await tx.delete(membership).where(and(eq(membership.userId, userId), eq(membership.projectId, id)));
       return { ok: true };

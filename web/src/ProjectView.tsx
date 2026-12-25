@@ -217,16 +217,17 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
           const put = (role: string, edition?: string) => run(() => api('PUT', `/api/projects/${projectId}/members/${m.userId}`, { role, ...(edition ? { edition } : {}) }));
           const isAuthor = m.role === 'author';
           const soleAuthor = isAuthor && members.filter((x) => x.role === 'author').length === 1;
+          const iOwn = members.some((x) => x.owner && x.userId === me.user.id);
           return (
         <tr key={m.userId}>
-          <td className="mem-name">{m.name}{m.userId === me.user.id && ' (you)'}</td><td className="mem-email muted">{m.email}</td>
+          <td className="mem-name">{m.name}{m.userId === me.user.id && ' (you)'}{m.owner && <span className="muted small" title="The project works with this person's ElevenLabs and GitHub accounts"> · Owner</span>}</td><td className="mem-email muted">{m.email}</td>
           {editions.map((ed) => {
             const here = (m.editions ?? []).find((x) => x.editionId === ed.id);
             const mine = isAuthor ? 'author' : here?.role;
             // The edition's name stands before the role on a phone, where the table has no header.
             const label = <span className="mem-edition"><span aria-hidden="true">{ed.flag}</span> {ed.nickname || ed.title}</span>;
             const faces = isAuthor ? undefined : here?.characterIds?.map((id) => chars.find((c) => c.id === id)).filter((c): c is Character => !!c).map((c) => <MiniFace key={c.id} character={c} />);
-            if (!author || soleAuthor) return <td key={ed.id} className="mem-role">{label}{mine ? <span className="member-role">{ROLE_LABEL[mine] ?? mine}{faces}</span> : <span className="muted">No access</span>}</td>;
+            if (!author || soleAuthor || m.owner) return <td key={ed.id} className="mem-role">{label}{mine ? <span className="member-role">{ROLE_LABEL[mine] ?? mine}{faces}</span> : <span className="muted">No access</span>}</td>;
             const pickVoices = () => setVoicing({ userId: m.userId, name: m.name, editionId: ed.id, picked: (!isAuthor && here?.characterIds) || [] });
             const only = isAuthor || (!!mine && (m.editions ?? []).length <= 1);
             const choose = (to: string) => {
@@ -247,7 +248,10 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
               </select>
               {mine === 'voice_actor' && <button className="linklike member-faces" title="Change the characters" onClick={pickVoices}><span className="mem-chars">Characters</span>{faces?.length ? faces : 'Pick characters'}</button>}</td>;
           })}
-          <td className="mem-leave">{(author || m.userId === me.user.id) && <button className="danger" onClick={() => void run(async () => {
+          <td className="mem-leave">{iOwn && isAuthor && !m.owner && <button onClick={() => setAsking({ title: 'Make owner', confirmLabel: 'Make owner',
+            go: () => run(() => api('PUT', `/api/projects/${projectId}/owner`, { userId: m.userId })),
+            message: `From then on the project works with ${m.name}'s ElevenLabs and GitHub accounts instead of yours, and only ${m.name} can hand it over again. Voices that exist only in your ElevenLabs account stop working here.` })}>Make owner</button>}
+          {(author || m.userId === me.user.id) && <button className="danger" disabled={m.owner} title={m.owner ? (soleAuthor ? 'A project needs at least one author' : 'Make another author the owner first') : undefined} onClick={() => void run(async () => {
             await api('DELETE', `/api/projects/${projectId}/members/${m.userId}`);
             if (m.userId === me.user.id) go('/');
           })}>{m.userId === me.user.id ? 'Leave' : 'Remove'}</button>}</td>

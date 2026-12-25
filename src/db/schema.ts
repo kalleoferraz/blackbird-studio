@@ -144,6 +144,8 @@ export const project = mysqlTable('project', {
   voiceModel: asciiVarchar('voice_model', { length: 64 }),
   voiceOutputFormat: asciiVarchar('voice_output_format', { length: 40 }),
   trashHours: smallint('trash_hours', { unsigned: true }).notNull().default(24), // how long deleted files stay in the Trash
+  // The author whose accounts the project uses (Bible, decision log 2026-12-25). Read it with projectOwner (src/server/owner.ts): it may be empty.
+  ownerUserId: ulid('owner_user_id').references((): AnyMySqlColumn => user.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('project_repo_folder_uq').on(t.repoFolder)]);

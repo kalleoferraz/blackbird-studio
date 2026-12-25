@@ -99,7 +99,7 @@ export interface Character {
   voiceSettings?: VoiceSettings | null;
 }
 export interface VoiceSettings { stability?: number | null; similarity?: number | null; style?: number | null; speed?: number | null; speakerBoost?: boolean | null }
-export interface Member { userId: string; name: string; email: string; role: 'author' | 'viewer'; addedAt: string; editions?: { editionId: string; role: string; characterIds?: string[] }[] }
+export interface Member { userId: string; name: string; email: string; role: 'author' | 'viewer'; owner?: boolean; addedAt: string; editions?: { editionId: string; role: string; characterIds?: string[] }[] }
 
 export interface LibFolder { name: string; path: string; managed: boolean; writable: boolean }
 export interface LibFile {

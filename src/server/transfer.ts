@@ -665,7 +665,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
     const projectId = newUlid();
     await tx.insert(project).values({
       id: projectId, type: proj.type, title: proj.title, subtitle: proj.subtitle, language: proj.language, speechUnits: proj.speechUnits, speechMs: proj.speechMs, voiceModel: proj.voiceModel, voiceOutputFormat: proj.voiceOutputFormat,
-      revision: 0, repoFolder: wanted, documentsReady: true, createdAt: now, updatedAt: now,
+      revision: 0, repoFolder: wanted, documentsReady: true, ownerUserId: userId, createdAt: now, updatedAt: now,
     });
     await tx.insert(membership).values({ userId, projectId, role: 'author', createdAt: now });
     const editionId = await createOriginalEdition(tx, projectId, { title: proj.title, subtitle: proj.subtitle ?? null, language: proj.language, speechUnits: proj.speechUnits, speechMs: proj.speechMs }, userId);
