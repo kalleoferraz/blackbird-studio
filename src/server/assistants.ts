@@ -3,6 +3,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid, ULID_PATTERN } from '../db/ids.js';
 import { assistant, project, type AssistantContext } from '../db/schema.js';
+import { loadStory, sizesOf } from '../llm/context.js';
 import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
 import { accessTo, checkId } from './access.js';
@@ -96,6 +97,16 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
     const id = idOf(request);
     await withDb((db) => assistantAccess(db, me(request), id, (request.query as { edition?: string }).edition));
     return overview(me(request), id);
+  });
+
+  /** What there is to read in an edition, with sizes in tokens, for choosing a context and seeing its price. */
+  app.get('/api/projects/:id/assistants/context', auth, async (request) => {
+    const id = idOf(request);
+    return withDb(async (db) => {
+      const { edition } = await assistantAccess(db, me(request), id, (request.query as { edition?: string }).edition);
+      const owner = await projectOwner(db, id);
+      return sizesOf(await loadStory(db, edition), (owner && (await getUserSetting(db, owner, AI_GENERAL_PROMPT))) ?? '');
+    });
   });
 
   const nicknameFree = async (q: Q, projectId: string, nickname: string, except?: string) => {

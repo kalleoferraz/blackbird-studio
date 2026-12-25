@@ -7,6 +7,8 @@ import { runMigrations } from '../src/db/migrate.js';
 import { withDb } from '../src/db/client.js';
 import { newUlid } from '../src/db/ids.js';
 import { llmModel, llmPrice } from '../src/db/schema.js';
+import { chosenScenes, loadStory, scriptText, shortRefs, systemFor, turnsOf, type Said } from '../src/llm/context.js';
+import { resolveEdition } from '../src/server/editions.js';
 import { people } from './support/people.js';
 
 let app: FastifyInstance, p: Awaited<ReturnType<typeof people>>;
@@ -96,5 +98,79 @@ describe('setting up assistants', () => {
     assert.equal((await p.call('ann', 'PATCH', `/api/assistants/${id}`, { context: { parts: [{ kind: 'cue', id }] } })).status, 400);
     assert.equal((await p.call('ann', 'DELETE', `/api/assistants/${id}`)).body.assistants.length, 0);
     assert.equal((await p.call('ann', 'PATCH', `/api/assistants/${id}`, { nickname: 'x' })).status, 404);
+  });
+});
+
+describe('what an assistant reads', () => {
+  const who = { nickname: 'Quill', prompt: 'Small edits.', general: 'No plot.' };
+  const story = () => withDb(async (db) => loadStory(db, await resolveEdition(db, book, undefined)));
+  let one = '', two = '', cueId = '';
+  before(async () => {
+    const st = (await p.call('ann', 'GET', `/api/projects/${book}/story`)).body;
+    const seg = (await p.call('ann', 'GET', `/api/segments/${st.chapters[0].segments[0].id}`)).body;
+    one = seg.scenes[0].id; cueId = seg.scenes[0].cues[0].id;
+    await p.call('ann', 'PATCH', `/api/cues/${cueId}`, { text: 'A **chuva** parou.' });
+    assert.equal((await p.call('ann', 'POST', `/api/scenes/${one}/cues`, { type: 'sfx', text: 'Relógio', afterCueId: cueId })).status, 201);
+    const r = await p.call('ann', 'POST', `/api/segments/${st.chapters[0].segments[0].id}/scenes`, {});
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    two = (await story()).chapters[0]!.segments[0]!.scenes[1]!.id;
+    const c2 = (await p.call('ann', 'POST', `/api/scenes/${two}/cues`, { type: 'speech', text: 'Segredo do cais.' }));
+    assert.equal(c2.status, 201);
+  });
+
+  it('shortens IDs without mixing two up', () => {
+    const a = 'A'.repeat(20) + 'BCDEFG', b = 'A'.repeat(19) + 'XBCDEFG'.slice(0, 7), c = 'C'.repeat(26);
+    const r = shortRefs([a, b, c]);
+    assert.equal(r.get(c), 'CCCCCC');
+    assert.equal(new Set(r.values()).size, 3);
+    assert.equal(r.get(a)!.length, 7);
+  });
+
+  it('gives the chosen scenes in full and of the others only the outline', async () => {
+    const s = await story();
+    const all = scriptText(s, chosenScenes(s, { script: true, parts: [] }));
+    assert.match(all, /\[\w{6}\] Narrator: A \*\*chuva\*\* parou\.\n\[\w{6}\] SFX: Relógio/);
+    assert.ok(all.includes('Segredo do cais.'));
+    const part = scriptText(s, chosenScenes(s, { script: false, parts: [{ kind: 'scene', id: one }] }));
+    assert.ok(part.includes('chuva') && !part.includes('Segredo'));
+    assert.match(part, /1 other scene of this segment not included/);
+    const none = scriptText(s, new Set());
+    assert.ok(none.includes('Chapter 1') && none.includes('text not included') && !none.includes('chuva'));
+    assert.equal(chosenScenes(s, { script: false, parts: [{ kind: 'chapter', id: s.chapters[0]!.id }] }).size, 2);
+  });
+
+  it('puts what lasts first and marks it for the cache; the same project gives the same text', async () => {
+    const group = (await p.call('ann', 'GET', `/api/projects/${book}/documents`)).body.groups[0];
+    const doc = (await p.call('ann', 'POST', `/api/document-groups/${group.id}/documents`, { title: 'Porto' })).body.created;
+    const docId = doc;
+    await p.call('ann', 'PATCH', `/api/documents/${docId}`, { textMd: 'Fatos do porto.', revision: 0 });
+    const c = { script: true, parts: [], documents: [docId] };
+    const a = systemFor(await story(), c, who), b = systemFor(await story(), c, { ...who, nickname: 'Wren', prompt: 'Sound first.' });
+    assert.deepEqual(a.map((x) => !!x.cache), [false, true, true]);
+    assert.deepEqual(a.slice(0, 2), b.slice(0, 2), 'two assistants share the project');
+    assert.ok(a[0]!.text.endsWith('No plot.'));
+    assert.ok(a[1]!.text.includes('1950s harbour.') && a[1]!.text.includes('script in pt-BR') && a[1]!.text.includes('<document title="Porto"'));
+    assert.ok(a[2]!.text.includes('Your name is Quill.\nSmall edits.') && a[2]!.text.includes('Nothing can be changed'));
+    assert.ok(!systemFor(await story(), { ...c, documents: [] }, who)[1]!.text.includes('<document'));
+  });
+
+  it('sends the talk since the last new topic, with the cue in view', () => {
+    const say = (kind: Said['kind'], text: string, focus: string | null = null): Said => ({ kind, text, focus });
+    const refs = new Map([['c1', 'K3F9QZ']]);
+    assert.deepEqual(turnsOf([say('user', 'old'), say('assistant', 'x'), say('topic', ''), say('user', 'Why?', 'c1'), say('assistant', ''), say('user', 'So?', 'gone')], refs),
+      [{ role: 'user', text: '(Looking at cue [K3F9QZ])\nWhy?' }, { role: 'user', text: 'So?' }]);
+    const long = Array.from({ length: 130 }, (_, i) => say(i % 2 ? 'assistant' : 'user', String(i)));
+    const starts = [120, 121, 130].map((n) => (turnsOf(long.slice(0, n), refs)[0] as { text: string }).text);
+    assert.deepEqual(starts, ['60', '80', '80']);
+  });
+
+  it('tells the size of everything there is to read', async () => {
+    const r = await p.call('rui', 'GET', `/api/projects/${book}/assistants/context`);
+    assert.equal(r.status, 200);
+    const ch = r.body.chapters[0];
+    assert.ok(r.body.base > 100);
+    assert.equal(ch.tokens, ch.segments[0].scenes[0].tokens + ch.segments[0].scenes[1].tokens);
+    assert.equal(r.body.documents[0].name, 'Porto');
+    assert.equal((await p.call('leo', 'GET', `/api/projects/${book}/assistants/context`)).status, 403);
   });
 });
