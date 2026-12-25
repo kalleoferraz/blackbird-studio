@@ -1519,3 +1519,5 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .seg-open { position: absolute; left: 0; top: 0; bottom: 0; width: 24px; min-height: 0; padding: 0 0 0 6px; border: 0; background: none; display: flex; align-items: center; } .seg-open:hover .caret { color: var(--primary); }
 .story .scene-row { padding-top: 3px; padding-bottom: 3px; color: #8d807a; font-size: .92em; } .scene-row .idx { visibility: hidden; font-size: 1.087em; } .scene-row:hover { color: var(--text); } .scene-row.on { color: var(--primary); } .scene-row.off { opacity: .6; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .story .scene-row { padding-top: 8px; padding-bottom: 8px; } }
+/* The file being sent: always three lines high, so that the dialog keeps its height whatever the name's length. */
+.restore-now { font-variant-numeric: tabular-nums; } .restore-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.4; height: 4.2em; margin-top: 4px; overflow-wrap: anywhere; }

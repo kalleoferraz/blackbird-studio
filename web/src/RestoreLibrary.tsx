@@ -109,7 +109,7 @@ export function RestoreLibrary({ projectId, zip, title = 'Update assets only', o
         </div>
       </>}
       {stage === 'run' && <>
-        <p>{done} of {total} files{current ? <><br /><span className="muted small">{current}</span></> : null}</p>
+        <p className="restore-now">{done} of {total} files<span className="restore-name muted small" title={current}>{current}</span></p>
         {total > 0 && <progress value={done} max={total} style={{ width: '100%' }} />}
       </>}
       {finished && !fatal && <p>{stop.current ? 'Stopped. ' : ''}{tally.restored} restored{tally.replaced ? `, ${tally.replaced} replaced` : ''}, {tally.kept} kept as they were{tally.skipped.length ? `, ${tally.skipped.length} skipped (not in this project's file list)` : ''}{tally.failed.length ? `, ${tally.failed.length} failed` : ''}.{tally.tasks ? ` ${tally.tasks === 1 ? 'One task was' : `${tally.tasks} tasks were`} added: “Check if new audio is fitting”.` : ''}</p>}
