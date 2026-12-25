@@ -125,7 +125,7 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
           </>}
         </section>}
       </div>
-      <div className="row end"><button type="button" disabled={busy} onClick={() => void load()}>Refresh</button><button type="button" className="primary" onClick={onClose}>Close</button></div>
+      <div className="row end">{/* Only these two tabs show what ElevenLabs and GitHub report. */}{tab !== 'ai' && <button type="button" disabled={busy} onClick={() => void load()}>Refresh</button>}<button type="button" className="primary" onClick={onClose}>Close</button></div>
     </Dialog>);
 }
 

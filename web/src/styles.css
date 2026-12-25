@@ -1432,7 +1432,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-form { display: grid; gap: 14px; } .ai-form p { margin: 0; } .ai-form > label { display: grid; gap: 4px; font-size: .88rem; } .ai-form textarea { resize: vertical; width: 100%; } .ai-remove { margin-right: auto; }
 .ai-label { font-size: .88rem; margin-bottom: 4px; } .ai-label.sub { margin: 12px 0 2px; }
 .ai-size { margin-bottom: 8px; }
-.ai-tree, .ai-tree ul { list-style: none; margin: 0; padding: 0; } .ai-tree ul { padding-left: 18px; } .ai-context > .ai-tree { max-height: 260px; overflow-y: auto; }
+.ai-tree, .ai-tree ul { list-style: none; margin: 0; padding: 0; } .ai-tree ul { padding-left: 18px; }
 .ai-node { display: flex; align-items: center; gap: 6px; min-height: 30px; } .ai-node label { flex: 1; min-width: 0; } .ai-node label, .ai-node.top { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
 .ai-node.top { padding-left: 26px; } .ai-node.top > span:nth-child(2) { flex: 1; } .ai-node span { overflow-wrap: anywhere; }
 .ai-node input[type=checkbox], .ai-options input[type=checkbox] { width: auto; flex: none; margin: 0; accent-color: var(--primary); }
@@ -1506,3 +1506,12 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-costs .ai-chip.on { --c: var(--primary); } .ai-costs .table { margin: 0; } .ai-costs .amount { text-align: right; font-variant-numeric: tabular-nums; }
 .ai-costs-limit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; } .ai-costs-limit input { width: 120px; }
 .ai-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+/* Integrations: only the open tab scrolls; the title, the tabs and the Close button stay in place. */
+.dialog:has(> .integrations) { display: flex; flex-direction: column; overflow: hidden; } .dialog:has(> .integrations) > * { flex: none; }
+.dialog > .integrations { flex: 0 1 auto; min-height: 0; overflow: auto; align-content: start; margin-right: -12px; padding-right: 12px; } .dialog:has(> .integrations) > .row.end { margin-top: 14px; }
+/* An assistant's dialog: nickname and model above, the buttons below, and only what is between them scrolls. */
+.dialog:has(> .ai-edit) { display: flex; flex-direction: column; overflow: hidden; } .dialog:has(> .ai-edit) > * { flex: none; }
+.dialog > .ai-edit { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; } .ai-edit > * { flex: none; }
+.ai-edit > .ai-edit-body { flex: 0 1 auto; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 14px; margin-right: -12px; padding: 2px 12px 2px 2px; border-block: 1px solid var(--line); padding-block: 12px; }
+.ai-edit-body > label { display: grid; gap: 4px; font-size: .88rem; } .ai-edit .ai-remove { gap: 8px; margin-block: 0; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .dialog button.swatch { min-height: 0; } .dialog .swatch { width: 32px; height: 32px; } }

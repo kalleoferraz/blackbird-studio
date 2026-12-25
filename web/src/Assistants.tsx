@@ -117,6 +117,12 @@ function PromptsDialog({ url, prompts, onClose, onSaved }: { url: string; prompt
     </Dialog>);
 }
 
+/** "Quill" becomes "Quill (2)", or the next number that is free. */
+function copyName(name: string, taken: string[]): string {
+  const base = name.replace(/ \(\d+\)$/, '').slice(0, 54).trim(), have = new Set(taken.map((t) => t.toLowerCase()));
+  for (let n = 2; ; n++) if (!have.has(`${base} (${n})`.toLowerCase())) return `${base} (${n})`;
+}
+
 function AssistantDialog({ projectId, view, assistant, onClose, onSaved }: { projectId: string; view: Overview; assistant: AssistantView | null; onClose: () => void; onSaved: (v: Overview) => void }) {
   const models = view.models ?? [];
   const [nickname, setNickname] = useState(assistant?.nickname ?? '');
@@ -132,20 +138,27 @@ function AssistantDialog({ projectId, view, assistant, onClose, onSaved }: { pro
     const body = { nickname: nickname.trim(), colour, modelId, prompt, context };
     try { onSaved(assistant ? await api('PATCH', `/api/assistants/${assistant.id}`, body) : await api('POST', `/api/projects/${projectId}/assistants`, body)); } catch (e) { setError(errorText(e)); }
   };
+  // The copy gets what the dialog shows, and the original stays as it was saved.
+  const duplicate = async () => {
+    const body = { nickname: copyName(assistant!.nickname, view.assistants.map((a) => a.nickname)), colour, modelId, prompt, context };
+    try { onSaved(await api('POST', `/api/projects/${projectId}/assistants`, body)); } catch (e) { setError(errorText(e)); }
+  };
   return (
     <Dialog title={assistant ? assistant.nickname : 'New assistant'} wide onClose={onClose}>
-      <form className="ai-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form className="ai-form ai-edit" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="rate-fields">
           <label>Nickname<input autoFocus={!assistant} required maxLength={60} value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>
           <label>Model<select required value={modelId} onChange={(e) => setModelId(e.target.value)}>
             {!known && <option value={modelId}>{assistant?.model ? `${assistant.model.name} (not available)` : 'Choose…'}</option>}
             {models.map((m) => <option key={m.id} value={m.id}>{m.name} · {llmProviderName(m.provider)}</option>)}</select></label>
         </div>
+        <div className="ai-edit-body">
         <div><div className="ai-label">Colour</div><ColourPicker value={colour} onChange={setColour} /></div>
         <label>Its prompt<textarea rows={6} maxLength={15000} value={prompt} placeholder="Who it is and what it is good for. For example: a strict line editor who prefers the smallest change." onChange={(e) => setPrompt(e.target.value)} /></label>
         <ContextPicker projectId={projectId} value={context} onChange={setContext} price={price} own={prompt.length} />
+        </div>
         <Message text={error} onClose={() => setError('')} />
-        <div className="row end">{assistant && <button type="button" className="danger solid ai-remove" onClick={() => setRemoving(true)}>Remove</button>}
+        <div className="row end">{assistant && <div className="row ai-remove"><button type="button" className="danger solid" onClick={() => setRemoving(true)}>Remove</button><button type="button" disabled={!modelId} onClick={() => void duplicate()}>Duplicate</button></div>}
           <button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!nickname.trim() || !modelId}>Save</button></div>
       </form>
       {removing && <Confirm title="Remove assistant" danger confirmLabel="Remove" message={`Remove ${assistant!.nickname}? Everyone's private chats with it are deleted. What it cost stays recorded.`}
