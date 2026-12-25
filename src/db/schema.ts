@@ -710,7 +710,7 @@ export const userSetting = mysqlTable(
 
 // ---- AI models and prices (Bible, decision log 2026-12-25) --------------------------------
 
-/** The models the admin offers. `model`: the provider's own name for it. */
+/** Every AI model the app knows, with its prices in `llm_price`. `added`: the admin offers it to project owners. `model`: the provider's own name for it. */
 export const llmModel = mysqlTable(
   'llm_model',
   {
@@ -720,7 +720,9 @@ export const llmModel = mysqlTable(
     name: varchar('name', { length: 100 }).notNull(),
     contextTokens: int('context_tokens', { unsigned: true }), // null: not known
     maxOutput: int('max_output', { unsigned: true }),
+    added: boolean('added').notNull().default(true),
     enabled: boolean('enabled').notNull().default(true),
+    pricedAt: ts('priced_at'), // when its price, name or sizes last changed
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -8,7 +8,7 @@ import { resolveEdition } from '../server/editions.js';
 import { HttpError } from '../server/http.js';
 import { listModels } from '../server/models.js';
 import { getUserSetting } from '../settings/settings.js';
-import { costOf, type LlmProviderId, type Price, type Usage } from '../shared/llm.js';
+import { chargedUsage, costOf, type LlmProviderId, type Price, type Usage } from '../shared/llm.js';
 import { sharedPrompt } from './shared.js';
 import { loadStory, roughTokens, systemFor, systemTokens, turnsOf } from './context.js';
 import { llmClient } from './index.js';
@@ -132,8 +132,9 @@ async function answer(run: Run, stop: AbortController, log?: Log): Promise<void>
       model: run.model, system: p.system, turns: p.turns, maxOutput: Math.min(MAX_OUTPUT, p.model.maxOutput ?? MAX_OUTPUT),
       cacheKey: `${run.projectId}`, signal: stop.signal, onText: (piece) => { text += piece; },
     });
-    const cost = a.charged ? { currency: a.charged.currency, cost: a.charged.amount } : { currency: p.price.currency, cost: costOf(p.price, a.usage) };
-    await finish(run, 'done', a.text, { ...a.usage, ...cost, guessed: false }, a.stop === 'length' || a.stop === 'refused' ? a.stop : null, null);
+    const usage = chargedUsage(run.provider, p.price, a.usage);
+    const cost = a.charged ? { currency: a.charged.currency, cost: a.charged.amount } : { currency: p.price.currency, cost: costOf(p.price, usage) };
+    await finish(run, 'done', a.text, { ...usage, ...cost, guessed: false }, a.stop === 'length' || a.stop === 'refused' ? a.stop : null, null);
   } catch (e) {
     const stopped = stop.signal.aborted;
     if (!stopped && !(e instanceof HttpError)) log?.error({ err: e, run: run.id }, 'A prompt failed');

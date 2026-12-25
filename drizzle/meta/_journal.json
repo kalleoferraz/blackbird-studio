@@ -281,6 +281,20 @@
       "when": 1798228945217,
       "tag": "0039_ai_shared_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "5",
+      "when": 1798231060350,
+      "tag": "0040_llm_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "5",
+      "when": 1798231346582,
+      "tag": "0041_llm_prices_checked",
+      "breakpoints": true
     }
   ]
 }

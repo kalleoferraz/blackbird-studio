@@ -11,7 +11,7 @@ import { setLlmFactory } from '../src/llm/index.js';
 import { llmKeyName, projectModels } from '../src/llm/settings.js';
 import { getUserSetting } from '../src/settings/settings.js';
 import { listModels } from '../src/server/models.js';
-import { costOf, formatMoney, formatSum, MODEL_SUGGESTIONS, type Price } from '../src/shared/llm.js';
+import { chargedUsage, costOf, formatMoney, formatSum, type Price } from '../src/shared/llm.js';
 
 const price: Price = { currency: 'USD', input: 4, cached: 0.2, cacheWrite: 5, output: 20, longFrom: null, long: null, webSearch: 10 };
 describe('the cost of an answer', () => {
@@ -26,6 +26,13 @@ describe('the cost of an answer', () => {
     const u = { input: 100_000, cached: 100_000, cacheWrite: 0, output: 1000, reasoning: null, webSearches: 0 };
     assert.equal(costOf(p, u).toFixed(4), '0.4400');
     assert.equal(costOf(p, { ...u, input: 100_001 }).toFixed(4), '0.8700');
+  });
+  it('counts Google\'s unreported cache writes, once they cost something', () => {
+    const p: Price = { ...price, input: 4, cacheWrite: 5 }, u = { input: 9000, cached: 1000, cacheWrite: 0, output: 10, reasoning: null, webSearches: 0 };
+    assert.deepEqual(chargedUsage('google', p, u), { ...u, input: 0, cacheWrite: 9000 });
+    assert.equal(chargedUsage('google', { ...p, cacheWrite: null }, u), u);
+    assert.equal(chargedUsage('google', p, { ...u, input: 3000 }).cacheWrite, 0, 'too short to be cached');
+    assert.equal(chargedUsage('anthropic', p, u), u);
   });
   it('writes amounts', () => {
     assert.equal(formatMoney(0.0342, 'USD'), '$0.034');
@@ -136,12 +143,47 @@ describe('the list of AI models', () => {
     assert.equal(await usable(), false);
     await call('ann', 'DELETE', `/api/projects/${project}`, { confirmTitle: `AI ${run}` });
   });
+  it('keeps every known model in a sheet, with one price for the sheet and the models offered', async () => {
+    assert.equal((await call('ann', 'GET', '/api/admin/model-sheet')).status, 403);
+    const sheet = (await call('boss', 'GET', '/api/admin/model-sheet')).body.models as any[];
+    // The known models came with the migration, complete.
+    for (const m of ['claude-fable-5-2', 'gpt-6.2-sol', 'gemini-3.8-flash']) { const x = sheet.find((s) => s.model === m); assert.ok(x?.lastUpdate && x.price, m); assert.equal(x.price.longFrom === null, x.price.long === null); }
+    const carbon = sheet.find((s) => s.model === 'gemini-4-carbon');
+    assert.deepEqual([carbon.price.input, carbon.price.cacheWrite, carbon.price.webSearch, carbon.later[0].cacheWrite, carbon.later[0].validFrom.slice(0, 10)], [4, null, 14, 5, '2027-01-12']);
+    assert.ok(!sheet.some((s) => s.model === 'gemini-4-argon'));
+    const mine = sheet.find((m) => m.id === id);
+    const put = (rows: object[]) => call('boss', 'PUT', '/api/admin/model-sheet', { rows });
+    const row = { id, name: 'Renamed', contextTokens: 5000, maxOutput: null, price: { ...price, input: 2 } };
+    const fresh = { provider: 'openai', model: `m-${run}`, name: 'Sheet model', contextTokens: null, maxOutput: null, price };
+    // All or nothing, and the message names the row.
+    const bad = await put([row, { ...fresh, price: { ...price, output: -1 } }]);
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.message, /^Sheet model: /);
+    assert.equal((await call('boss', 'GET', '/api/admin/models')).body.models.find((m: any) => m.id === id).name, 'Test model');
+    const r = await put([row, fresh]);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const offered = (await call('boss', 'GET', '/api/admin/models')).body.models as any[];
+    assert.deepEqual([offered.find((m) => m.id === id).price.input, offered.find((m) => m.id === id).name], [2, 'Renamed']);
+    assert.ok(offered.find((m) => m.id === id).lastUpdate > mine.lastUpdate);
+    assert.ok(!offered.some((m) => m.name === 'Sheet model'), 'known, not offered');
+    // Saving what is there already is no update.
+    const was = r.body.models.find((m: any) => m.id === id);
+    assert.equal((await put([row])).body.models.find((m: any) => m.id === id).lastUpdate, was.lastUpdate);
+    // Any other field counts as an update too.
+    const sized = (await put([{ ...row, contextTokens: 6000 }])).body.models.find((m: any) => m.id === id);
+    assert.ok(sized.lastUpdate > was.lastUpdate);
+    // Offered through the form; what is offered is not deleted from the sheet.
+    const added = await call('boss', 'POST', '/api/admin/models', { ...fresh, prices: [price] });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    assert.equal(added.body.id, r.body.models.find((m: any) => m.name === 'Sheet model').id);
+    assert.equal((await call('boss', 'DELETE', `/api/admin/model-sheet/${added.body.id}`)).body.error, 'model_offered');
+    await call('boss', 'DELETE', `/api/admin/models/${added.body.id}`);
+    assert.ok(!(await call('boss', 'DELETE', `/api/admin/model-sheet/${added.body.id}`)).body.models.some((m: any) => m.id === added.body.id));
+  });
   it('can be disabled and removed', async () => {
     assert.equal((await call('boss', 'PATCH', `/api/admin/models/${id}`, { enabled: false })).body.enabled, false);
     assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}`)).status, 200);
     assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}`)).status, 404);
-  });
-  it('suggests only complete prices', () => {
-    for (const s of MODEL_SUGGESTIONS) { assert.ok(s.prices.some((p) => !p.from), s.model); for (const p of s.prices) assert.equal(p.longFrom === null, p.long === null, s.model); }
+    assert.equal((await call('boss', 'GET', '/api/admin/model-sheet')).body.models.find((m: any) => m.id === id).added, false, 'still known');
   });
 });

@@ -1477,3 +1477,22 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .cue-pick { position: absolute; left: -2px; top: 4px; z-index: 3; margin: 0; padding: 5px; } .cue-pick input { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); }
 .ai-pickbar { position: absolute; left: 50%; bottom: 16px; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 20px); padding: 8px 10px 8px 14px; border: 1px solid var(--primary); border-radius: 10px; background: var(--panel2); box-shadow: 0 8px 24px rgba(0,0,0,.5); white-space: nowrap; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .ai-chip { min-height: 38px; } }
+
+/* Administration: the price table of all AI models (ModelSheet.tsx). */
+.price-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--primary); font: inherit; text-decoration: underline; text-underline-offset: 2px; } .price-link:hover:not(:disabled) { filter: brightness(1.15); }
+.dialog:has(> .model-sheet) { width: min(1480px, calc(100vw - 32px)); max-width: none; }
+.model-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } .model-sheet p { margin: 0; }
+.sheet-scroll { overflow: auto; max-height: min(62vh, 720px); border: 1px solid var(--line); border-radius: 6px; }
+.model-sheet table { border-collapse: separate; border-spacing: 0; font-size: .84rem; white-space: nowrap; }
+.model-sheet th, .model-sheet td { padding: 0; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); text-align: left; font-weight: 400; }
+.model-sheet thead th { padding: 5px 8px; background: var(--panel2); color: var(--muted); position: sticky; top: 0; z-index: 2; } .model-sheet thead tr:nth-child(2) th { top: 29px; } .model-sheet thead tr:first-child th { height: 29px; box-sizing: border-box; }
+.model-sheet .stick { position: sticky; left: 0; z-index: 1; background: var(--panel); padding: 5px 10px; min-width: 190px; } .model-sheet thead .stick { z-index: 3; background: var(--panel2); }
+.model-sheet .edge { border-left: 1px solid var(--faint); }
+.model-sheet .group th, .model-sheet .group td { background: var(--panel2); padding: 6px 10px; } .model-sheet .group th { color: var(--text); font-weight: 600; }
+.model-sheet td > input, .model-sheet th > input { width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 0; background: transparent; font-size: inherit; } .model-sheet td > input:focus, .model-sheet th > input:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
+.model-sheet input.money { width: 84px; text-align: right; font-variant-numeric: tabular-nums; } .model-sheet input.whole { width: 98px; text-align: right; font-variant-numeric: tabular-nums; } .model-sheet input.text { width: 190px; } .model-sheet th > input { width: 230px; }
+.model-sheet input.wrong { box-shadow: inset 0 0 0 2px var(--danger); }
+.model-sheet tr.changed td, .model-sheet tr.changed .stick { background: color-mix(in srgb, var(--primary) 13%, var(--panel)); }
+.model-sheet .when { padding: 0 8px; color: var(--muted); } .model-sheet .icon-x { min-height: 30px; padding: 0 10px; border: 0; background: none; color: var(--muted); } .model-sheet .icon-x:hover { color: var(--danger); }
+.sheet-used { margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: .74rem; } .sheet-later { display: block; color: var(--muted); font-size: .76rem; }
+.sheet-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

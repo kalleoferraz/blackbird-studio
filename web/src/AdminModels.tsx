@@ -1,9 +1,10 @@
 // Administration, AI models (Bible, decision log 2026-12-25): the models project owners can choose from, and what they cost.
 import { useCallback, useEffect, useState } from 'react';
-import { LLM_PROVIDERS, MODEL_SUGGESTIONS, PRICES_READ, formatMoney, llmProviderName, type LlmProviderId, type Price, type Rates } from '../../src/shared/llm.ts';
+import { LLM_PROVIDERS, formatMoney, llmProviderName, type LlmProviderId, type Price, type Rates } from '../../src/shared/llm.ts';
 import type { DatedPrice, ModelView } from '../../src/server/models.ts';
 import type { OpenRouterModel } from '../../src/llm/openrouter.ts';
 import { api } from './api.ts';
+import { ModelSheet } from './ModelSheet.tsx';
 import { Confirm, Dialog, Message, errorText } from './ui.tsx';
 
 /** The price form holds text, so that a field can be empty while it is typed. */
@@ -69,14 +70,14 @@ export function AdminModels() {
           </tr>))}</tbody></table></div>}
       {models.some((m) => m.price?.long) && <p className="muted small">* Long prompts cost more: point at the price to see it.</p>}
       <div className="row"><button className="primary" onClick={() => setAdding(true)}>Add model</button></div>
-      {adding && <AddModel have={models} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void load(); }} />}
+      {adding && <AddModel onPrices={() => void load()} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void load(); }} />}
       {editing && <EditModel model={editing} onClose={() => setEditing(null)} onSaved={(m) => { setEditing(m); void load(); }} />}
       {removing && <Confirm title="Remove model" danger confirmLabel="Remove" message={`Remove ${removing.name} and its prices? To keep it for later, disable it instead.`}
         onConfirm={() => act(() => api('DELETE', `/api/admin/models/${removing.id}`))} onClose={() => setRemoving(null)} />}
     </section>);
 }
 
-function AddModel({ have, onClose, onSaved }: { have: ModelView[]; onClose: () => void; onSaved: () => void }) {
+function AddModel({ onPrices, onClose, onSaved }: { onPrices: () => void; onClose: () => void; onSaved: () => void }) {
   const [provider, setProvider] = useState<LlmProviderId>('anthropic');
   const [model, setModel] = useState('');
   const [name, setName] = useState('');
@@ -85,12 +86,17 @@ function AddModel({ have, onClose, onSaved }: { have: ModelView[]; onClose: () =
   const [price, setPrice] = useState(priceText());
   const [later, setLater] = useState<(Price & { from?: string })[]>([]);
   const [error, setError] = useState('');
-  const known = MODEL_SUGGESTIONS.filter((s) => s.provider === provider && !have.some((m) => m.provider === s.provider && m.model === s.model));
-  const fill = (id: string) => {
-    const s = known.find((x) => x.model === id);
+  // The known models with their prices come from the price table (ModelSheet.tsx).
+  const [table, setTable] = useState<ModelView[] | null>(null);
+  const [sheet, setSheet] = useState(false);
+  useEffect(() => { void api<{ models: ModelView[] }>('GET', '/api/admin/model-sheet').then((r) => setTable(r.models), (e) => setError(errorText(e))); }, []);
+  const known = (table ?? []).filter((s) => s.provider === provider && !s.added);
+  const chosen = known.find((s) => s.model === model);
+  const fill = (id: string, from = known) => {
+    const s = from.find((x) => x.model === id);
     if (!s) return;
     setModel(s.model); setName(s.name); setContext(show(s.contextTokens)); setOutput(show(s.maxOutput));
-    setPrice(priceText(s.prices.find((p) => !p.from) ?? s.prices[0])); setLater(s.prices.filter((p) => p.from));
+    setPrice(priceText(s.price)); setLater(s.later.map((p) => ({ ...p, from: p.validFrom })));
   };
   // OpenRouter has hundreds of models: they are searched in its public list, which also gives the prices.
   const [q, setQ] = useState('');
@@ -100,7 +106,7 @@ function AddModel({ have, onClose, onSaved }: { have: ModelView[]; onClose: () =
   const save = async () => {
     try {
       await api('POST', '/api/admin/models', { provider, model, name, contextTokens: num(context), maxOutput: num(output),
-        prices: [readPrice(price), ...later.map((p) => ({ ...p, from: startOf(p.from!) }))] });
+        prices: [readPrice(price), ...later] });
       onSaved();
     } catch (e) { setError(errorText(e)); }
   };
@@ -125,11 +131,12 @@ function AddModel({ have, onClose, onSaved }: { have: ModelView[]; onClose: () =
           <label>Longest answer (tokens)<input inputMode="numeric" value={output} placeholder="not known" onChange={(e) => setOutput(e.target.value)} /></label>
         </div>
         <PriceFields value={price} onChange={setPrice} />
-        {later.map((p, i) => <p key={i} className="small">From {day(startOf(p.from!)!)}: {formatMoney(p.input, p.currency)} in, {formatMoney(p.output, p.currency)} out <button type="button" className="linklike" onClick={() => setLater(later.filter((_, j) => j !== i))}>leave out</button></p>)}
-        <p className="muted small">Filled-in prices were read from the providers' pages on {day(PRICES_READ)}. Check them before you add the model.</p>
+        {later.map((p, i) => <p key={i} className="small">From {day(p.from!)}: {formatMoney(p.input, p.currency)} in, {formatMoney(p.output, p.currency)} out <button type="button" className="linklike" onClick={() => setLater(later.filter((_, j) => j !== i))}>leave out</button></p>)}
+        <p className="muted small">{chosen?.lastUpdate && `Last price update ${day(chosen.lastUpdate)}. `}<button type="button" className="price-link" disabled={!table} onClick={() => setSheet(true)}>Click here to update price table</button></p>
         <Message text={error} onClose={() => setError('')} />
         <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary">Add model</button></div>
       </form>
+      {sheet && table && <ModelSheet models={table} onClose={() => setSheet(false)} onChanged={(next) => { setTable(next); onPrices(); if (model) fill(model, next.filter((s) => s.provider === provider && !s.added)); }} />}
     </Dialog>);
 }
 
