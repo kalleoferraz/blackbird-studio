@@ -12,10 +12,10 @@ export type LlmProviderId = (typeof LLM_PROVIDERS)[number]['id'];
 export const isLlmProvider = (x: unknown): x is LlmProviderId => LLM_PROVIDERS.some((p) => p.id === x);
 export const llmProviderName = (id: string): string => LLM_PROVIDERS.find((p) => p.id === id)?.name ?? id;
 
-/** The currencies a price can be in: the one the provider charges. Amounts are never converted. */
-export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CHF'] as const;
+/** Every provider charges in US dollars (2026-12-25). Prices and runs still record it, should one ever charge otherwise. */
+export const CURRENCIES = ['USD'] as const;
 export type Currency = (typeof CURRENCIES)[number];
-const SIGN: Record<Currency, string> = { USD: '$', EUR: '€', GBP: '£', BRL: 'R$', CHF: 'CHF ' };
+const SIGN: Record<Currency, string> = { USD: '$' };
 
 /** Prices per million tokens. A rate that is null is charged like plain input. */
 export interface Rates { input: number; cached: number | null; cacheWrite: number | null; output: number }
@@ -54,7 +54,7 @@ export function formatMoney(amount: number, currency: Currency): string {
   const digits = amount === 0 ? 2 : amount < 0.001 ? 5 : amount < 0.01 ? 4 : amount < 1 ? 3 : 2;
   return SIGN[currency] + amount.toFixed(digits);
 }
-/** One amount per currency, such as "$0.30 + €0.10". */
+/** The amount of a sum, such as "$0.30". */
 export function formatSum(sums: Partial<Record<Currency, number>>): string {
   const parts = CURRENCIES.filter((c) => sums[c] !== undefined).map((c) => formatMoney(sums[c]!, c));
   return parts.join(' + ') || '0';
@@ -69,10 +69,10 @@ const GPT_LONG = 272_000;
 /** Filled in for the admin when a known model is added. From the providers' price pages on PRICES_READ; they change. */
 export const PRICES_READ = '2026-12-25';
 export const MODEL_SUGGESTIONS: ModelSuggestion[] = [
-  { provider: 'anthropic', model: 'claude-fable-5-2', name: 'Claude Fable 5.2', contextTokens: 1_000_000, maxOutput: 128_000, prices: [usd(8, 0.2, 10, 40)] },
-  { provider: 'anthropic', model: 'claude-opus-5-6', name: 'Claude Opus 5.6', contextTokens: 1_000_000, maxOutput: 128_000, prices: [usd(4, 0.2, 5, 20)] },
-  { provider: 'anthropic', model: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', contextTokens: 1_000_000, maxOutput: 128_000, prices: [usd(2, 0.1, 2.5, 10)] },
-  { provider: 'anthropic', model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', contextTokens: 1_000_000, maxOutput: 128_000, prices: [usd(0.1, 0.01, 0.125, 0.5, { longFrom: 100_000, long: rates(0.5, 0.05, 0.625, 2.5) })] },
+  { provider: 'anthropic', model: 'claude-fable-5-2', name: 'Claude Fable 5.2', contextTokens: 1_000_000, maxOutput: 128_000, prices: [usd(8, 0.2, 10, 40, { webSearch: 10 })] },
+  { provider: 'anthropic', model: 'claude-opus-5-6', name: 'Claude Opus 5.6', contextTokens: 1_000_000, maxOutput: 128_000, prices: [usd(4, 0.2, 5, 20, { webSearch: 10 })] },
+  { provider: 'anthropic', model: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', contextTokens: 1_000_000, maxOutput: 128_000, prices: [usd(2, 0.1, 2.5, 10, { webSearch: 10 })] },
+  { provider: 'anthropic', model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', contextTokens: 1_000_000, maxOutput: 128_000, prices: [usd(0.1, 0.01, 0.125, 0.5, { longFrom: 100_000, long: rates(0.5, 0.05, 0.625, 2.5), webSearch: 10 })] },
   { provider: 'openai', model: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', contextTokens: null, maxOutput: null, prices: [usd(8, 0.4, 10, 40, { longFrom: GPT_LONG, long: rates(16, 0.8, 20, 60), webSearch: 10 })] },
   { provider: 'openai', model: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', contextTokens: null, maxOutput: null, prices: [usd(2, 0.1, 2.5, 10, { longFrom: GPT_LONG, long: rates(4, 0.2, 5, 15), webSearch: 10 })] },
   { provider: 'openai', model: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', contextTokens: null, maxOutput: null, prices: [usd(1, 0.05, 1.25, 5, { longFrom: GPT_LONG, long: rates(2, 0.1, 2.5, 7.5), webSearch: 10 })] },

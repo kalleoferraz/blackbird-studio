@@ -52,10 +52,11 @@ function readRates(v: unknown, which = ''): Rates {
 }
 export function readPrice(v: unknown): Price {
   const b = asBody(v);
-  if (!(CURRENCIES as readonly unknown[]).includes(b.currency)) throw badRequest('invalid_currency');
+  const currency = b.currency ?? 'USD';
+  if (!(CURRENCIES as readonly unknown[]).includes(currency)) throw badRequest('invalid_currency');
   const long = b.longFrom !== undefined && b.longFrom !== null;
   if (long && (!Number.isInteger(b.longFrom) || (b.longFrom as number) < 1 || (b.longFrom as number) > 100_000_000)) throw badRequest('invalid_longFrom', 'The size of a long prompt must be a whole number of tokens.');
-  return { currency: b.currency as Currency, ...readRates(b), longFrom: long ? (b.longFrom as number) : null, long: long ? readRates(b.long, 'long prompts, ') : null, webSearch: orNull(b.webSearch, 'web searches') };
+  return { currency: currency as Currency, ...readRates(b), longFrom: long ? (b.longFrom as number) : null, long: long ? readRates(b.long, 'long prompts, ') : null, webSearch: orNull(b.webSearch, 'web searches') };
 }
 const priceRow = (modelId: string, p: Price, validFrom: Date) => ({
   id: newUlid(), modelId, validFrom, currency: p.currency, input: p.input, cached: p.cached, cacheWrite: p.cacheWrite, output: p.output,

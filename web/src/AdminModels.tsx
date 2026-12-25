@@ -1,6 +1,6 @@
 // Administration, AI models (Bible, decision log 2026-12-25): the models project owners can choose from, and what they cost.
 import { useCallback, useEffect, useState } from 'react';
-import { CURRENCIES, LLM_PROVIDERS, MODEL_SUGGESTIONS, PRICES_READ, formatMoney, llmProviderName, type Currency, type LlmProviderId, type Price, type Rates } from '../../src/shared/llm.ts';
+import { LLM_PROVIDERS, MODEL_SUGGESTIONS, PRICES_READ, formatMoney, llmProviderName, type LlmProviderId, type Price, type Rates } from '../../src/shared/llm.ts';
 import type { DatedPrice, ModelView } from '../../src/server/models.ts';
 import type { OpenRouterModel } from '../../src/llm/openrouter.ts';
 import { api } from './api.ts';
@@ -8,13 +8,13 @@ import { Confirm, Dialog, Message, errorText } from './ui.tsx';
 
 /** The price form holds text, so that a field can be empty while it is typed. */
 interface RatesText { input: string; cached: string; cacheWrite: string; output: string }
-interface PriceText extends RatesText { currency: Currency; webSearch: string; longFrom: string; long: RatesText }
+interface PriceText extends RatesText { webSearch: string; longFrom: string; long: RatesText }
 const show = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
 const ratesText = (r?: Rates | null): RatesText => ({ input: show(r?.input), cached: show(r?.cached), cacheWrite: show(r?.cacheWrite), output: show(r?.output) });
-const priceText = (p?: Price | null): PriceText => ({ ...ratesText(p), currency: p?.currency ?? 'USD', webSearch: show(p?.webSearch), longFrom: show(p?.longFrom), long: ratesText(p?.long) });
+const priceText = (p?: Price | null): PriceText => ({ ...ratesText(p), webSearch: show(p?.webSearch), longFrom: show(p?.longFrom), long: ratesText(p?.long) });
 const num = (s: string) => (s.trim() === '' ? null : Number(s.trim().replace(',', '.')));
 const readRates = (r: RatesText) => ({ input: num(r.input), cached: num(r.cached), cacheWrite: num(r.cacheWrite), output: num(r.output) });
-const readPrice = (p: PriceText) => ({ currency: p.currency, ...readRates(p), webSearch: num(p.webSearch), longFrom: num(p.longFrom), ...(p.longFrom.trim() ? { long: readRates(p.long) } : {}) });
+const readPrice = (p: PriceText) => ({ ...readRates(p), webSearch: num(p.webSearch), longFrom: num(p.longFrom), ...(p.longFrom.trim() ? { long: readRates(p.long) } : {}) });
 const day = (iso: string) => new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
 /** The start of a day chosen in the form, in the admin's own time. */
 const startOf = (d: string) => (d ? new Date(`${d}T00:00:00`).toISOString() : undefined);
@@ -28,13 +28,12 @@ function RatesFields({ value, onChange, required = true }: { value: RatesText; o
 function PriceFields({ value, onChange }: { value: PriceText; onChange: (p: PriceText) => void }) {
   return <>
     <div className="rate-fields">
-      <label>Currency<select value={value.currency} onChange={(e) => onChange({ ...value, currency: e.target.value as Currency })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label>
-      <label>1,000 web searches<input inputMode="decimal" value={value.webSearch} onChange={(e) => onChange({ ...value, webSearch: e.target.value })} /></label>
+      <label>1,000 web searches, in $<input inputMode="decimal" value={value.webSearch} onChange={(e) => onChange({ ...value, webSearch: e.target.value })} /></label>
       <label>Long prompts, from (tokens)<input inputMode="numeric" value={value.longFrom} placeholder="no other price" onChange={(e) => onChange({ ...value, longFrom: e.target.value })} /></label>
     </div>
-    <h3>Per million tokens</h3>
+    <h3>Per million tokens, in $</h3>
     <RatesFields value={value} onChange={(r) => onChange({ ...value, ...r })} />
-    {value.longFrom.trim() && <><h3>Long prompts, per million tokens</h3><RatesFields value={value.long} onChange={(long) => onChange({ ...value, long })} /></>}
+    {value.longFrom.trim() && <><h3>Long prompts, per million tokens, in $</h3><RatesFields value={value.long} onChange={(long) => onChange({ ...value, long })} /></>}
   </>;
 }
 
@@ -53,7 +52,7 @@ export function AdminModels() {
   return (
     <section className="card">
       <h2 className="card-head"><span>AI models</span></h2>
-      <p className="muted">Project owners choose their assistants' models from this list and set the keys themselves. Prices are per million tokens, in the currency the provider charges.</p>
+      <p className="muted">Project owners choose their assistants' models from this list and set the keys themselves. Prices are per million tokens, in US dollars.</p>
       <Message text={message} onClose={() => setMessage('')} />
       {models.length > 0 && <div className="table-scroll"><table className="table models-table">
         <thead><tr><th>Model</th><th>Input</th><th>Cached</th><th>Cache write</th><th>Output</th><th /></tr></thead>

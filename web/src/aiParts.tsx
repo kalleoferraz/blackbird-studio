@@ -38,13 +38,13 @@ export function Foot({ m, onStop, onRetry }: { m: MessageView; onStop?: () => vo
     </div>);
 }
 
-/** What the answers of a talk cost, one amount per currency; empty when nothing did. */
+/** What the answers of a talk cost; empty when nothing did. */
 export function spentOn(messages: MessageView[]): string {
   const sums: Partial<Record<Currency, number>> = {};
   for (const m of messages) if (m.used) sums[m.used.currency] = (sums[m.used.currency] ?? 0) + m.used.cost;
   return CURRENCIES.some((c) => sums[c] !== undefined) ? formatSum(sums) : '';
 }
-/** "$0.010 to $0.040", or for several currencies "$0.010 + €0.020 to $0.040 + €0.060". */
+/** "$0.010 to $0.040". */
 export function rangeText(totals: { currency: Currency; low: number; high: number }[]): string {
   const of = (k: 'low' | 'high') => formatSum(Object.fromEntries(totals.map((t) => [t.currency, t[k]])));
   return totals.length ? `${of('low')} to ${of('high')}` : '';

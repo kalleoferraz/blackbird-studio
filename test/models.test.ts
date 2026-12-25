@@ -27,11 +27,11 @@ describe('the cost of an answer', () => {
     assert.equal(costOf(p, u).toFixed(4), '0.4400');
     assert.equal(costOf(p, { ...u, input: 100_001 }).toFixed(4), '0.8700');
   });
-  it('writes amounts, and one sum per currency', () => {
+  it('writes amounts', () => {
     assert.equal(formatMoney(0.0342, 'USD'), '$0.034');
-    assert.equal(formatMoney(0.0022, 'EUR'), '€0.0022');
+    assert.equal(formatMoney(0.0022, 'USD'), '$0.0022');
     assert.equal(formatMoney(12.5, 'USD'), '$12.50');
-    assert.equal(formatSum({ EUR: 0.1, USD: 0.3 }), '$0.300 + €0.100');
+    assert.equal(formatSum({ USD: 0.3 }), '$0.300');
     assert.equal(formatSum({}), '0');
   });
 });
@@ -85,8 +85,9 @@ describe('the list of AI models', () => {
   it('keeps the price of the day when it changes', async () => {
     const before = new Date();
     await new Promise((r) => setTimeout(r, 5));
-    const r = await call('boss', 'POST', `/api/admin/models/${id}/prices`, { ...price, currency: 'EUR', input: 3, longFrom: 200_000, long: { input: 6, output: 30 } });
-    assert.equal(r.body.price.currency, 'EUR');
+    const r = await call('boss', 'POST', `/api/admin/models/${id}/prices`, { ...price, input: 3, longFrom: 200_000, long: { input: 6, output: 30 } });
+    assert.equal(r.body.price.currency, 'USD');
+    assert.equal((await call('boss', 'POST', `/api/admin/models/${id}/prices`, { ...price, currency: 'EUR' })).body.error, 'invalid_currency');
     assert.deepEqual(r.body.price.long, { input: 6, cached: null, cacheWrite: null, output: 30 });
     const then = (await withDb((db) => listModels(db, before))).find((m) => m.id === id)!;
     assert.equal(then.price!.input, 4);

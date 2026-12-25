@@ -35,8 +35,6 @@ export function UsageDialog({ projectId, onClose }: { projectId: string; onClose
   }, [view, all, by, projectId]);
   const total: Partial<Record<Currency, number>> = {};
   for (const r of rows) for (const [c, n] of Object.entries(r.sums)) total[c as Currency] = (total[c as Currency] ?? 0) + n;
-  // The currencies the owner's models charge in, as far as they were used or limited; dollars otherwise.
-  const shown = CURRENCIES.filter((c) => c === 'USD' || view?.spent[c] !== undefined || limits[c] !== undefined);
   const save = async () => {
     setError(''); setNote('');
     const body = Object.fromEntries(Object.entries(limits).filter(([, v]) => v?.trim()).map(([c, v]) => [c, Number(v!.replace(',', '.'))]));
@@ -52,9 +50,9 @@ export function UsageDialog({ projectId, onClose }: { projectId: string; onClose
           <tr><td><b>Total</b></td><td /><td /><td /><td className="ai-num"><b>{formatSum(total)}</b></td></tr></tbody></table></div> : <p className="muted">Nothing was asked in this month.</p>)}
       <form className="ai-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <h3>Monthly limit, for all your projects</h3>
-        <div className="rate-fields">{shown.map((c) => <label key={c}>{c}<input inputMode="decimal" placeholder="no limit" value={limits[c] ?? ''} onChange={(e) => setLimits({ ...limits, [c]: e.target.value })} />
+        <div className="rate-fields">{CURRENCIES.map((c) => <label key={c}>US dollars<input inputMode="decimal" placeholder="no limit" value={limits[c] ?? ''} onChange={(e) => setLimits({ ...limits, [c]: e.target.value })} />
           <span className="muted small">{formatMoney(view?.spent[c] ?? 0, c)} spent in {monthName(month)}</span></label>)}</div>
-        <p className="muted small">Once a limit is reached, no more prompts are sent to models that charge in this currency until the next month (UTC) begins. Answers under way are finished, so the total can end a little above. What was said, and whether in private, is not shown here.</p>
+        <p className="muted small">Once the limit is reached, no more prompts are sent until the next month (UTC) begins. Answers under way are finished, so the total can end a little above. What was said, and whether in private, is not shown here.</p>
         <Message text={error} onClose={() => setError('')} />
         <div className="row end">{note && <span className="muted small" role="status">{note}</span>}<button type="button" onClick={onClose}>Close</button><button className="primary">Save limit</button></div>
       </form>
