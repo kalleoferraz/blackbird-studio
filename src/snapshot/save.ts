@@ -1,9 +1,11 @@
 import { characterTextsIn, editionsOf, resolveEdition } from '../server/editions.js';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import { connect } from '../db/connection.js';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { newUlid } from '../db/ids.js';
-import { asset, chapter, character, clip, cue, lane, note, project, segment, scene, snapshot, generation, cueSfx, voiceExclusion, reference, document, documentGroup } from '../db/schema.js';
+import { asset, chapter, character, clip, cue, lane, note, project, segment, scene, snapshot, generation, cueSfx, voiceExclusion, reference, document, documentGroup, aiThread, aiThreadAssistant, aiThreadCue, assistant, llmModel } from '../db/schema.js';
+import type { Q } from '../db/client.js';
+import { messagesOf, runsOf } from '../server/prompts.js';
 import { buildEditionFiles, buildSnapshotFiles, type Rows } from './build.js';
 import type { VersionStore } from './version-store.js';
 
@@ -13,6 +15,27 @@ export interface SnapshotResult {
   revision: number;
   /** True when nothing had changed against the repository, so no commit was made. */
   unchanged: boolean;
+}
+
+/**
+ * The AI part of a snapshot: assistants, shared threads and the private chats of the project's owner, whose repository it
+ * goes to. Another member's private chats are theirs alone and never leave the app this way.
+ */
+async function aiRows(q: Q, projectId: string, ownerId: string | null): Promise<NonNullable<Rows['ai']>> {
+  const threads = await q.select().from(aiThread).where(and(eq(aiThread.projectId, projectId), or(eq(aiThread.kind, 'shared'), ...(ownerId ? [eq(aiThread.userId, ownerId)] : [])))).orderBy(asc(aiThread.createdAt), asc(aiThread.id));
+  const ids = threads.map((t) => t.id);
+  const team = ids.length ? await q.select().from(aiThreadAssistant).where(inArray(aiThreadAssistant.threadId, ids)) : [];
+  const cues = ids.length ? await q.select().from(aiThreadCue).where(inArray(aiThreadCue.threadId, ids)) : [];
+  const out: NonNullable<Rows['ai']>['threads'] = [];
+  const wrote = new Set<string | null>();
+  for (const t of threads) {
+    const messages = await messagesOf(q, t.id), runs = await runsOf(q, messages.filter((m) => m.kind === 'assistant').map((m) => m.id));
+    for (const m of messages) wrote.add(m.assistantId);
+    out.push({ ...t, assistantIds: team.filter((x) => x.threadId === t.id).map((x) => x.assistantId).sort(), cueIds: cues.filter((x) => x.threadId === t.id).map((x) => x.cueId).sort(),
+      messages: messages.map((m) => { const r = runs.get(m.id); return { ...m, ...(r ? { run: { provider: r.provider, model: r.model, input: r.input, cached: r.cached, cacheWrite: r.cacheWrite, output: r.output, currency: r.currency, cost: r.cost, guessed: r.guessed } } : {}) }; }) });
+  }
+  const bots = await q.select({ a: assistant, provider: llmModel.provider, model: llmModel.model }).from(assistant).leftJoin(llmModel, eq(llmModel.id, assistant.modelId)).where(eq(assistant.projectId, projectId)).orderBy(asc(assistant.createdAt), asc(assistant.id));
+  return { assistants: bots.filter(({ a }) => !a.removedAt || wrote.has(a.id)).map(({ a, provider, model }) => ({ ...a, model: provider && model ? { provider, model } : null })), threads: out };
 }
 
 /** Reads the whole project in one consistent read-only view; returns its rows and the revision. */
@@ -61,7 +84,7 @@ export async function readProjectRows(projectId: string): Promise<{ rows: Rows; 
         const references = await tx.select().from(reference).where(eq(reference.projectId, projectId));
         const documentGroups = await tx.select().from(documentGroup).where(eq(documentGroup.projectId, projectId));
         const documents = await tx.select().from(document).where(eq(document.projectId, projectId));
-        const rows: Rows = { project: p, characters, chapters, segments, scenes, lanes, cues, clips, notes, references, documentGroups, documents, assets, generations, sfx, voiceExclusions };
+        const rows: Rows = { project: p, characters, chapters, segments, scenes, lanes, cues, clips, notes, references, documentGroups, documents, assets, generations, sfx, voiceExclusions, ai: await aiRows(tx, projectId, p.ownerUserId) };
         // Every other edition: its own script, chapters and references, under Editions/{lang} - {title}/.
         const editions: { folder: string; rows: Rows }[] = [];
         for (const e of await editionsOf(tx, projectId)) {

@@ -239,7 +239,7 @@ function SnapshotAccount({ project, onSaved }: { project: boolean; onSaved: () =
   useEffect(() => { void run(async () => show(await api<SnapshotAccountInfo>('GET', '/api/me/integrations/snapshots'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(() => put({ repo, branch, ...(token ? { token } : {}) }, 'Saved.')); }}>
-      <p className="muted small">The snapshots of {project ? 'this project and every other you own' : 'the projects you own'}, saved by any member, are committed to this private repository.</p>
+      <p className="muted small">The snapshots of {project ? 'this project and every other you own' : 'the projects you own'}, saved by any member, are committed to this private repository. They include the assistants, the threads and your own private chats, so anyone who can read the repository can read those.</p>
       <label>Repository<input placeholder="owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} autoComplete="off" /></label>
       <label>Branch (optional)<input placeholder="the repository's default branch" value={branch} onChange={(e) => setBranch(e.target.value)} autoComplete="off" /></label>
       <label>Access token<PasswordInput placeholder={cfg?.tokenSet ? '•••••••• saved (type to replace)' : 'Paste a GitHub token'} value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" />

@@ -29,6 +29,8 @@ export interface Rows {
   /** Voices excluded from the project's voice searches. */
   voiceExclusions?: Record<string, unknown>[];
   assets: Record<string, unknown>[];
+  /** The AI assistants, the shared threads and the owner's private chats (see aiRows in save.ts). */
+  ai?: { assistants: Record<string, unknown>[]; threads: (Record<string, unknown> & { messages: Record<string, unknown>[] })[] };
 }
 
 type Obj = Record<string, any>;
@@ -143,6 +145,10 @@ export function buildProjectJson(rows: Rows): string {
     // The text is kept here as stored (links by id); the files under Documents/ are the readable copy.
     documents: documentFiles(rows).map(({ doc, path }) => ({ ...omit(doc, ['projectId']), path })),
     assets: [...(rows.assets as Obj[])].sort((a, b) => a.path.localeCompare(b.path)).map((a) => omit(a, ['projectId', 'claimedBy', 'claimedAt', 'attempts'])),
+    ...(rows.ai && (rows.ai.assistants.length || rows.ai.threads.length) ? { ai: {
+      assistants: rows.ai.assistants.map((a) => omit(a, ['projectId'])),
+      threads: rows.ai.threads.map((t) => ({ ...omit(t, ['projectId']), messages: t.messages.map((m) => omit(m, ['threadId'])) })),
+    } } : {}),
     ...(rows.voiceExclusions?.length ? { voiceExclusions: [...(rows.voiceExclusions as Obj[])].sort((a, b) => a.voiceId.localeCompare(b.voiceId)).map((x) => omit(x, ['projectId', 'createdByUserId'])) } : {}),
   });
 }

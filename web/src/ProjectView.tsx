@@ -84,7 +84,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
           <div className="manage-col"><button disabled={exporting} onClick={() => void exportProject()}>Export</button>
-            <p className="muted small">Saves the whole project as one .zip: project.json (story, notes, characters and the library's file list) and all the library's files. Members and snapshots are not included.</p></div>
+            <p className="muted small">Saves the whole project as one .zip: project.json (story, notes, characters, AI assistants with their threads and your own private chats, and the library's file list) and all the library's files. Members, snapshots, API keys and other members' private chats are not included.</p></div>
           <div className="manage-col"><button onClick={() => zipInput.current?.click()}>Update assets only</button>
             <p className="muted small">Puts the files of an exported .zip back into this project: missing files are filled in, and for files already here you choose to keep or replace them. The story and notes are not changed.</p>
             <input ref={zipInput} type="file" hidden accept=".zip,application/zip"

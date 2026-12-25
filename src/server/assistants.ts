@@ -20,7 +20,8 @@ import { projectOwner } from './owner.js';
 
 /** What the owner tells all assistants, in every project they own (`user_setting`). */
 export const AI_GENERAL_PROMPT = 'AI_GENERAL_PROMPT';
-const PROMPT_MAX = 15_000;
+export const MAX_ASSISTANT_PROMPT = 15_000;
+const PROMPT_MAX = MAX_ASSISTANT_PROMPT;
 
 export type AssistantRow = typeof assistant.$inferSelect;
 export interface AssistantView {

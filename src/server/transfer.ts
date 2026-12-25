@@ -13,7 +13,6 @@ import { parseVoiceSettings } from '../voice/character-voice.js';
 import { isOutputFormat, type VoiceSettings } from '../shared/voice.js';
 import { readCoverCrop } from '../shared/cover.js';
 import { PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, cleanPoints, type VolumePoint } from '../shared/audio-settings.js';
-import { COLOUR_PATTERN } from '../shared/palette.js';
 import { languageProfile } from '../shared/languages.js';
 import { parseWav, wavSamples } from '../audio/wav.js';
 import { AudioError } from '../audio/errors.js';
@@ -26,13 +25,15 @@ import { authenticate } from './auth-routes.js';
 import { MAX_SCENE_MS } from './content.js';
 import { HttpError, badRequest } from './http.js';
 import { PROJECT_TYPES } from './projects.js';
+import { aiOut, parseAi, writeAi } from './transfer-ai.js';
+import { arr, bool, colour, date, fail, int, libPath, obj, oneOf, optDate, optInt, optStr, str, type Json } from './bundle-read.js';
 import { createDefaultGroups } from './documents.js';
 import { mapLinks, storedDocumentKey } from '../shared/documents.js';
 
 /**
  * Moving a whole media project between installations (Bible, section 6, Export and import).
  *
- *  - GET  /api/projects/:id/export       the project as a JSON file: everything except members, snapshots and the
+ *  - GET  /api/projects/:id/export       the project as a JSON file: everything except members, snapshots, AI keys and the
  *                                        library's bytes (the library's file list, its clips and its notes are in it)
  *  - POST /api/projects/import           creates a new project from such a file for the logged-in user
  *  - GET  /api/projects/:id/library.zip  the library's files as a zip, streamed (nothing is written to disk)
@@ -44,11 +45,9 @@ const FORMAT = 'blackbird-project';
 const VERSION = 1;
 const FOLDER_MAX = 80;
 
-type Json = Record<string, unknown>;
-
 // ---- export ---------------------------------------------------------------------------
 
-export async function buildBundle(q: Q, projectId: string): Promise<Json> {
+export async function buildBundle(q: Q, projectId: string, userId?: string): Promise<Json> {
   const p = (await q.select().from(project).where(eq(project.id, projectId)).limit(1))[0]!;
   const assets = await q.select().from(asset).where(eq(asset.projectId, projectId)).orderBy(asc(asset.createdAt), asc(asset.id));
   const assetNo = new Map(assets.map((a, i) => [a.id, i]));
@@ -201,6 +200,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
   const byNumber = (text: string) => mapLinks(text, (kind, id) => { const n = (kind === 'file' ? assetNo : docNo).get(id); return n === undefined ? null : `${kind}:#${n}`; });
   const references = await q.select().from(reference).where(eq(reference.projectId, projectId)).orderBy(asc(reference.refKey));
   const referenceNo = new Map(references.map((r, i) => [r.id, i]));
+  const ai = userId ? await aiOut(q, { projectId, userId, prompt: p.aiPrompt, targets, noteNo, editionNo }) : null;
 
   return {
     format: FORMAT,
@@ -224,6 +224,7 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
     })),
     chapters: chapterOut,
     editions: editionsOut,
+    ...(ai ? { ai } : {}),
     voiceExclusions: excluded.map((x) => ({ voiceId: x.voiceId, source: x.source, name: x.name, info: x.info, publicOwnerId: x.publicOwnerId, previewUrl: x.previewUrl })),
     documentGroups: groups.map((g) => ({
       name: g.name,
@@ -245,38 +246,6 @@ export async function buildBundle(q: Q, projectId: string): Promise<Json> {
 }
 
 // ---- reading an imported file ---------------------------------------------------------------
-
-function fail(where: string, what: string): never {
-  throw badRequest('invalid_project_file', `${where}: ${what}`);
-}
-const obj = (v: unknown, where: string): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : fail(where, 'expected an object'));
-const arr = (v: unknown, where: string, max: number): unknown[] => (Array.isArray(v) && v.length <= max ? v : fail(where, `expected a list of at most ${max}`));
-function str(v: unknown, where: string, max: number, min = 1): string {
-  return typeof v === 'string' && v.length >= min && v.length <= max ? v : fail(where, `expected text of ${min}-${max} characters`);
-}
-const optStr = (v: unknown, where: string, max: number): string | null => (v === null || v === undefined || v === '' ? null : str(v, where, max));
-const bool = (v: unknown, where: string): boolean => (typeof v === 'boolean' ? v : fail(where, 'expected true or false'));
-function int(v: unknown, where: string, min: number, max: number): number {
-  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : fail(where, `expected a whole number ${min}-${max}`);
-}
-const optInt = (v: unknown, where: string, min: number, max: number): number | null => (v === null || v === undefined ? null : int(v, where, min, max));
-function oneOf<T extends string>(v: unknown, where: string, allowed: readonly T[]): T {
-  return typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fail(where, `expected one of ${allowed.join(', ')}`);
-}
-function colour(v: unknown, where: string): string {
-  const s = str(v, where, 7, 7);
-  return COLOUR_PATTERN.test(s) ? s : fail(where, 'expected #rrggbb');
-}
-function date(v: unknown, where: string): Date {
-  const d = typeof v === 'string' ? new Date(v) : null;
-  return d && !Number.isNaN(d.getTime()) ? d : fail(where, 'expected a date');
-}
-const optDate = (v: unknown, where: string): Date | null => (v === null || v === undefined ? null : date(v, where));
-function libPath(v: unknown, where: string): string {
-  const s = str(v, where, 255);
-  const c = cleanPath(s);
-  return c && c === s ? c : fail(where, 'not a valid library path');
-}
 
 const UNSAFE_NAME = /[\\/:*?"<>|\u0000-\u001f]/;
 
@@ -621,7 +590,9 @@ export function parseBundle(raw: unknown) {
     return { voiceId, source: oneOf(o.source, `${w}.source`, ['account', 'public'] as const), name: str(o.name, `${w}.name`, 100), info: optStr(o.info, `${w}.info`, 300),
       publicOwnerId: optStr(o.publicOwnerId, `${w}.publicOwnerId`, 100), previewUrl: preview && /^https:\/\//.test(preview) ? preview : null };
   });
-  return { proj, assets, chars, chapters, editions, notes, references, documentGroups, cueTotal, voiceExclusions };
+
+  const ai = parseAi(b.ai, { exists, documents: docCount, notes: notes.length, editions: Math.max(1, editions.length) });
+  return { proj, assets, chars, chapters, editions, notes, references, documentGroups, cueTotal, voiceExclusions, ai };
 }
 
 // ---- writing it ----------------------------------------------------------------------------
@@ -877,6 +848,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
         createdAt: n.createdAt, editedAt: n.editedAt, deletedAt: n.deletedAt,
       });
     }
+    if (parsed.ai) await writeAi(tx, parsed.ai, { projectId, userId, now, editionIds, docIds, noteIds, partId: (kind, path, ed) => targetId({ kind, path, edition: ed }), partIds: storyIds.flatMap((x) => [x.chapter, x.segment, x.scene, x.cue].flat(4)) });
     await touchProject(tx, projectId, userId);
     return projectId;
   });
@@ -903,7 +875,7 @@ export function registerTransferRoutes(app: FastifyInstance): void {
   async function prepareExport(userId: string, id: string) {
     const { bundle, title, folder } = await withDb(async (db) => {
       await accessTo(db, userId, id, { need: 'project.export' });
-      const b = await buildBundle(db, id);
+      const b = await buildBundle(db, id, userId);
       const row = (await db.select({ t: project.title, f: project.repoFolder }).from(project).where(eq(project.id, id)).limit(1))[0]!;
       return { bundle: b, title: row.t, folder: row.f };
     });
