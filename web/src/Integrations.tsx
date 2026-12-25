@@ -1,4 +1,4 @@
-// The script's Integrations dialog: one tab for ElevenLabs, one for GitHub snapshots. The accounts are the ones
+// The script's Integrations dialog: one tab each for ElevenLabs, the AI providers and GitHub snapshots. The accounts are the ones
 // of the project's owner, who alone sets them (decision log 2026-12-25); from the account menu, the signed-in person's own; the speech model and output format are the media project's.
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from './api.ts';
@@ -6,6 +6,8 @@ import { ago, formatDateTime } from './format.ts';
 import { Dialog, errorText, Message, PasswordInput } from './ui.tsx';
 import { refreshVoiceStatus } from './voiceStatus.ts';
 import type { OutputFormat } from '../../src/shared/voice.ts';
+import type { ProviderView } from '../../src/llm/settings.ts';
+import { LLM_PROVIDERS, formatMoney } from '../../src/shared/llm.ts';
 
 interface Info {
   /** Only with a project: whose accounts it works with. */
@@ -17,6 +19,7 @@ interface Info {
     lastSnapshot: { sha: string; revision: number; label: string | null; at: string; by: string | null; url?: string } | null;
     dirtySince: string | null; revision: number; lastEditedAt: string | null;
   };
+  ai?: { id: string; name: string; ready: boolean; models: string[] }[];
   elevenlabs: {
     configured: boolean; reason?: string; planError?: string;
     plan?: { tier: string; status: string; characterCount: number; characterLimit: number; nextResetUnix: number | null; voiceLimit: number; voiceSlotsUsed: number; professionalVoiceLimit: number | null; canClone: boolean } | null;
@@ -40,7 +43,7 @@ function Quota({ label, used, limit, unit = '' }: { label: string; used: number;
     </div>);
 }
 
-const TABS = [{ id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'github', label: 'GitHub snapshots' }] as const;
+const TABS = [{ id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'ai', label: 'AI providers' }, { id: 'github', label: 'GitHub snapshots' }] as const;
 
 /** Opened from a script, with that project's settings and snapshots; from the account menu, with the person's accounts only. */
 export function IntegrationsDialog({ projectId, onClose }: { projectId?: string; onClose: () => void }) {
@@ -86,6 +89,15 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
           </>}
           {projectId && <ProjectVoiceSettings projectId={projectId} onSaved={() => void load()} />}
         </section>
+      </div>
+      <div className="integrations one" role="tabpanel" id="integ-ai" aria-labelledby="integ-tab-ai" hidden={tab !== 'ai'}>
+        {mine ? <AiProviders project={!!projectId} /> : info && (
+          <section className="integ-panel">
+            <h3>AI providers</h3>
+            <p>{info.ai?.some((p) => p.ready) ? `This project works with the AI accounts of ${whose}, its owner.` : `${whose}, the owner of this project, has not set up an AI provider yet.`}</p>
+            {info.ai?.some((p) => p.ready) && <dl className="integ-list">{info.ai.filter((p) => p.ready).map((p) => <Row key={p.id} k={p.name}>{p.models.join(', ') || <span className="muted">no model available</span>}</Row>)}</dl>}
+            <p className="muted small">You need none of your own here. Yours, set in the account menu, serve the projects you own.</p>
+          </section>)}
       </div>
       <div className={'integrations' + (projectId ? '' : ' one')} role="tabpanel" id="integ-github" aria-labelledby="integ-tab-github" hidden={tab !== 'github'}>
         <section className="integ-panel">
@@ -170,6 +182,47 @@ function VoiceAccount({ project, onSaved }: { project: boolean; onSaved: () => v
       </div>
       {shown}
     </form>);
+}
+
+interface AiInfo { providers: ProviderView[]; canStoreKey: boolean }
+
+/** The person's own AI providers: a key each, and which of the admin's models their projects may use. */
+function AiProviders({ project }: { project: boolean }) {
+  const [info, setInfo] = useState<AiInfo | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { void api<AiInfo>('GET', '/api/me/integrations/ai').then(setInfo).catch((e) => setError(errorText(e))); }, []);
+  const choose = async (id: string, on: boolean) => { setError(''); try { setInfo(await api<AiInfo>('PUT', `/api/me/integrations/ai/models/${id}`, { on })); } catch (e) { setError(errorText(e)); } };
+  return <>
+    <p className="muted small">The assistants of {project ? 'this project and every other you own' : 'the projects you own'} work with these accounts, which pay for the prompts of every member.</p>
+    <Message text={error} onClose={() => setError('')} />
+    {info && !info.canStoreKey && <p className="error small">A key cannot be stored: SESSION_SECRET is missing on this server.</p>}
+    {info?.providers.map((p) => <AiProvider key={p.id} p={p} onInfo={setInfo} onChoose={choose} />)}
+    {info && !info.providers.length && <p className="muted">The admin has not added any AI model yet.</p>}
+  </>;
+}
+
+function AiProvider({ p, onInfo, onChoose }: { p: ProviderView; onInfo: (i: AiInfo) => void; onChoose: (id: string, on: boolean) => Promise<void> }) {
+  const [key, setKey] = useState('');
+  const { busy, run, shown } = useAccountForm();
+  const put = async (body: object, text: string) => { onInfo(await api<AiInfo>('PUT', '/api/me/integrations/ai', { provider: p.id, ...body })); setKey(''); return { ok: true, text }; };
+  return (
+    <section className="integ-panel ai-provider">
+      <h3>{p.name}</h3>
+      <form className="settings-form" onSubmit={(e) => { e.preventDefault(); if (key) void run(() => put({ key }, 'Saved.')); }}>
+        <label>API key<PasswordInput placeholder={p.keySet ? '•••••••• saved (type to replace)' : LLM_PROVIDERS.find((x) => x.id === p.id)?.keyHint} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" /></label>
+        {p.keyUnreadable && <p className="error small">The saved key can no longer be read: enter it again.</p>}
+        <div className="row">
+          <button className="primary" disabled={busy || !key}>Save</button>
+          <button type="button" disabled={busy || (!key && !p.keySet)} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/ai/test', { provider: p.id, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: r.message })))}>Test key</button>
+          {(p.keySet || p.keyUnreadable) && <button type="button" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, 'The saved key was removed.'))}>Remove key</button>}
+        </div>
+        {shown}
+      </form>
+      <div className="ai-models"><h4>Models</h4>
+        {p.models.map((m) => <label key={m.id}><input type="checkbox" checked={m.on} onChange={(e) => void onChoose(m.id, e.target.checked)} /><span className="grow">{m.name}</span>
+          {m.price && <span className="muted small">{formatMoney(m.price.input, m.price.currency)} in, {formatMoney(m.price.output, m.price.currency)} out</span>}</label>)}
+        <p className="muted small">{p.models.length ? 'Prices per million tokens.' : 'The admin offers no model of this provider.'}</p></div>
+    </section>);
 }
 
 interface SnapshotAccountInfo { repo: string | null; branch: string | null; tokenSet: boolean; tokenUnreadable: boolean; canStoreToken: boolean }

@@ -1413,3 +1413,8 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .model-form { display: grid; gap: 12px; margin-bottom: 14px; } .model-form h3 { margin: 4px 0 -4px; font-size: .95rem; } .model-form p { margin: 0; }
 .rate-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; } .rate-fields label, .price-from { display: grid; gap: 4px; align-content: start; font-size: .88rem; }
 .rate-fields input, .rate-fields select { width: 100%; } .price-from input { width: 170px; }
+/* Integrations: the AI providers. */
+.ai-provider { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; } .ai-provider h3 { grid-column: 1 / -1; } @media (max-width: 720px) { .ai-provider { grid-template-columns: 1fr; } }
+.ai-models h4 { margin: 0 0 6px; font-size: .88rem; } .ai-models label { display: flex; align-items: center; gap: 8px; min-height: 30px; } .ai-models p { margin: 6px 0 0; }
+.ai-models input[type=checkbox] { width: auto; flex: none; margin: 0; accent-color: var(--primary); } .ai-provider .settings-form { align-content: start; }
+.ai-models label .muted { white-space: nowrap; }

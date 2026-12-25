@@ -3,12 +3,16 @@ import { withDb } from '../db/client.js';
 import { sessionConfigured } from '../auth/session.js';
 import { SNAPSHOT_BRANCH, SNAPSHOT_REPO, SNAPSHOT_REPO_TOKEN, encryptSecret, putUserSetting, snapshotSettings } from '../settings/settings.js';
 import { DEFAULT_API_URL } from '../shared/voice.js';
+import { llmClient } from '../llm/index.js';
+import { llmKey, llmKeyName, providersOf, setModelOff } from '../llm/settings.js';
+import { isLlmProvider } from '../shared/llm.js';
 import { GitHubVersionStore, REPO_PATTERN } from '../snapshot/version-store.js';
 import { ElevenLabs } from '../voice/elevenlabs.js';
 import { ELEVENLABS_API_KEY, ELEVENLABS_API_URL, projectVoiceConfig, voiceConfig, voiceOffReason } from '../voice/settings.js';
 import { accessTo, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody } from './http.js';
+import { listModels } from './models.js';
 
 /**
  * An ElevenLabs address without a version. Every member can set one and the server calls it, so only ElevenLabs' own
@@ -31,7 +35,7 @@ function text(b: Record<string, unknown>, k: string, max: number): string | unde
   return v.trim();
 }
 
-/** Each person's own integrations: snapshot repository and ElevenLabs account. The projects they own work with them (Bible, decision log 2026-12-24 and 2026-12-25). */
+/** Each person's own integrations: snapshot repository, ElevenLabs account and AI providers. The projects they own work with them (Bible, decision log 2026-12-24 and 2026-12-25). */
 export function registerIntegrationRoutes(app: FastifyInstance): void {
   const auth = { preHandler: authenticate() };
   const write = { ...auth, bodyLimit: 4096 };
@@ -110,6 +114,46 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
+  });
+
+  // ---- AI providers: a key each, and which of the admin's models may be used in this person's projects -----------------
+
+  const aiView = async (userId: string) => ({ providers: await withDb((db) => providersOf(db, userId)), canStoreKey: sessionConfigured() });
+  const providerOf = (b: Record<string, unknown>) => { if (!isLlmProvider(b.provider)) throw new HttpError(400, 'invalid_provider'); return b.provider; };
+
+  app.get('/api/me/integrations/ai', auth, async (request) => aiView(request.account!.id));
+
+  app.put('/api/me/integrations/ai', write, async (request) => {
+    const me = request.account!.id;
+    const b = asBody(request.body), provider = providerOf(b), key = text(b, 'key', 500);
+    if (key && !/^[\x21-\x7e]+$/.test(key)) throw new HttpError(400, 'invalid_key', 'The key has characters that do not belong in one. Copy it again.');
+    if (key && !sessionConfigured()) throw new HttpError(400, 'cannot_store_key', 'The key cannot be stored: SESSION_SECRET is missing on this server.');
+    await withDb(async (db) => {
+      if (b.clearKey === true) await putUserSetting(db, me, llmKeyName(provider), null);
+      else if (key) await putUserSetting(db, me, llmKeyName(provider), encryptSecret(key));
+    });
+    return aiView(me);
+  });
+
+  app.put('/api/me/integrations/ai/models/:id', write, async (request) => {
+    const me = request.account!.id, id = checkId((request.params as { id: string }).id);
+    const on = asBody(request.body).on;
+    if (typeof on !== 'boolean') throw new HttpError(400, 'invalid_on');
+    await withDb(async (db) => {
+      const known = (await listModels(db)).map((m) => m.id);
+      if (!known.includes(id)) throw new HttpError(404, 'not_found');
+      await setModelOff(db, me, id, !on, known);
+    });
+    return aiView(me);
+  });
+
+  // Tries the saved key, or the one in the body (not saved yet). It asks for a list only, which costs nothing.
+  app.post('/api/me/integrations/ai/test', write, async (request) => {
+    const b = asBody(request.body), provider = providerOf(b);
+    const saved = await withDb((db) => llmKey(db, request.account!.id, provider));
+    const key = text(b, 'key', 500) || saved.key;
+    if (!key) return { ok: false, message: saved.unreadable ? 'The saved key can no longer be read: enter it again.' : 'No API key is set.' };
+    try { await llmClient(provider, key).check(); return { ok: true, message: 'The key works.' }; } catch (e) { return { ok: false, message: (e as Error).message }; }
   });
 
   // The Integrations dialog without a project (the account menu): this person's ElevenLabs plan.

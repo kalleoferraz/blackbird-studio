@@ -8,6 +8,7 @@ import { saveSnapshot } from '../snapshot/save.js';
 import { GitHubVersionStore, SnapshotsNotConfigured, type VersionStore } from '../snapshot/version-store.js';
 import { accessTo, checkId } from './access.js';
 import { projectOwner } from './owner.js';
+import { projectProviders } from '../llm/settings.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, optString } from './http.js';
 
@@ -96,6 +97,6 @@ export function registerSnapshotRoutes(app: FastifyInstance): void {
         return { configured: true, ...ps, plan: null, planError: (e as Error).message };
       }
     })();
-    return { owner: { name: owner.name, me: owner.me }, github, elevenlabs };
+    return { owner: { name: owner.name, me: owner.me }, github, elevenlabs, ai: await projectProviders(id, me) };
   });
 }

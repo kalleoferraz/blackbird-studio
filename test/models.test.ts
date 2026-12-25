@@ -7,6 +7,9 @@ import { runMigrations } from '../src/db/migrate.js';
 import { withDb } from '../src/db/client.js';
 import { createUser, normalizeEmail } from '../src/auth/accounts.js';
 import { llmModel, user } from '../src/db/schema.js';
+import { setLlmFactory } from '../src/llm/index.js';
+import { llmKeyName, projectModels } from '../src/llm/settings.js';
+import { getUserSetting } from '../src/settings/settings.js';
 import { listModels } from '../src/server/models.js';
 import { costOf, formatMoney, formatSum, MODEL_SUGGESTIONS, type Price } from '../src/shared/llm.js';
 
@@ -37,7 +40,7 @@ let app: FastifyInstance;
 const run = Date.now().toString(36);
 const cookies: Record<string, string> = {};
 const users: string[] = [];
-async function call(who: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) {
+async function call(who: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) {
   const res = await app.inject({ method, url, payload: payload as object, headers: { cookie: cookies[who] ?? '' } });
   return { status: res.statusCode, body: res.json() as any };
 }
@@ -97,6 +100,40 @@ describe('the list of AI models', () => {
     assert.equal(then.price!.input, 9);
     assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}/prices/${r.body.price.id}`)).body.error, 'price_in_use');
     assert.equal((await call('boss', 'DELETE', `/api/admin/models/${id}/prices/${r.body.later[0].id}`)).body.later.length, 0);
+  });
+  it('is offered to project owners, who set a key and choose', async () => {
+    const AI = '/api/me/integrations/ai';
+    const mine = async () => (await call('ann', 'GET', AI)).body.providers.find((x: any) => x.id === 'anthropic');
+    assert.equal((await mine()).keySet, false);
+    assert.equal((await mine()).models.find((m: any) => m.id === id).on, true);
+    const project = (await call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `AI ${run}`, language: 'en-US' })).body.id;
+    const usable = async () => (await withDb((db) => projectModels(db, project))).some((m) => m.id === id);
+    assert.equal(await usable(), false, 'no key yet');
+    const saved = await call('ann', 'PUT', AI, { provider: 'anthropic', key: 'sk-ant-secret' });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.ok(!JSON.stringify(saved.body).includes('sk-ant-secret'));
+    assert.ok(!(await withDb((db) => getUserSetting(db, users[1]!, llmKeyName('anthropic'))))!.includes('sk-ant-secret'));
+    assert.equal(await usable(), true);
+    const seen = (await call('ann', 'GET', `/api/projects/${project}/integrations`)).body.ai.find((x: any) => x.id === 'anthropic');
+    assert.equal(seen.ready, true);
+    assert.ok(seen.models.includes('Test model'));
+    await call('ann', 'PUT', `${AI}/models/${id}`, { on: false });
+    assert.equal((await mine()).models.find((m: any) => m.id === id).on, false);
+    assert.equal(await usable(), false, 'switched off by the owner');
+    await call('ann', 'PUT', `${AI}/models/${id}`, { on: true });
+    assert.equal(await usable(), true);
+    // The test uses the saved key, or the one typed.
+    const tried: string[] = [];
+    setLlmFactory((provider, key) => { tried.push(`${provider} ${key}`); return { check: async () => { if (key === 'bad') throw new Error('No.'); } } as any; });
+    assert.equal((await call('ann', 'POST', `${AI}/test`, { provider: 'anthropic' })).body.ok, true);
+    assert.deepEqual((await call('ann', 'POST', `${AI}/test`, { provider: 'anthropic', key: 'bad' })).body, { ok: false, message: 'No.' });
+    setLlmFactory(null);
+    assert.deepEqual(tried, ['anthropic sk-ant-secret', 'anthropic bad']);
+    assert.equal((await call('ann', 'PUT', AI, { provider: 'nobody', key: 'x' })).status, 400);
+    assert.equal((await call('ann', 'PUT', AI, { provider: 'openai', key: 'a\nb' })).status, 400);
+    await call('ann', 'PUT', AI, { provider: 'anthropic', clearKey: true });
+    assert.equal(await usable(), false);
+    await call('ann', 'DELETE', `/api/projects/${project}`, { confirmTitle: `AI ${run}` });
   });
   it('can be disabled and removed', async () => {
     assert.equal((await call('boss', 'PATCH', `/api/admin/models/${id}`, { enabled: false })).body.enabled, false);
