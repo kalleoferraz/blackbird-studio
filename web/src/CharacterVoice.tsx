@@ -382,7 +382,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
       <div className="row voice-tabs">
         {(['project', 'account', 'public', 'excluded'] as const).map((t) => (
           <button key={t} type="button" className={tab === t ? 'primary' : ''} onClick={() => setTab(t)}>
-            {t === 'project' ? 'This project' : t === 'account' ? 'My account' : t === 'public' ? 'Public library' : 'Excluded'}</button>))}
+            {t === 'project' ? 'This project' : t === 'account' ? 'Account' : t === 'public' ? 'Public library' : 'Excluded'}</button>))}
       </div>
       {(tab === 'account' || tab === 'public') && <form className="voice-search" onSubmit={(e) => { e.preventDefault(); void load(false); }}>
         <div className="vs-field">
@@ -421,11 +421,11 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
                 disabled={!sampleText.text.trim() || (sample.loading !== null && sample.loading !== r.voiceId)}
                 onClick={() => { audio.current?.pause(); setPlaying(null); void sample.play(r.voiceId, r.voiceId, sampleText.text.trim()); }}>
                 {sample.playing === r.voiceId ? ICON.stop : sample.loading === r.voiceId ? <span className="ic-wait">…</span> : ICON.sample}</IconButton>
-              {tab === 'public' && <IconButton title={added.has(r.voiceId) || r.added ? 'Already in your account' : 'Add to your account (without using it)'}
+              {tab === 'public' && <IconButton title={added.has(r.voiceId) || r.added ? 'Already in the ElevenLabs account' : 'Add to the ElevenLabs account (without using it)'}
                 disabled={busy || added.has(r.voiceId) || !!r.added} onClick={() => void addToAccount(r)}>{added.has(r.voiceId) || r.added ? ICON.check : ICON.plus}</IconButton>}
               {r.cloned && <IconButton title="Manage this voice (cloned or designed)" disabled={busy} onClick={() => setManaging(r)}>{ICON.manage}</IconButton>}
               <IconButton className={r.voiceId === character.voice?.id ? 'in-use' : ''} disabled={busy || r.voiceId === character.voice?.id}
-                title={r.voiceId === character.voice?.id ? `${character.name}'s voice` : tab === 'public' ? `Use for ${character.name} (adds it to your account)` : `Use for ${character.name}`}
+                title={r.voiceId === character.voice?.id ? `${character.name}'s voice` : tab === 'public' ? `Use for ${character.name} (adds it to the ElevenLabs account)` : `Use for ${character.name}`}
                 onClick={() => void use(r)}>{ICON.use}</IconButton>
               </>}
             </div>

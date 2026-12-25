@@ -1,5 +1,5 @@
-// The script's Integrations dialog: one tab for ElevenLabs, one for GitHub snapshots. The accounts are the signed-in
-// person's own (decision log 2026-12-24); the speech model and output format are the media project's.
+// The script's Integrations dialog: one tab for ElevenLabs, one for GitHub snapshots. The accounts are the ones
+// of the project's owner, who alone sets them (decision log 2026-12-25); from the account menu, the signed-in person's own; the speech model and output format are the media project's.
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from './api.ts';
 import { ago, formatDateTime } from './format.ts';
@@ -8,6 +8,8 @@ import { refreshVoiceStatus } from './voiceStatus.ts';
 import type { OutputFormat } from '../../src/shared/voice.ts';
 
 interface Info {
+  /** Only with a project: whose accounts it works with. */
+  owner?: { name: string; me: boolean };
   /** Only with a project. */
   github?: {
     configured: boolean; reason?: string; repo?: string; branch?: string | null; folder: string | null; folderUrl?: string | null;
@@ -49,6 +51,8 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
   const load = async () => { setBusy(true); setError(''); try { setInfo(await api<Info>('GET', projectId ? `/api/projects/${projectId}/integrations` : '/api/me/integrations/plan')); } catch (e) { setError(errorText(e)); } setBusy(false); };
   useEffect(() => { void load(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const g = info?.github, e = info?.elevenlabs;
+  // Accounts are set by the project's owner; the others see how they stand.
+  const mine = !projectId || !!info?.owner?.me, whose = info?.owner && !info.owner.me ? info.owner.name : null;
   const changes = g?.dirtySince ? Math.max(1, g.revision - (g.lastSnapshot?.revision ?? 0)) : 0;
   return (
     <Dialog title="Integrations" wide onClose={onClose}>
@@ -60,13 +64,14 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
       {/* Both tabs stay in the page, so that what was typed in one is still there after a look at the other. */}
       <div className="integrations" role="tabpanel" id="integ-elevenlabs" aria-labelledby="integ-tab-elevenlabs" hidden={tab !== 'elevenlabs'}>
         <section className="integ-panel">
-          <h3>Your account</h3>
-          <VoiceAccount onSaved={() => { refreshVoiceStatus(); void load(); }} />
+          <h3>{whose ? 'Account' : 'Your account'}</h3>
+          {mine && <VoiceAccount project={!!projectId} onSaved={() => { refreshVoiceStatus(); void load(); }} />}
+          {whose && e && <OwnerAccount name={whose} what="ElevenLabs account" ok={e.configured} />}
         </section>
         <section className="integ-panel">
           <h3>Plan</h3>
           {info && e && <>
-            {!e.configured ? <p className="muted small">Your plan and what is left of it show here once your API key is saved.</p> : <>
+            {!e.configured ? <p className="muted small">{whose ? `The plan and what is left of it show here once ${whose} has saved an API key.` : 'Your plan and what is left of it show here once your API key is saved.'}</p> : <>
               <dl className="integ-list">
                 <Row k="Plan">{e.plan ? `${e.plan.tier || '—'}${e.plan.status ? ` · ${e.plan.status}` : ''}` : '—'}</Row>
                 {e.plan && <Row k="Quota resets">{e.plan.nextResetUnix ? formatDateTime(e.plan.nextResetUnix * 1000) : '—'}</Row>}
@@ -84,13 +89,14 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
       </div>
       <div className={'integrations' + (projectId ? '' : ' one')} role="tabpanel" id="integ-github" aria-labelledby="integ-tab-github" hidden={tab !== 'github'}>
         <section className="integ-panel">
-          <h3>Your repository</h3>
-          <SnapshotAccount onSaved={() => void load()} />
+          <h3>{whose ? 'Repository' : 'Your repository'}</h3>
+          {mine && <SnapshotAccount project={!!projectId} onSaved={() => void load()} />}
+          {whose && g && <OwnerAccount name={whose} what="GitHub repository" ok={g.configured} />}
         </section>
         {projectId && <section className="integ-panel">
           <h3>This project</h3>
           {info && g && <>
-            {!g.configured ? <p className="muted small">The project's folder and last snapshot show here once your repository and token are saved.</p> : (
+            {!g.configured ? <p className="muted small">The project's folder and last snapshot show here once {whose ? `${whose} has` : 'you have'} saved a repository and a token.</p> : (
               <dl className="integ-list">
                 <Row k="Repository"><Link href={`https://github.com/${g.repo}`}>{g.repo}</Link></Row>
                 <Row k="Branch">{g.head?.branch ?? g.branch ?? 'default'}</Row>
@@ -109,6 +115,14 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
       </div>
       <div className="row end"><button type="button" disabled={busy} onClick={() => void load()}>Refresh</button><button type="button" className="primary" onClick={onClose}>Close</button></div>
     </Dialog>);
+}
+
+/** What a member who is not the owner sees in place of the account's form. */
+function OwnerAccount({ name, what, ok }: { name: string; what: string; ok: boolean }) {
+  return <>
+    <p>{ok ? `This project works with the ${what} of ${name}, its owner.` : `${name}, the owner of this project, has not set up ${what.startsWith('E') ? 'an' : 'a'} ${what} yet.`}</p>
+    <p className="muted small">You need none of your own here. Yours, set in the account menu, serves the projects you own.</p>
+  </>;
 }
 
 interface AccountNote { ok: boolean; text: string }
@@ -132,7 +146,7 @@ function useAccountForm() {
 interface VoiceAccountInfo { apiUrl: string | null; keySet: boolean; keyUnreadable: boolean; canStoreKey: boolean; defaults: { apiUrl: string } }
 
 /** The person's own ElevenLabs account: API URL (without a version) and key. */
-function VoiceAccount({ onSaved }: { onSaved: () => void }) {
+function VoiceAccount({ project, onSaved }: { project: boolean; onSaved: () => void }) {
   const [cfg, setCfg] = useState<VoiceAccountInfo | null>(null);
   const [apiUrl, setApiUrl] = useState('');
   const [key, setKey] = useState('');
@@ -142,7 +156,7 @@ function VoiceAccount({ onSaved }: { onSaved: () => void }) {
   useEffect(() => { void run(async () => show(await api<VoiceAccountInfo>('GET', '/api/me/integrations/voices'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(() => put({ apiUrl, ...(key ? { key } : {}) }, 'Saved.')); }}>
-      <p className="muted small">Used, and charged, only for the audio you generate. Every member sets their own.</p>
+      <p className="muted small">Used, and charged, for all audio generated in {project ? 'this project and every other you own' : 'the projects you own'}, by any member.</p>
       <label>API key<PasswordInput placeholder={cfg?.keySet ? '•••••••• saved (type to replace)' : 'Paste an ElevenLabs API key'} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" />
         <span className="muted small">Stored encrypted and never shown again.</span></label>
       <label>API URL (optional)<input placeholder={cfg?.defaults.apiUrl ?? 'https://api.elevenlabs.io'} value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} autoComplete="off" />
@@ -161,7 +175,7 @@ function VoiceAccount({ onSaved }: { onSaved: () => void }) {
 interface SnapshotAccountInfo { repo: string | null; branch: string | null; tokenSet: boolean; tokenUnreadable: boolean; canStoreToken: boolean }
 
 /** Where the person's snapshots go: a GitHub repository and a token that can write to it. */
-function SnapshotAccount({ onSaved }: { onSaved: () => void }) {
+function SnapshotAccount({ project, onSaved }: { project: boolean; onSaved: () => void }) {
   const [cfg, setCfg] = useState<SnapshotAccountInfo | null>(null);
   const [repo, setRepo] = useState('');
   const [branch, setBranch] = useState('');
@@ -172,7 +186,7 @@ function SnapshotAccount({ onSaved }: { onSaved: () => void }) {
   useEffect(() => { void run(async () => show(await api<SnapshotAccountInfo>('GET', '/api/me/integrations/snapshots'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(() => put({ repo, branch, ...(token ? { token } : {}) }, 'Saved.')); }}>
-      <p className="muted small">The snapshots you save, of any project, are committed to this private repository. Every member sets their own.</p>
+      <p className="muted small">The snapshots of {project ? 'this project and every other you own' : 'the projects you own'}, saved by any member, are committed to this private repository.</p>
       <label>Repository<input placeholder="owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} autoComplete="off" /></label>
       <label>Branch (optional)<input placeholder="the repository's default branch" value={branch} onChange={(e) => setBranch(e.target.value)} autoComplete="off" /></label>
       <label>Access token<PasswordInput placeholder={cfg?.tokenSet ? '•••••••• saved (type to replace)' : 'Paste a GitHub token'} value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" />
