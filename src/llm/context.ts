@@ -1,6 +1,6 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
-import { chapter, cue, document, documentGroup, lane, project, scene, segment, type AssistantContext } from '../db/schema.js';
+import { chapter, cue, document, documentGroup, lane, note, project, scene, segment, type AssistantContext } from '../db/schema.js';
 import { characterTextsIn, type EditionRow } from '../server/editions.js';
 import { chapterIndexLabel } from '../library/managed.js';
 import type { SystemPart, Turn } from './types.js';
@@ -24,6 +24,8 @@ export interface Story {
   chapters: StoryChapter[];
   characters: { id: string; name: string; description: string | null }[];
   documents: { id: string; title: string; group: string; text: string }[];
+  /** The comments and tasks on parts of the script, by the part's ID, without who wrote them. */
+  notes: Map<string, string[]>;
   /** Short names of the parts, by ID. */
   refs: Map<string, string>;
 }
@@ -58,7 +60,15 @@ export async function loadStory(q: Q, ed: EditionRow): Promise<Story> {
     .from(document).innerJoin(documentGroup, eq(documentGroup.id, document.groupId)).where(eq(document.projectId, ed.projectId)).orderBy(asc(documentGroup.position), asc(document.position), asc(document.id));
   const characters = [...await characterTextsIn(q, ed)].filter(([, c]) => !c.removed).map(([id, c]) => ({ id, name: c.name, description: c.description }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const here = new Set([...chapters, ...segments, ...scenes, ...cues].map((x) => x.id)), notes = new Map<string, string[]>(), rootAt = new Map<string, string>();
+  for (const n of await q.select().from(note).where(and(eq(note.projectId, ed.projectId), isNull(note.deletedAt))).orderBy(asc(note.createdAt), asc(note.id))) {
+    const at = n.rootNoteId ? rootAt.get(n.rootNoteId) : n.cueId ?? n.sceneId ?? n.segmentId ?? n.chapterId;
+    if (!at || !here.has(at) || n.type === 'reference' || !n.textMd.trim()) continue;
+    if (!n.rootNoteId) rootAt.set(n.id, at);
+    notes.set(at, [...(notes.get(at) ?? []), `(${n.rootNoteId ? 'Reply' : n.type === 'task' ? (n.doneAt ? 'Task, done' : 'Task, open') : 'Comment'}: ${n.textMd.trim().replace(/\s*\n\s*/g, ' ')})`]);
+  }
   return {
+    notes,
     edition: ed, type: p.type, projectPrompt: p.prompt ?? '', characters, documents,
     chapters: chapters.map((c) => ({
       id: c.id, title: c.title, index: chapterIndexLabel(c.position, c.introductory, introductory),
@@ -73,11 +83,12 @@ export async function loadStory(q: Q, ed: EditionRow): Promise<Story> {
 
 // ---- the script as text --------------------------------------------------------------------------
 
-function sceneText(story: Story, s: StoryScene, names: Map<string, string>): string {
+const notesOn = (story: Story, id: string, on: boolean): string[] => (on ? story.notes.get(id) ?? [] : []);
+function sceneText(story: Story, s: StoryScene, names: Map<string, string>, notes: boolean): string {
   const head = `Scene ${s.position}${s.label ? `: ${s.label}` : ''} [${story.refs.get(s.id)}]${s.hidden ? ' (hidden: not played)' : ''}`;
-  return [head, ...s.cues.map((c) => {
+  return [head, ...notesOn(story, s.id, notes), ...s.cues.map((c) => {
     const who = c.type === 'sfx' ? 'SFX' : c.type === 'music' ? 'MUSIC' : (c.characterId && names.get(c.characterId)) || 'No character';
-    return `[${story.refs.get(c.id)}] ${who}: ${c.text.trim() || '(empty)'}`;
+    return [`[${story.refs.get(c.id)}] ${who}: ${c.text.trim() || '(empty)'}`, ...notesOn(story, c.id, notes)].join('\n');
   })].join('\n');
 }
 
@@ -89,15 +100,15 @@ export function chosenScenes(story: Story, c: Pick<AssistantContext, 'script' | 
 }
 
 /** The script with the chosen scenes in full; of the others only the titles, so that the assistant knows the whole shape. */
-export function scriptText(story: Story, chosen: Set<string>): string {
+export function scriptText(story: Story, chosen: Set<string>, notes = false): string {
   const names = new Map(story.characters.map((c) => [c.id, c.name]));
   const out: string[] = [];
   for (const ch of story.chapters) {
-    out.push(`## Chapter ${ch.index}: ${ch.title} [${story.refs.get(ch.id)}]`);
+    out.push([`## Chapter ${ch.index}: ${ch.title} [${story.refs.get(ch.id)}]`, ...notesOn(story, ch.id, notes)].join('\n'));
     for (const sg of ch.segments) {
       const full = sg.scenes.filter((s) => chosen.has(s.id));
-      out.push(`### Segment ${ch.index}.${sg.position}: ${sg.title} [${story.refs.get(sg.id)}]${full.length ? '' : ' (text not included)'}`);
-      for (const s of full) out.push(sceneText(story, s, names));
+      out.push([`### Segment ${ch.index}.${sg.position}: ${sg.title} [${story.refs.get(sg.id)}]${full.length ? '' : ' (text not included)'}`, ...notesOn(story, sg.id, notes)].join('\n'));
+      for (const s of full) out.push(sceneText(story, s, names, notes));
       if (full.length && full.length < sg.scenes.length) out.push(`(${sg.scenes.length - full.length} other scene${sg.scenes.length - full.length === 1 ? '' : 's'} of this segment not included)`);
     }
   }
@@ -117,12 +128,12 @@ function projectText(story: Story, c: AssistantContext): string {
   if (story.characters.length) out.push(`# Characters\n${story.characters.map((x) => `- ${x.name}${x.description?.trim() ? `: ${x.description.trim().replace(/\s*\n\s*/g, ' ')}` : ''}`).join('\n')}`);
   const docs = story.documents.filter((d) => c.documents.includes(d.id));
   if (docs.length) out.push(`# Documents\n${docs.map((d) => `<document title="${d.title.replace(/"/g, "'")}" group="${d.group.replace(/"/g, "'")}">\n${d.text.trim()}\n</document>`).join('\n')}`);
-  out.push(`# The script\n${scriptText(story, chosenScenes(story, c)) || '(empty)'}`);
+  out.push(`# The script\n${scriptText(story, chosenScenes(story, c), !!c.notes) || '(empty)'}`);
   return out.join('\n\n');
 }
 
-export interface Persona { nickname: string; prompt: string; general: string }
-/** Where the talk takes place; it decides what the assistant may do. */
+/** `place`: where the talk takes place; it decides what the assistant may do. Left out, it is the private chat. */
+export interface Persona { nickname: string; prompt: string; general: string; place?: string }
 const PLACE = 'This is a private chat with one person. Nothing can be changed from here. When you suggest a change, write it out in your answer; the person can take it to a shared thread, where changes are made.';
 
 /** The instructions, from the most lasting to the most particular. Assistants on the same model share the cached project when they read the same. */
@@ -130,7 +141,7 @@ export function systemFor(story: Story, c: AssistantContext, who: Persona): Syst
   return [
     { text: RULES + (who.general.trim() ? `\n\n# From the project's owner, to all assistants\n${who.general.trim()}` : '') },
     { text: projectText(story, c), cache: true },
-    { text: `# You\nYour name is ${who.nickname}.${who.prompt.trim() ? `\n${who.prompt.trim()}` : ''}\n\n# Here\n${PLACE}`, cache: true },
+    { text: `# You\nYour name is ${who.nickname}.${who.prompt.trim() ? `\n${who.prompt.trim()}` : ''}\n\n# Here\n${who.place ?? PLACE}`, cache: true },
   ];
 }
 export const systemTokens = (parts: SystemPart[]): number => roughTokens(parts.reduce((n, p) => n + p.text.length, 0));
@@ -151,27 +162,67 @@ export function turnsOf(said: Said[], refs: Map<string, string>): Turn[] {
     : { role: 'user', text: (s.focus && refs.get(s.focus) ? `(Looking at cue [${refs.get(s.focus)}])\n` : '') + s.text }));
 }
 
+// ---- shared threads --------------------------------------------------------------------------------
+
+export interface ThreadSaid { id: string; kind: 'user' | 'assistant' | 'topic'; assistantId: string | null; userId: string | null; promptId: string | null; asLead: boolean; text: string; focus: string | null; removed: boolean }
+export interface Crew { title: string | null; prompt: string | null; lead: string | null; nicknames: Map<string, string>; team: string[]; cues: string[] }
+
+/** What an assistant is told about a shared thread. */
+export function threadPlace(story: Story, me: string, crew: Crew): string {
+  const name = (id: string) => crew.nicknames.get(id) ?? 'an assistant', others = crew.team.filter((x) => x !== me).map(name);
+  const about = crew.cues.map((c) => story.refs.get(c)).filter(Boolean).map((r) => `[${r}]`);
+  return [
+    `This is a shared thread${crew.title ? `, "${crew.title}"` : ''}, read by everyone who works on the script. Messages of others are marked with who wrote them; people appear by their role. Answer only as yourself.`,
+    others.length ? `Other assistants here: ${others.join(', ')}.` : '',
+    crew.lead === me ? 'You lead this thread: when several assistants are asked, you answer last, having read the others.' : crew.lead ? `${name(crew.lead)} leads this thread.` : 'The people lead this thread.',
+    about.length ? `The thread is about these cues: ${about.join(' ')}.` : '',
+    'Changes to the script cannot be handed in yet: write out what you suggest, naming the part.',
+    crew.prompt?.trim() ? `\n# For this thread\n${crew.prompt.trim()}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+const LEAD_TURN = 'As the lead, answer now: weigh what the others answered to the last request, say which way to go and why.';
+
+/** The thread as one assistant reads it when it answers `promptId`. The answers to the same prompt are seen by the lead alone. */
+export function threadTurns(said: ThreadSaid[], me: string, promptId: string, asLead: boolean, people: Map<string, string>, crew: Pick<Crew, 'nicknames'>, refs: Map<string, string>): Turn[] {
+  const at = said.findIndex((s) => s.id === promptId);
+  const late = said.filter((s, i) => i > at && asLead && s.promptId === promptId && s.assistantId !== me);
+  let talk = [...said.slice(0, at + 1).filter((s) => s.promptId !== promptId), ...late].filter((s) => !s.removed && s.kind !== 'topic' && s.text.trim());
+  if (talk.length > KEEP) talk = talk.slice(Math.ceil((talk.length - KEEP) / STEP) * STEP);
+  const out: Turn[] = [];
+  const add = (role: 'user' | 'assistant', text: string) => { const last = out.at(-1); if (last && last.role === role) last.text += `\n\n${text}`; else out.push({ role, text }); };
+  for (const s of talk) {
+    if (s.kind === 'assistant' && s.assistantId === me) { if (out.length) add('assistant', s.text); else add('user', `<message from="You, earlier">\n${s.text}\n</message>`); continue; }
+    const from = s.kind === 'assistant' ? `${crew.nicknames.get(s.assistantId ?? '') ?? 'An assistant'} (assistant)` : people.get(s.userId ?? '') ?? 'A former member';
+    add('user', `<message from="${from.replace(/"/g, "'")}">\n${s.focus && refs.get(s.focus) ? `(Looking at cue [${refs.get(s.focus)}])\n` : ''}${s.text}\n</message>`);
+  }
+  if (late.length) add('user', LEAD_TURN);
+  return out;
+}
+
 // ---- sizes, for choosing a context -----------------------------------------------------------------
 
-export interface SizeNode { id: string; name: string; tokens: number }
+/** `notes`: what the notes on it add. */
+export interface SizeNode { id: string; name: string; tokens: number; notes: number }
 export interface ContextSizes {
   /** What is always read: rules, prompts, characters and the outline. */
   base: number;
   chapters: (SizeNode & { segments: (SizeNode & { scenes: SizeNode[] })[] })[];
-  documents: (SizeNode & { group: string })[];
+  documents: { id: string; name: string; tokens: number; group: string }[];
 }
 export function sizesOf(story: Story, general: string): ContextSizes {
   const names = new Map(story.characters.map((c) => [c.id, c.name]));
   const none: AssistantContext = { script: false, parts: [], documents: [] };
+  const noted = (id: string) => (story.notes.get(id) ?? []).reduce((n, t) => n + roughTokens(t), 0), noteSum = (l: { notes: number }[]) => l.reduce((n, x) => n + x.notes, 0);
   const sum = (l: { tokens: number }[]) => l.reduce((n, x) => n + x.tokens, 0);
   return {
     base: systemTokens(systemFor(story, none, { nickname: '', prompt: '', general })),
     chapters: story.chapters.map((c) => {
       const segments = c.segments.map((s) => {
-        const scenes = s.scenes.map((x) => ({ id: x.id, name: x.label || `Scene ${x.position}`, tokens: roughTokens(sceneText(story, x, names)) }));
-        return { id: s.id, name: `${c.index}.${s.position} ${s.title}`, tokens: sum(scenes), scenes };
+        const scenes = s.scenes.map((x) => ({ id: x.id, name: x.label || `Scene ${x.position}`, tokens: roughTokens(sceneText(story, x, names, false)), notes: noted(x.id) + x.cues.reduce((n, q) => n + noted(q.id), 0) }));
+        return { id: s.id, name: `${c.index}.${s.position} ${s.title}`, tokens: sum(scenes), notes: noted(s.id) + noteSum(scenes), scenes };
       });
-      return { id: c.id, name: `${c.index}. ${c.title}`, tokens: sum(segments), segments };
+      return { id: c.id, name: `${c.index}. ${c.title}`, tokens: sum(segments), notes: noted(c.id) + noteSum(segments), segments };
     }),
     documents: story.documents.map((d) => ({ id: d.id, name: d.title, group: d.group, tokens: roughTokens(d.text) })),
   };

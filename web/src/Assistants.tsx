@@ -6,7 +6,7 @@ import { CURRENCIES, formatMoney, formatSum, llmProviderName, type Currency, typ
 import { nextColour } from '../../src/shared/palette.ts';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { ModelView } from '../../src/server/models.ts';
-import type { MessageView } from '../../src/server/chats.ts';
+import type { MessageView } from '../../src/server/prompts.ts';
 import type { PartRef } from '../../src/llm/refs.ts';
 import type { ContextSizes } from '../../src/llm/context.ts';
 import { api } from './api.ts';

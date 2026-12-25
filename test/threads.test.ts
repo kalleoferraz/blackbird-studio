@@ -1,0 +1,213 @@
+// Shared threads: several assistants per message, the lead, comments, threads made from messages and notes, estimates, limits. The provider is a fake.
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/server/app.js';
+import { runMigrations } from '../src/db/migrate.js';
+import { withDb } from '../src/db/client.js';
+import { newUlid } from '../src/db/ids.js';
+import { aiRun, aiThread, llmModel, llmPrice } from '../src/db/schema.js';
+import { setLlmFactory } from '../src/llm/index.js';
+import { promptsIdle } from '../src/llm/jobs.js';
+import type { Answer, AskRequest } from '../src/llm/types.js';
+import { people } from './support/people.js';
+
+let app: FastifyInstance, p: Awaited<ReturnType<typeof people>>;
+const run = Date.now().toString(36), modelId = newUlid();
+let book = '', quill = '', moss = '', cue = '', asked: AskRequest[] = [];
+let reply: (r: AskRequest) => Promise<Partial<Answer>>;
+const usage = { input: 1000, cached: 0, cacheWrite: 0, output: 100, reasoning: null, webSearches: 0 };
+const until = async (f: () => Promise<boolean>) => { for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail('never happened'); };
+/** An answer that says something and then waits until it is stopped. */
+const endless = (text: string) => (r: AskRequest) => new Promise<never>((_, no) => { r.onText?.(text); r.signal!.addEventListener('abort', () => no(new Error('aborted'))); });
+
+before(async () => {
+  await runMigrations();
+  app = buildApp();
+  await app.ready();
+  p = await people(app, ['ann', 'eva', 'rui', 'vic'], `th${run}`);
+  const now = new Date();
+  await withDb(async (db) => {
+    await db.insert(llmModel).values({ id: modelId, provider: 'anthropic', model: `th-${run}`, name: 'Test', contextTokens: 100_000, maxOutput: 8000, enabled: true, createdAt: now, updatedAt: now });
+    await db.insert(llmPrice).values({ id: newUlid(), modelId, validFrom: new Date(now.getTime() - 1000), currency: 'USD', input: 4, cached: 0.2, cacheWrite: 5, output: 20 });
+  });
+  book = (await p.call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `Thread ${run}`, language: 'pt-BR' })).body.id;
+  await p.call('ann', 'PUT', `/api/projects/${book}/members/${p.ids.eva}`, { role: 'editor' });
+  await p.call('ann', 'PUT', '/api/me/integrations/ai', { provider: 'anthropic', key: 'sk-test' });
+  quill = (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname: 'Quill', colour: '#7FA7C9', modelId, prompt: '', context: { script: true } })).body.id;
+  moss = (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname: 'Moss', colour: '#9EA663', modelId, prompt: '', context: { script: false } })).body.id;
+  assert.ok(quill && moss);
+  await p.call('ann', 'PUT', `/api/projects/${book}/members/${p.ids.rui}`, { role: 'reviewer' });
+  await p.call('ann', 'PUT', `/api/projects/${book}/members/${p.ids.vic}`, { role: 'viewer' });
+  const segment = (await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[0].segments[0].id;
+  cue = (await p.call('ann', 'GET', `/api/segments/${segment}`)).body.scenes[0].cues[0].id;
+  await p.call('ann', 'PATCH', `/api/cues/${cue}`, { text: 'O relógio de sal.' });
+  setLlmFactory(() => ({ check: async () => {}, count: async () => null, ask: async (r) => { asked.push(r); const a = await reply(r); return { text: '', calls: [], stop: 'end', usage, raw: { provider: 'anthropic', content: null }, ...a } as Answer; } }));
+});
+beforeEach(() => { asked = []; reply = async (r) => { r.onText?.('Olá'); return { text: 'Olá.' }; }; });
+after(async () => {
+  setLlmFactory(null);
+  await promptsIdle();
+  await p.call('ann', 'DELETE', `/api/projects/${book}`, { confirmTitle: `Thread ${run}` });
+  await withDb(async (db) => { await db.delete(aiRun).where(eq(aiRun.model, `th-${run}`)); await db.delete(llmModel).where(eq(llmModel.id, modelId)); });
+  await p.leave();
+  await app.close();
+});
+
+
+const threads = (who: string) => p.call(who, 'GET', `/api/projects/${book}/ai-threads`);
+const start = (who: string, body: object) => p.call(who, 'POST', `/api/projects/${book}/ai-threads`, body);
+const open = async (who: string, id: string) => (await p.call(who, 'GET', `/api/ai-threads/${id}`)).body;
+const said = (r: AskRequest) => r.turns.map((t) => (t.role === 'tool' ? '' : t.text)).join('\n');
+const system = (r: AskRequest) => r.system.map((s) => s.text).join('\n');
+
+describe('shared threads', () => {
+  let id = '';
+  it('asks several assistants at once; the lead answers last, having read the others', async () => {
+    const order: string[] = [];
+    reply = async (r) => { const who = system(r).match(/Your name is (\w+)/)![1]!; order.push(who); await new Promise((x) => setTimeout(x, who === 'Moss' ? 80 : 5)); return { text: `Sou ${who}.` }; };
+    const r = await start('eva', { title: 'Ritmo', assistantIds: [quill, moss], leadId: quill, cueIds: [cue], text: 'Onde cortar?', to: [quill, moss] });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    id = r.body.thread.id;
+    await promptsIdle();
+    assert.deepEqual(order, ['Moss', 'Quill']);
+    const m = (await open('eva', id)).messages;
+    assert.deepEqual(m.map((x: any) => [x.kind, x.text, x.asLead]), [['user', 'Onde cortar?', false], ['assistant', 'Sou Moss.', false], ['assistant', 'Sou Quill.', true]]);
+    assert.ok(!said(asked[0]!).includes('Sou'));
+    assert.match(said(asked[1]!), /<message from="Moss \(assistant\)">\nSou Moss\./);
+    assert.match(said(asked[1]!), /As the lead, answer now/);
+    // Moss reads no script by itself, but the thread's cue is always there; people go by their role.
+    assert.match(system(asked[0]!), /O relógio de sal\./);
+    assert.match(said(asked[0]!), /<message from="Editor 1">/);
+    assert.ok(!said(asked[0]!).includes('eva'));
+  });
+
+  it('is open to everyone who may use the assistants, and to nobody else', async () => {
+    const l = await threads('rui');
+    assert.deepEqual([l.body.threads.length, l.body.threads[0].title, l.body.threads[0].unread, l.body.threads[0].cueIds], [1, 'Ritmo', 3, [cue]]);
+    await open('rui', id);
+    assert.equal((await threads('rui')).body.threads[0].unread, 0);
+    assert.equal((await threads('vic')).status, 403);
+    assert.equal((await p.call('vic', 'GET', `/api/ai-threads/${id}`)).status, 403);
+    assert.equal((await p.call('vic', 'POST', `/api/ai-threads/${id}/messages`, { text: 'Oi' })).status, 403);
+  });
+
+  it('takes comments, even while an answer is written, and the assistants read them with the next prompt', async () => {
+    reply = endless('Hum');
+    await p.call('eva', 'POST', `/api/ai-threads/${id}/messages`, { text: 'E o fim?', to: [moss] });
+    await until(async () => (await open('eva', id)).messages.at(-1).state === 'running');
+    assert.equal((await p.call('rui', 'POST', `/api/ai-threads/${id}/messages`, { text: 'E eu?', to: [quill] })).body.error, 'thread_busy');
+    assert.equal((await p.call('rui', 'POST', `/api/ai-threads/${id}/messages`, { text: 'O fim está bom.' })).status, 201);
+    const writing = (await open('rui', id)).messages.find((m: any) => m.state === 'running');
+    assert.equal((await p.call('rui', 'POST', `/api/ai-messages/${writing.id}/stop`, {})).status, 403); // a reviewer, and not their prompt
+    assert.equal((await p.call('ann', 'POST', `/api/ai-messages/${writing.id}/stop`, {})).status, 200);
+    await promptsIdle();
+    asked = []; reply = async () => ({ text: 'Certo.' });
+    await p.call('eva', 'POST', `/api/ai-threads/${id}/messages`, { text: 'Então?', to: [quill] });
+    await promptsIdle();
+    const talk = said(asked[0]!);
+    assert.match(talk, /<message from="Reviewer 1">\nO fim está bom\./);
+    assert.match(talk, /<message from="Moss \(assistant\)">\nHum/);
+    assert.equal(asked[0]!.turns.at(-1)!.role, 'user');
+    assert.ok(asked[0]!.turns.some((t) => t.role === 'assistant' && t.text === 'Sou Quill.'));
+    assert.ok(!talk.includes('As the lead')); // asked alone
+  });
+
+  it('sends only what changed since', async () => {
+    const all = await open('eva', id);
+    await new Promise((r) => setTimeout(r, 3100));
+    const now = (await open('eva', id)).now;
+    await new Promise((r) => setTimeout(r, 50));
+    const later = (await p.call('eva', 'GET', `/api/ai-threads/${id}?since=${encodeURIComponent(new Date().toISOString())}`)).body;
+    assert.ok(now && all.messages.length > 5);
+    assert.equal(later.messages.length, 0);
+  });
+
+  it('removes a message, by its writer or an author, leaving a trace that assistants do not read', async () => {
+    const m = (await open('rui', id)).messages.find((x: any) => x.text === 'O fim está bom.');
+    assert.equal((await p.call('eva', 'DELETE', `/api/ai-messages/${m.id}`)).status, 403);
+    const after = (await p.call('rui', 'DELETE', `/api/ai-messages/${m.id}`)).body.messages.find((x: any) => x.id === m.id);
+    assert.deepEqual([after.text, after.removed], ['', true]);
+    asked = [];
+    await p.call('eva', 'POST', `/api/ai-threads/${id}/messages`, { text: 'E agora?', to: [moss] });
+    await promptsIdle();
+    assert.ok(!said(asked[0]!).includes('está bom'));
+  });
+
+  it('is set up by whoever started it, authors and editors', async () => {
+    assert.equal((await p.call('rui', 'PATCH', `/api/ai-threads/${id}`, { title: 'X' })).status, 403);
+    assert.equal((await p.call('ann', 'PATCH', `/api/ai-threads/${id}`, { leadId: newUlid() })).body.error, 'lead_not_in_team');
+    const r = await p.call('ann', 'PATCH', `/api/ai-threads/${id}`, { title: 'Ritmo do porto', prompt: 'Só julgue.', assistantIds: [moss] });
+    assert.deepEqual([r.body.thread.title, r.body.thread.leadId, r.body.thread.assistantIds], ['Ritmo do porto', null, [moss]]);
+    asked = [];
+    await p.call('eva', 'POST', `/api/ai-threads/${id}/messages`, { text: 'Siga.', to: [quill] }); // invited by being asked
+    await promptsIdle();
+    assert.match(system(asked[0]!), /Só julgue\./);
+    assert.equal((await open('eva', id)).thread.assistantIds.length, 2);
+  });
+
+  it('is made from chosen messages of a private chat, the rest of which stays private', async () => {
+    reply = async () => ({ text: 'Resposta.' });
+    for (const text of ['Segredo', 'Corte aqui']) { await p.call('eva', 'POST', `/api/assistants/${quill}/chat`, { text }); await promptsIdle(); }
+    const chat = (await p.call('eva', 'GET', `/api/assistants/${quill}/chat`)).body.messages;
+    const some = chat.slice(2).map((m: any) => m.id);
+    assert.equal((await start('ann', { messageIds: some })).status, 404); // not her chat
+    const r = await start('eva', { messageIds: some, title: 'Do chat' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.deepEqual(r.body.thread.from, { assistantId: quill });
+    const seen = await open('ann', r.body.thread.id);
+    assert.deepEqual([seen.thread.origin, seen.thread.from], ['private', null]);
+    assert.deepEqual(seen.messages.map((m: any) => m.text), ['Corte aqui', 'Resposta.']);
+    assert.ok(seen.messages.every((m: any) => m.movedAt && !m.used)); // its cost is counted where it was written
+    asked = [];
+    await p.call('ann', 'POST', `/api/ai-threads/${r.body.thread.id}/messages`, { text: 'Continue', to: [quill] });
+    await promptsIdle();
+    assert.ok(!said(asked[0]!).includes('Segredo'));
+    assert.ok((await p.call('eva', 'GET', `/api/assistants/${quill}/chat`)).body.threads.some((t: any) => t.id === r.body.thread.id));
+  });
+
+  it('is made from a note with its replies', async () => {
+    const n = (await p.call('rui', 'POST', `/api/projects/${book}/notes`, { type: 'task', textMd: 'Rever o relógio.', target: { kind: 'cue', id: cue } })).body;
+    await p.call('ann', 'POST', `/api/projects/${book}/notes`, { textMd: 'Concordo.', replyTo: n.id });
+    const r = await start('eva', { noteId: n.id });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.deepEqual(r.body.messages.map((m: any) => m.text), ['Rever o relógio.', 'Concordo.']);
+    assert.deepEqual([r.body.thread.noteId, r.body.thread.cueIds], [n.id, [cue]]);
+    // Notes are read with the script when the assistant is set to.
+    await p.call('ann', 'PATCH', `/api/assistants/${moss}`, { context: { script: true, notes: true } });
+    asked = [];
+    await p.call('eva', 'POST', `/api/ai-threads/${r.body.thread.id}/messages`, { text: 'Ideias?', to: [moss] });
+    await promptsIdle();
+    assert.match(system(asked[0]!), /O relógio de sal\.\n\(Task, open: Rever o relógio\.\)\n\(Reply: Concordo\.\)/);
+  });
+
+  it('estimates each assistant and the whole', async () => {
+    const e = (await p.call('eva', 'POST', `/api/ai-threads/${id}/estimate`, { text: 'E então?', to: [quill, moss] })).body;
+    assert.equal(e.each.length, 2);
+    assert.ok(Math.abs(e.totals[0].high - e.each[0].high - e.each[1].high) < 1e-9 && e.totals[0].low < e.totals[0].high);
+    assert.deepEqual((await p.call('eva', 'POST', `/api/ai-threads/${id}/estimate`, { text: 'Oi', to: [] })).body.totals, []);
+    const draft = await p.call('eva', 'POST', `/api/projects/${book}/ai-threads/estimate`, { text: 'Oi', assistantIds: [quill, moss], to: [quill, moss], leadId: quill, cueIds: [cue] });
+    assert.ok(draft.body.each?.length === 2 && draft.body.totals[0].high > 0, JSON.stringify(draft.body));
+  });
+
+  it('shows the owner who spent what, and stops at the monthly limit', async () => {
+    assert.equal((await p.call('eva', 'GET', `/api/projects/${book}/ai-usage`)).body.error, 'owner_only');
+    const u = (await p.call('ann', 'GET', `/api/projects/${book}/ai-usage`)).body;
+    const eva = u.rows.filter((r: any) => r.member === 'eva');
+    assert.ok(eva.length === 2 && eva.every((r: any) => r.cost > 0 && r.prompts > 0));
+    assert.ok(!JSON.stringify(u).includes('Segredo'));
+    assert.equal((await p.call('ann', 'PUT', '/api/me/ai-limits', { USD: u.spent.USD })).status, 200);
+    assert.equal((await p.call('eva', 'POST', `/api/ai-threads/${id}/messages`, { text: 'Mais', to: [moss] })).body.error, 'ai_limit');
+    assert.equal((await p.call('eva', 'POST', `/api/assistants/${quill}/chat`, { text: 'Mais' })).body.error, 'ai_limit');
+    assert.equal((await p.call('eva', 'POST', `/api/ai-threads/${id}/messages`, { text: 'Um comentário' })).status, 201);
+    await p.call('ann', 'PUT', '/api/me/ai-limits', {});
+  });
+
+  it('keeps the words of a removed assistant', async () => {
+    assert.equal((await p.call('ann', 'DELETE', `/api/assistants/${moss}`)).status, 200);
+    const t = await open('eva', id);
+    assert.deepEqual([t.assistants[moss].nickname, t.assistants[moss].removed, t.thread.assistantIds.includes(moss)], ['Moss', true, false]);
+    assert.ok((await withDb((db) => db.select().from(aiThread).where(eq(aiThread.id, id)))).length === 1);
+  });
+});

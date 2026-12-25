@@ -1,7 +1,7 @@
 /** Choosing what an assistant reads: a chapter, a segment or a scene, where a part stands for everything in it. */
 export type PartKind = 'chapter' | 'segment' | 'scene';
-export interface TreeNode { id: string; name: string; tokens: number; segments?: TreeNode[]; scenes?: TreeNode[] }
-export interface Choice { script: boolean; parts: { kind: PartKind; id: string }[]; documents: string[] }
+export interface TreeNode { id: string; name: string; tokens: number; notes?: number; segments?: TreeNode[]; scenes?: TreeNode[] }
+export interface Choice { script: boolean; parts: { kind: PartKind; id: string }[]; documents: string[]; notes?: boolean }
 export type Mark = 'all' | 'some' | 'none';
 
 const KINDS: PartKind[] = ['chapter', 'segment', 'scene'];
@@ -38,6 +38,6 @@ const find = (n: TreeNode, id: string): boolean => below(n).some((k) => k.id ===
 /** What a choice adds to a prompt, in tokens. */
 export function choiceTokens(chapters: TreeNode[], documents: { id: string; tokens: number }[], c: Choice): number {
   const chosen = new Set(c.parts.map((p) => p.id));
-  const count = (n: TreeNode, all: boolean): number => (all || chosen.has(n.id) ? n.tokens : below(n).reduce((s, k) => s + count(k, false), 0));
+  const count = (n: TreeNode, all: boolean): number => (all || chosen.has(n.id) ? n.tokens + (c.notes ? n.notes ?? 0 : 0) : below(n).reduce((s, k) => s + count(k, false), 0));
   return chapters.reduce((s, n) => s + count(n, c.script), 0) + documents.filter((d) => c.documents.includes(d.id)).reduce((s, d) => s + d.tokens, 0);
 }

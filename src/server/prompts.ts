@@ -1,0 +1,129 @@
+import { asc, and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import type { Q } from '../db/client.js';
+import { aiMessage, aiRun, assistant, cue, type AssistantContext } from '../db/schema.js';
+import { roughTokens } from '../llm/context.js';
+import { MAX_OUTPUT, correction } from '../llm/jobs.js';
+import { projectModels } from '../llm/settings.js';
+import { getUserSetting, putUserSetting } from '../settings/settings.js';
+import { CURRENCIES, costOf, formatMoney, type Currency, type Price } from '../shared/llm.js';
+import { checkId, projectOf } from './access.js';
+import { readiness, type AssistantRow } from './assistants.js';
+import { HttpError, asBody, badRequest, notFound } from './http.js';
+import { listModels, type ModelView } from './models.js';
+import { projectOwner } from './owner.js';
+
+/** What private chats and shared threads have in common: the message as shown, what a prompt reads, its estimate and the monthly limit. */
+
+export type MessageRow = typeof aiMessage.$inferSelect;
+export type RunRow = typeof aiRun.$inferSelect;
+export interface MessageView {
+  id: string; kind: 'user' | 'assistant' | 'topic'; text: string; focusCueId: string | null; state: MessageRow['state']; ending: string | null; error: string | null; at: string;
+  userId: string | null; assistantId: string | null; promptId: string | null; asLead: boolean;
+  /** Taken from another talk, where it was written then and its cost is counted. */
+  movedAt: string | null; removed: boolean;
+  /** What the answer used and cost, once known. `guessed`: it was cut off, so this is an estimate. */
+  used: { model: string; input: number; cached: number; output: number; currency: Currency; cost: number; guessed: boolean } | null;
+}
+export const TEXT_MAX = 30_000;
+
+export function viewMessage(m: MessageRow, r: RunRow | undefined): MessageView {
+  return {
+    id: m.id, kind: m.kind, text: m.text, focusCueId: m.focusCueId, state: m.state, ending: m.ending, error: m.error, at: m.createdAt.toISOString(),
+    userId: m.userId, assistantId: m.assistantId, promptId: m.promptId, asLead: m.asLead, movedAt: m.movedAt?.toISOString() ?? null, removed: !!m.removedAt,
+    used: r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, output: r.output ?? 0, currency: r.currency as Currency, cost: r.cost, guessed: r.guessed } : null,
+  };
+}
+export const messagesOf = (q: Q, threadId: string) => q.select().from(aiMessage).where(eq(aiMessage.threadId, threadId)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));
+/** The newest run of each message: a retry makes another. */
+export async function runsOf(q: Q, messageIds: string[]): Promise<Map<string, RunRow>> {
+  if (!messageIds.length) return new Map();
+  const rows = await q.select().from(aiRun).where(inArray(aiRun.messageId, messageIds)).orderBy(asc(aiRun.createdAt), asc(aiRun.id));
+  return new Map(rows.map((r) => [r.messageId!, r]));
+}
+export const busy = async (q: Q, threadId: string): Promise<boolean> =>
+  (await q.select({ id: aiMessage.id }).from(aiMessage).where(and(eq(aiMessage.threadId, threadId), inArray(aiMessage.state, ['waiting', 'running']))).limit(1)).length > 0;
+
+export interface Ready { model: ModelView; price: Price; payerId: string }
+/** The model the assistant answers with and whose key pays, or a 409 that says what is missing. */
+export async function ready(q: Q, a: AssistantRow): Promise<Ready> {
+  const { model, problem } = readiness(a, await projectModels(q, a.projectId), await listModels(q));
+  const payerId = await projectOwner(q, a.projectId);
+  if (problem || !model?.price || !payerId) throw new HttpError(409, 'assistant_not_ready', `${a.nickname}: ${problem ?? 'cannot answer now.'}`);
+  return { model, price: model.price as Price, payerId };
+}
+
+/** What this prompt reads: as the assistant is set up, or for once another part of the script. Its documents stay. */
+export async function contextFor(q: Q, a: AssistantRow, v: unknown): Promise<AssistantContext> {
+  if (v === undefined || v === null) return a.context;
+  const b = asBody(v);
+  if (b.kind === 'none') return { ...a.context, script: false, parts: [] };
+  if (b.kind === 'script') return { ...a.context, script: true, parts: [] };
+  if (b.kind !== 'chapter' && b.kind !== 'segment' && b.kind !== 'scene') throw badRequest('invalid_context');
+  const id = checkId(b.id);
+  if ((await projectOf(q, b.kind, id)) !== a.projectId) throw notFound();
+  return { ...a.context, script: false, parts: [{ kind: b.kind, id }] };
+}
+export async function focusOf(q: Q, projectId: string, v: unknown): Promise<string | null> {
+  if (v === undefined || v === null) return null;
+  const id = checkId(v);
+  return (await q.select({ id: cue.id }).from(cue).where(eq(cue.id, id)).limit(1)).length && (await projectOf(q, 'cue', id)) === projectId ? id : null;
+}
+
+export interface Estimate { input: number; currency: Currency; low: number; high: number; tooLong: boolean }
+/**
+ * What a prompt will about cost, before it is sent: at least with everything kept in the provider's cache and a short
+ * answer, at most with nothing kept and a long one, by what this model's answers were like. `kept`: what may be in the
+ * cache already, in rough tokens; `others`: how many answers of others a lead reads as well.
+ */
+export async function estimateOf(q: Q, { model, price }: Ready, kept: number, text: string, others = 0): Promise<Estimate> {
+  const factor = await correction(model.id);
+  const outputs = (await q.select({ o: aiRun.output }).from(aiRun).where(and(eq(aiRun.modelId, model.id), eq(aiRun.state, 'done'))).orderBy(desc(aiRun.createdAt)).limit(30)).map((r) => r.o ?? 0).filter((n) => n > 0).sort((x, y) => x - y);
+  const cap = Math.min(MAX_OUTPUT, model.maxOutput ?? MAX_OUTPUT);
+  const at = (share: number, none: number) => Math.min(cap, outputs.length >= 5 ? outputs[Math.min(outputs.length - 1, Math.floor(share * outputs.length))]! : none);
+  const old = Math.round(kept * factor), said = Math.max(1, Math.round(roughTokens(text) * factor)), few = said + others * 150, many = said + others * 2000;
+  const none = { reasoning: null, webSearches: 0 }, long = at(0.9, 4000);
+  // Written to the cache or not, whichever costs more.
+  const plain = costOf(price, { ...none, input: old + many, cached: 0, cacheWrite: 0, output: long }), written = costOf(price, { ...none, input: many, cached: 0, cacheWrite: old, output: long });
+  return { input: old + few, currency: price.currency, low: costOf(price, { ...none, input: few, cached: old, cacheWrite: 0, output: at(0.1, 150) }), high: Math.max(plain, written), tooLong: model.contextTokens !== null && old + many + cap > model.contextTokens };
+}
+
+// ---- consumption -----------------------------------------------------------------------------------
+
+/** Per month (UTC) and currency, over all projects of an owner (`user_setting`). */
+const AI_LIMITS = 'AI_LIMITS';
+export type Limits = Partial<Record<Currency, number>>;
+export async function limitsOf(q: Q, ownerId: string): Promise<Limits> {
+  try { return JSON.parse((await getUserSetting(q, ownerId, AI_LIMITS)) ?? '{}') as Limits; } catch { return {}; }
+}
+export async function setLimits(q: Q, ownerId: string, v: unknown): Promise<void> {
+  const b = asBody(v), out: Limits = {};
+  for (const c of CURRENCIES) {
+    const n = b[c];
+    if (n === undefined || n === null) continue;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1e6) throw badRequest('invalid_limit');
+    out[c] = n;
+  }
+  await putUserSetting(q, ownerId, AI_LIMITS, Object.keys(out).length ? JSON.stringify(out) : null);
+}
+/** The month's first and last moment; `month` as "2026-12", the present one when left out. */
+export function monthRange(month?: unknown): { month: string; from: Date; to: Date } {
+  const m = typeof month === 'string' && month ? month : new Date().toISOString().slice(0, 7);
+  if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(m)) throw badRequest('invalid_month');
+  const [y, n] = m.split('-').map(Number) as [number, number];
+  return { month: m, from: new Date(Date.UTC(y, n - 1, 1)), to: new Date(Date.UTC(y, n, 1)) };
+}
+export async function spentBy(q: Q, ownerId: string, month?: string): Promise<Limits> {
+  const { from, to } = monthRange(month);
+  const rows = await q.select({ c: aiRun.currency, s: sql<string>`SUM(${aiRun.cost})` }).from(aiRun).where(and(eq(aiRun.payerId, ownerId), gte(aiRun.createdAt, from), lt(aiRun.createdAt, to))).groupBy(aiRun.currency);
+  return Object.fromEntries(rows.filter((r) => r.c && r.s !== null).map((r) => [r.c!, Number(r.s)]));
+}
+/** Refuses a prompt once the owner's limit for the month is reached. An answer already being written may still go a little over. */
+export async function withinLimit(q: Q, ownerId: string, currencies: Currency[]): Promise<void> {
+  const limits = await limitsOf(q, ownerId);
+  if (!currencies.some((c) => limits[c] !== undefined)) return;
+  const spent = await spentBy(q, ownerId);
+  for (const c of new Set(currencies)) if (limits[c] !== undefined && (spent[c] ?? 0) >= limits[c]!)
+    throw new HttpError(409, 'ai_limit', `This month's limit of ${formatMoney(limits[c]!, c)} for the AI assistants is reached. The project's owner can raise it.`);
+}
+
+export const assistantRow = async (q: Q, id: string): Promise<AssistantRow | undefined> => (await q.select().from(assistant).where(eq(assistant.id, id)).limit(1))[0];

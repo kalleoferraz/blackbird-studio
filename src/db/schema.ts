@@ -752,7 +752,7 @@ export const llmPrice = mysqlTable(
 );
 
 /** What an assistant always reads: the whole script (of the edition it is asked in) or parts of one, and documents. IDs that are gone are passed over. */
-export interface AssistantContext { script: boolean; parts: { kind: 'chapter' | 'segment' | 'scene'; id: string }[]; documents: string[] }
+export interface AssistantContext { script: boolean; parts: { kind: 'chapter' | 'segment' | 'scene'; id: string }[]; documents: string[]; /** The comments and tasks on what is read. */ notes?: boolean }
 
 /** An AI assistant of a media project, set up by its owner. A removed one stays for what it wrote in shared threads. */
 export const assistant = mysqlTable(
@@ -783,11 +783,36 @@ export const aiThread = mysqlTable(
     kind: mysqlEnum('kind', ['private', 'shared']).notNull(),
     userId: ulid('user_id').references(() => user.id, { onDelete: 'cascade' }), // private: whose it is
     assistantId: ulid('assistant_id').references(() => assistant.id, { onDelete: 'cascade' }), // private: with whom
+    // Shared: one edition, read by everyone who may use the assistants.
+    editionId: ulid('edition_id').references(() => edition.id, { onDelete: 'cascade' }),
+    title: varchar('title', { length: 200 }), // null: shown by its first message
+    prompt: text('prompt'), // for this thread, to all its assistants
+    leadId: ulid('lead_id').references(() => assistant.id, { onDelete: 'set null' }), // null: the people lead
+    startedBy: ulid('started_by').references(() => user.id, { onDelete: 'set null' }),
+    origin: mysqlEnum('origin', ['brainstorm', 'cues', 'private', 'thread', 'note']),
+    fromThreadId: ulid('from_thread_id').references((): AnyMySqlColumn => aiThread.id, { onDelete: 'set null' }), // where its first messages were taken from
+    noteId: ulid('note_id').references(() => note.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('ai_thread_private_uq').on(t.userId, t.assistantId), index('ai_thread_project_idx').on(t.projectId, t.kind)],
+  (t) => [uniqueIndex('ai_thread_private_uq').on(t.userId, t.assistantId), index('ai_thread_project_idx').on(t.projectId, t.kind), index('ai_thread_edition_idx').on(t.editionId, t.updatedAt)],
 );
+/** The assistants chosen for a shared thread, the lead included. */
+export const aiThreadAssistant = mysqlTable('ai_thread_assistant', {
+  threadId: ulid('thread_id').notNull().references(() => aiThread.id, { onDelete: 'cascade' }),
+  assistantId: ulid('assistant_id').notNull().references(() => assistant.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.threadId, t.assistantId] })]);
+/** The cues a shared thread is about: always read in full, and marked in the script. */
+export const aiThreadCue = mysqlTable('ai_thread_cue', {
+  threadId: ulid('thread_id').notNull().references(() => aiThread.id, { onDelete: 'cascade' }),
+  cueId: ulid('cue_id').notNull().references(() => cue.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.threadId, t.cueId] }), index('ai_thread_cue_cue_idx').on(t.cueId)]);
+/** Until when a person has read a shared thread. */
+export const aiThreadRead = mysqlTable('ai_thread_read', {
+  threadId: ulid('thread_id').notNull().references(() => aiThread.id, { onDelete: 'cascade' }),
+  userId: ulid('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  readAt: ts('read_at').notNull(),
+}, (t) => [primaryKey({ columns: [t.threadId, t.userId] })]);
 
 /** `topic`: a line after which the assistant no longer reads what came before. */
 export const aiMessage = mysqlTable(
@@ -799,6 +824,10 @@ export const aiMessage = mysqlTable(
     userId: ulid('user_id').references(() => user.id, { onDelete: 'set null' }),
     assistantId: ulid('assistant_id').references(() => assistant.id, { onDelete: 'set null' }),
     promptId: ulid('prompt_id'), // an answer: the message it answers
+    asLead: boolean('as_lead').notNull().default(false), // answered last, having read the others
+    movedAt: ts('moved_at'), // taken from another talk: when it was; its cost is counted there
+    removedAt: ts('removed_at'), // the text is gone, a trace stays
+    removedBy: ulid('removed_by').references(() => user.id, { onDelete: 'set null' }),
     text: mediumtext('text').notNull(),
     focusCueId: ulid('focus_cue_id'), // the cue in view when a person wrote; it may be gone
     state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('done'),
@@ -828,6 +857,7 @@ export const aiRun = mysqlTable(
     provider: asciiVarchar('provider', { length: 16 }).notNull(),
     model: asciiVarchar('model', { length: 128 }).notNull(),
     context: json('context').$type<AssistantContext>().notNull(),
+    after: ulid('after_prompt_id'), // the lead: waits until every other answer to this message has ended
     state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('waiting'),
     roughInput: int('rough_input', { unsigned: true }), // our own estimate, to correct the next ones by
     input: int('input', { unsigned: true }),

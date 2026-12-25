@@ -75,7 +75,7 @@ function readContext(v: unknown): AssistantContext {
     return { kind, id } as AssistantContext['parts'][number];
   });
   const documents = list(b.documents).map((d) => checkId(d));
-  return { script: b.script === true, parts: b.script === true ? [] : parts, documents };
+  return { script: b.script === true, parts: b.script === true ? [] : parts, documents, ...(b.notes === true ? { notes: true } : {}) };
 }
 
 export function registerAssistantRoutes(app: FastifyInstance): void {
@@ -146,7 +146,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
       const have = new Set((await tx.select({ n: assistant.nickname }).from(assistant).where(and(eq(assistant.projectId, projectId), isNull(assistant.removedAt)))).map((r) => r.n.toLowerCase()));
       const at = Date.now();
       const rows = theirs.filter((a) => !have.has(a.nickname.toLowerCase())).map((a, i) => ({ id: newUlid(), projectId, nickname: a.nickname, colour: a.colour, modelId: a.modelId, prompt: a.prompt,
-        context: { script: a.context.script, parts: [], documents: [] }, createdAt: new Date(at + i), updatedAt: new Date(at) }));
+        context: { script: a.context.script, parts: [], documents: [], ...(a.context.notes ? { notes: true } : {}) }, createdAt: new Date(at + i), updatedAt: new Date(at) }));
       if (rows.length) await tx.insert(assistant).values(rows);
     });
     return overview(me(request), projectId);

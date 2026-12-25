@@ -1,5 +1,5 @@
 import { hostname } from 'node:os';
-import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, ne, notExists, or, sql } from 'drizzle-orm';
 import { inTransaction, withDb } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, assistant, llmModel } from '../db/schema.js';
@@ -9,6 +9,7 @@ import { HttpError } from '../server/http.js';
 import { listModels } from '../server/models.js';
 import { getUserSetting } from '../settings/settings.js';
 import { costOf, type LlmProviderId, type Price, type Usage } from '../shared/llm.js';
+import { sharedPrompt } from './shared.js';
 import { loadStory, roughTokens, systemFor, systemTokens, turnsOf } from './context.js';
 import { llmClient } from './index.js';
 import { llmKey } from './settings.js';
@@ -41,7 +42,9 @@ const changed = (r: unknown): number => Number((r as [{ affectedRows: number }])
 async function claimNext(): Promise<Run | null> {
   return withDb(async (db) => {
     for (let i = 0; i < 5; i++) {
-      const next = (await db.select({ id: aiRun.id }).from(aiRun).where(eq(aiRun.state, 'waiting')).orderBy(asc(aiRun.createdAt)).limit(1))[0];
+      // The lead waits for the others: until no other answer to the same message is waiting or being written.
+      const next = (await db.select({ id: aiRun.id }).from(aiRun).where(and(eq(aiRun.state, 'waiting'), or(isNull(aiRun.after), notExists(
+        db.select({ x: sql`1` }).from(aiMessage).where(and(eq(aiMessage.promptId, aiRun.after), ne(aiMessage.id, aiRun.messageId), inArray(aiMessage.state, ['waiting', 'running']))))))).orderBy(asc(aiRun.createdAt)).limit(1))[0];
       if (!next) return null;
       if (changed(await db.update(aiRun).set({ state: 'running', claimedBy: ME, claimedAt: new Date() }).where(and(eq(aiRun.id, next.id), eq(aiRun.state, 'waiting')))) === 1)
         return (await db.select().from(aiRun).where(eq(aiRun.id, next.id)).limit(1))[0]!;
@@ -86,16 +89,24 @@ async function prepare(run: Run) {
     const { key } = await llmKey(db, run.payerId, run.provider as LlmProviderId);
     if (!model?.price || !key) throw new HttpError(409, 'llm_not_ready', 'The model or its key is no longer available.');
     const story = await loadStory(db, await resolveEdition(db, run.projectId, run.editionId));
-    const system = systemFor(story, run.context, { nickname: who.nickname, prompt: who.prompt, general: (await getUserSetting(db, run.payerId, AI_GENERAL_PROMPT)) ?? '' });
+    const persona = { nickname: who.nickname, prompt: who.prompt, general: (await getUserSetting(db, run.payerId, AI_GENERAL_PROMPT)) ?? '' };
+    const thread = (await db.select().from(aiThread).where(eq(aiThread.id, message.threadId)).limit(1))[0]!;
+    if (thread.kind === 'shared') {
+      const shared = await sharedPrompt(db, story, thread, who.id, run.context);
+      const system = systemFor(story, shared.context, { ...persona, place: shared.place }), turns = shared.turns(message.promptId!, message.asLead);
+      if (!turns.length) throw new HttpError(410, 'gone', 'The message to answer was removed.');
+      return { model, price: model.price as Price, key, system, turns, rough: systemTokens(system) + turnTokens(turns) };
+    }
+    const system = systemFor(story, run.context, persona);
     // The talk up to the message this one answers.
     const all = await db.select().from(aiMessage).where(eq(aiMessage.threadId, message.threadId)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));
     const upTo = all.findIndex((m) => m.id === message.promptId);
     const turns = turnsOf(all.slice(0, upTo + 1).map((m) => ({ kind: m.kind, text: m.text, focus: m.focusCueId })), story.refs);
     if (!turns.length) throw new HttpError(410, 'gone', 'The message to answer was removed.');
-    return { model, price: model.price as Price, key, system, turns, rough: systemTokens(system) + turns.reduce((n, t) => n + roughTokens(textOf(t)), 0) };
+    return { model, price: model.price as Price, key, system, turns, rough: systemTokens(system) + turnTokens(turns) };
   });
 }
-const textOf = (t: Turn): string => (t.role === 'tool' ? '' : t.text);
+export const turnTokens = (turns: Turn[]): number => turns.reduce((n, t) => n + (t.role === 'tool' ? 0 : roughTokens(t.text)), 0);
 
 async function answer(run: Run, stop: AbortController, log?: Log): Promise<void> {
   let text = '', written = '', prepared: Awaited<ReturnType<typeof prepare>> | null = null, asked = false;
@@ -184,6 +195,6 @@ export async function startPrompts(log?: Log): Promise<void> {
 }
 
 /** Puts a prompt in the queue for a message that waits. The caller checks access and readiness. */
-export function newRun(o: { projectId: string; messageId: string; assistantId: string; userId: string; payerId: string; editionId: string; model: Pick<typeof llmModel.$inferSelect, 'id' | 'provider' | 'model'>; context: Run['context'] }): typeof aiRun.$inferInsert {
-  return { id: newUlid(), projectId: o.projectId, messageId: o.messageId, assistantId: o.assistantId, userId: o.userId, payerId: o.payerId, editionId: o.editionId, modelId: o.model.id, provider: o.model.provider, model: o.model.model, context: o.context, state: 'waiting', createdAt: new Date() };
+export function newRun(o: { projectId: string; messageId: string; assistantId: string; userId: string; payerId: string; editionId: string; model: Pick<typeof llmModel.$inferSelect, 'id' | 'provider' | 'model'>; context: Run['context']; after?: string | null }): typeof aiRun.$inferInsert {
+  return { id: newUlid(), projectId: o.projectId, messageId: o.messageId, assistantId: o.assistantId, userId: o.userId, payerId: o.payerId, editionId: o.editionId, modelId: o.model.id, provider: o.model.provider, model: o.model.model, context: o.context, after: o.after ?? null, state: 'waiting', createdAt: new Date() };
 }
