@@ -8,6 +8,9 @@ import { withDb } from '../src/db/client.js';
 import { createUser } from '../src/auth/accounts.js';
 import { newUlid } from '../src/db/ids.js';
 import { project, team, teamMember, user } from '../src/db/schema.js';
+import { setVersionStoreFactory } from '../src/server/snapshots.js';
+import { GitHubVersionStore } from '../src/snapshot/version-store.js';
+import { projectVoiceConfig } from '../src/voice/settings.js';
 import { projectOwner } from '../src/server/owner.js';
 
 let app: FastifyInstance;
@@ -75,6 +78,36 @@ describe('the owner of a media project', () => {
     assert.equal((await call('ann', 'PUT', `/api/projects/${p}/owner`, { userId: ids.ann })).status, 200);
     await withDb((db) => db.update(user).set({ disabledAt: null }).where(eq(user.id, ids.bob!)));
     assert.equal(await ownerNow(p), ids.ann);
+  });
+
+  it('lends their accounts to everyone in the project, and to no one outside it', async () => {
+    const status = (who: string) => call(who, 'GET', `/api/voices/status?project=${p}`);
+    // An editor's own accounts do not count here.
+    await call('cat', 'PUT', '/api/me/integrations/voices', { key: 'sk_cat' });
+    await call('cat', 'PUT', '/api/me/integrations/snapshots', { repo: 'cat/media', token: 'cat-token' });
+    let s = (await status('cat')).body;
+    assert.equal(s.enabled, false);
+    assert.match(s.reason, /project's owner/);
+    assert.match((await status('ann')).body.reason, /You have not set/);
+    const saved = await call('cat', 'POST', `/api/projects/${p}/snapshot`, {});
+    assert.equal(saved.status, 503);
+    assert.match(saved.body.message, /project's owner/);
+    // The owner's do, for everyone.
+    await call('ann', 'PUT', '/api/me/integrations/voices', { key: 'sk_ann' });
+    s = (await status('cat')).body;
+    assert.equal(s.enabled, true);
+    assert.equal((await projectVoiceConfig(p, ids.cat!)).key, 'sk_ann');
+    const used: string[] = [];
+    setVersionStoreFactory((userId) => { used.push(userId); throw new Error('stop here'); });
+    await call('cat', 'POST', `/api/projects/${p}/snapshot`, {});
+    setVersionStoreFactory((userId, mine) => GitHubVersionStore.fromSettings(userId, mine));
+    assert.deepEqual(used, [ids.ann]);
+    const seen = (await call('cat', 'GET', `/api/projects/${p}/integrations`)).body;
+    assert.deepEqual(seen.owner, { name: 'ann', me: false });
+    assert.ok(!JSON.stringify(seen).includes('sk_ann'));
+    // Not a member: nothing, not even whether it is on.
+    await call('ann', 'DELETE', `/api/projects/${p}/members/${ids.cat}`);
+    assert.equal((await status('cat')).status, 404);
   });
 
   it('falls to the longest-standing author when none is recorded', async () => {

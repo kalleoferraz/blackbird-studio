@@ -2,17 +2,18 @@ import type { FastifyInstance } from 'fastify';
 import { desc, eq } from 'drizzle-orm';
 import { withDb } from '../db/client.js';
 import { project, snapshot, user } from '../db/schema.js';
-import { projectVoiceSettings, voiceConfig, voiceOffReason } from '../voice/settings.js';
+import { projectVoiceConfig, projectVoiceSettings, voiceOffReason } from '../voice/settings.js';
 import { ElevenLabs } from '../voice/elevenlabs.js';
 import { saveSnapshot } from '../snapshot/save.js';
 import { GitHubVersionStore, SnapshotsNotConfigured, type VersionStore } from '../snapshot/version-store.js';
 import { accessTo, checkId } from './access.js';
+import { projectOwner } from './owner.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, optString } from './http.js';
 
-/** Tests replace the store; production builds the GitHub one from the settings of whoever saves. */
-type StoreFactory = (userId: string) => VersionStore | Promise<VersionStore>;
-let storeFactory: StoreFactory = (userId) => GitHubVersionStore.fromSettings(userId);
+/** Tests replace the store; production builds the GitHub one from the settings of the project's owner (`mine`: whoever saves is the owner). */
+type StoreFactory = (userId: string, mine: boolean) => VersionStore | Promise<VersionStore>;
+let storeFactory: StoreFactory = (userId, mine) => GitHubVersionStore.fromSettings(userId, mine);
 export function setVersionStoreFactory(f: StoreFactory): void { storeFactory = f; }
 
 export function registerSnapshotRoutes(app: FastifyInstance): void {
@@ -21,9 +22,10 @@ export function registerSnapshotRoutes(app: FastifyInstance): void {
   app.post('/api/projects/:id/snapshot', { ...auth, bodyLimit: 2048 }, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     const label = optString(asBody(request.body), 'label', 200, { allowNull: true });
-    await withDb((db) => accessTo(db, request.account!.id, id, { need: 'snapshot.save' }));
+    const me = request.account!.id;
+    const owner = await withDb(async (db) => { await accessTo(db, me, id, { need: 'snapshot.save' }); return (await projectOwner(db, id)) ?? me; });
     let store: VersionStore;
-    try { store = await storeFactory(request.account!.id); } catch (e) {
+    try { store = await storeFactory(owner, owner === me); } catch (e) {
       if (e instanceof SnapshotsNotConfigured) throw new HttpError(503, 'snapshots_not_configured', e.message);
       throw e;
     }
@@ -47,19 +49,22 @@ export function registerSnapshotRoutes(app: FastifyInstance): void {
   });
 
   /**
-   * The Integrations dialog of the script, seen with the reader's own accounts: where their snapshots of this project
-   * go (repository, branch, folder), its last snapshot, the branch's newest commit and the changes not in a snapshot
-   * yet; and their ElevenLabs plan with its quotas. Every member can read it; credentials never leave the server.
+   * The Integrations dialog of the script, with the accounts of the project's owner: where its snapshots go
+   * (repository, branch, folder), the last one, the branch's newest commit and the changes not in a snapshot yet; and
+   * the ElevenLabs plan with its quotas. Every member can read it; credentials never leave the server.
    */
   app.get('/api/projects/:id/integrations', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    const { p, last } = await withDb(async (db) => {
+    const me = request.account!.id;
+    const { p, last, owner } = await withDb(async (db) => {
       await accessTo(db, request.account!.id, id);
       const p = (await db.select({ repoFolder: project.repoFolder, title: project.title, dirtySince: project.dirtySince, revision: project.revision, lastEditedAt: project.lastEditedAt })
         .from(project).where(eq(project.id, id)).limit(1))[0]!;
-      const last = (await db.select({ sha: snapshot.commitSha, revision: snapshot.revision, label: snapshot.label, createdAt: snapshot.createdAt, by: user.displayName, byId: snapshot.createdByUserId })
+      const last = (await db.select({ sha: snapshot.commitSha, revision: snapshot.revision, label: snapshot.label, createdAt: snapshot.createdAt, by: user.displayName })
         .from(snapshot).leftJoin(user, eq(user.id, snapshot.createdByUserId)).where(eq(snapshot.projectId, id)).orderBy(desc(snapshot.createdAt)).limit(1))[0] ?? null;
-      return { p, last };
+      const ownerId = (await projectOwner(db, id)) ?? me;
+      const name = (await db.select({ n: user.displayName }).from(user).where(eq(user.id, ownerId)).limit(1))[0]?.n ?? '';
+      return { p, last, owner: { id: ownerId, name, me: ownerId === me } };
     });
     const github = await (async () => {
       const base = {
@@ -67,10 +72,9 @@ export function registerSnapshotRoutes(app: FastifyInstance): void {
         lastSnapshot: last ? { sha: last.sha, revision: Number(last.revision), label: last.label, at: last.createdAt.toISOString(), by: last.by } : null,
       };
       let store: GitHubVersionStore;
-      try { store = await GitHubVersionStore.fromSettings(request.account!.id); } catch (e) { return { configured: false, reason: (e as Error).message, ...base }; }
+      try { store = await GitHubVersionStore.fromSettings(owner.id, owner.me); } catch (e) { return { configured: false, reason: (e as Error).message, ...base }; }
       const where = store.where;
-      // Another member's snapshot is in their repository, so it gets no link into this person's.
-      const commitUrl = (sha: string) => (last?.byId === request.account!.id ? `https://github.com/${where.repo}/commit/${sha}` : undefined);
+      const commitUrl = (sha: string) => `https://github.com/${where.repo}/commit/${sha}`;
       const folderUrl = (branch: string) => (p.repoFolder ? `https://github.com/${where.repo}/tree/${encodeURIComponent(branch)}/${encodeURIComponent(p.repoFolder)}` : null);
       try {
         const head = await store.head();
@@ -83,15 +87,15 @@ export function registerSnapshotRoutes(app: FastifyInstance): void {
       }
     })();
     const elevenlabs = await (async () => {
-      const c = await voiceConfig(request.account!.id);
+      const c = await projectVoiceConfig(id, me);
       const ps = await projectVoiceSettings(id);
-      if (!c.key) return { configured: false, ...ps, reason: voiceOffReason(c) };
+      if (!c.key) return { configured: false, ...ps, reason: voiceOffReason(c, c.mine) };
       try {
         return { configured: true, ...ps, plan: await new ElevenLabs(c.apiUrl, c.key).subscription() };
       } catch (e) {
         return { configured: true, ...ps, plan: null, planError: (e as Error).message };
       }
     })();
-    return { github, elevenlabs };
+    return { owner: { name: owner.name, me: owner.me }, github, elevenlabs };
   });
 }

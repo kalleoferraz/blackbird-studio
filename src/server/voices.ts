@@ -101,7 +101,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const used = rows.filter((r) => r.voiceId);
     const ids = [...new Set(used.map((r) => r.voiceId!))];
     if (!ids.length) return { voices: [] };
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, projectId);
     const found = new Map((await client.voices({ voiceIds: ids })).voices.map((v) => [v.voiceId, v]));
     return {
       voices: ids.map((id) => {
@@ -193,7 +193,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const projectId = checkId((request.params as { id: string }).id);
     const q = request.query as Record<string, string | undefined>;
     const l = await languageFor(request.account!.id, projectId, q.language);
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, projectId);
     const filters = parseVoiceFilters(q.f, ACCOUNT_FILTERS);
     const r = await client.voices({ search: q.search?.slice(0, 100) || undefined, language: l.language ?? undefined, nextPageToken: q.pageToken?.slice(0, 500) || undefined, pageSize: 50, filters });
     const out = await excludedIds(projectId);
@@ -206,7 +206,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const q = request.query as Record<string, string | undefined>;
     const l = await languageFor(request.account!.id, projectId, q.language);
     const page = Math.max(0, Math.min(1000, Number(q.page ?? 0) || 0));
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, projectId);
     const filters = parseVoiceFilters(q.f, PUBLIC_FILTERS);
     const out = await excludedIds(projectId);
     // The library's language filter also returns voices only verified in that language (English voices that can
@@ -241,11 +241,11 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     if (!VOICE_ID.test(voiceId)) throw badRequest('invalid_voiceId');
     const shownName = reqString(b, 'name', 100);
     const owner = source === 'public' ? reqString(b, 'publicOwnerId', 100) : null;
-    const { client } = await elevenLabs(request.account!.id);
     const cur = await withDb(async (db) => {
       await accessToEntity(db, request.account!.id, 'character', id, { edit: true });
       return (await db.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
     });
+    const { client } = await elevenLabs(request.account!.id, cur.projectId);
     let finalId = voiceId;
     const finalName = shownName;
     // A library voice is added to the account just as it is, under its own name (decided 2026-11-21).
@@ -273,7 +273,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
       return (await tx.select().from(character).where(eq(character.id, id)).limit(1))[0]!;
     });
     if (cur.voiceId) {
-      try { const { client } = await elevenLabs(request.account!.id); await withDb((db) => retireVoice(db, client, cur, request.log)); } catch { /* no key: nothing to rename */ }
+      try { const { client } = await elevenLabs(request.account!.id, cur.projectId); await withDb((db) => retireVoice(db, client, cur, request.log)); } catch { /* no key: nothing to rename */ }
     }
     return characterView(row);
   });
@@ -304,7 +304,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
       if (durationOf(f) < MIN_SAMPLE_MS) throw badRequest('sample_too_short', `${f.path} is shorter than 5 seconds; every sample needs at least 5 seconds.`);
     }
     if (files.reduce((s, f) => s + durationOf(f), 0) < MIN_TOTAL_MS) throw badRequest('samples_too_short', 'The samples together need at least 10 seconds (1 to 2 minutes is best).');
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, cur.projectId);
     const plan = await client.subscription();
     if (!plan.canClone) throw new HttpError(402, 'voice_plan', `The ElevenLabs plan (${plan.tier || 'current'}) does not include voice cloning.`);
     const name = voiceName(cur.name, await withDb((db) => projectTitle(db, cur.projectId)));
@@ -348,7 +348,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
   app.get('/api/projects/:id/voices/clones/:voiceId', auth, async (request) => {
     const { id, voiceId } = request.params as { id: string; voiceId: string };
     await authorOf(request, checkId(id));
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, checkId(id));
     const v = await cloneOf(client, voiceId);
     const used = await usersOf(request.account!.id, voiceId);
     return { voiceId: v.voiceId, name: v.name, category: v.category, description: v.description, samples: v.samples, usedBy: used.characters, usedElsewhere: used.elsewhere };
@@ -359,7 +359,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const { id, voiceId } = request.params as { id: string; voiceId: string };
     await authorOf(request, checkId(id));
     const b = asBody(request.body);
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, checkId(id));
     const v = await cloneOf(client, voiceId);
     const name = 'name' in b ? reqString(b, 'name', 100) : v.name;
     const description = 'description' in b ? (b.description === null ? null : typeof b.description === 'string' && b.description.length <= 500 ? b.description.trim() : (() => { throw badRequest('invalid_description'); })()) : undefined;
@@ -393,7 +393,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
       if (f.status !== 'ready') throw new HttpError(409, 'not_ready', `${f.path} is still being processed.`);
       if (durationOf(f) < MIN_SAMPLE_MS) throw badRequest('sample_too_short', `${f.path} is shorter than 5 seconds; every sample needs at least 5 seconds.`);
     }
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, projectId);
     const v = await cloneOf(client, voiceId, true);
     await client.edit(voiceId, { name: v.name, files: await Promise.all(files.map(assetAudio)), removeNoise: b.removeNoise === true });
     return { samples: (await client.voice(voiceId)).samples };
@@ -403,7 +403,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const { id, voiceId, sampleId } = request.params as { id: string; voiceId: string; sampleId: string };
     await authorOf(request, checkId(id));
     if (!VOICE_ID.test(sampleId)) throw badRequest('invalid_sampleId');
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, checkId(id));
     const v = await cloneOf(client, voiceId, true);
     if (v.samples.length <= 1) throw new HttpError(409, 'last_sample', 'A clone needs at least one sample: add another before removing this one.');
     await client.deleteSample(voiceId, sampleId);
@@ -415,7 +415,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const { id, voiceId, sampleId } = request.params as { id: string; voiceId: string; sampleId: string };
     await authorOf(request, checkId(id));
     if (!VOICE_ID.test(voiceId) || !VOICE_ID.test(sampleId)) throw badRequest('invalid_request');
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, checkId(id));
     const a = await client.sampleAudio(voiceId, sampleId);
     return reply.header('content-type', a.contentType).header('cache-control', 'private, max-age=300').send(a.data);
   });
@@ -424,7 +424,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
   app.delete('/api/projects/:id/voices/clones/:voiceId', auth, async (request) => {
     const { id, voiceId } = request.params as { id: string; voiceId: string };
     await authorOf(request, checkId(id));
-    const { client } = await elevenLabs(request.account!.id);
+    const { client } = await elevenLabs(request.account!.id, checkId(id));
     await cloneOf(client, voiceId);
     const used = await usersOf(request.account!.id, voiceId);
     await client.deleteVoice(voiceId);

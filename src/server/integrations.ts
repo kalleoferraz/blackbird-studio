@@ -5,7 +5,8 @@ import { SNAPSHOT_BRANCH, SNAPSHOT_REPO, SNAPSHOT_REPO_TOKEN, encryptSecret, put
 import { DEFAULT_API_URL } from '../shared/voice.js';
 import { GitHubVersionStore, REPO_PATTERN } from '../snapshot/version-store.js';
 import { ElevenLabs } from '../voice/elevenlabs.js';
-import { ELEVENLABS_API_KEY, ELEVENLABS_API_URL, voiceConfig, voiceOffReason } from '../voice/settings.js';
+import { ELEVENLABS_API_KEY, ELEVENLABS_API_URL, projectVoiceConfig, voiceConfig, voiceOffReason } from '../voice/settings.js';
+import { accessTo, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody } from './http.js';
 
@@ -30,7 +31,7 @@ function text(b: Record<string, unknown>, k: string, max: number): string | unde
   return v.trim();
 }
 
-/** Each person's own integrations: their snapshot repository and their ElevenLabs account (Bible, decision log 2026-12-24). */
+/** Each person's own integrations: snapshot repository and ElevenLabs account. The projects they own work with them (Bible, decision log 2026-12-24 and 2026-12-25). */
 export function registerIntegrationRoutes(app: FastifyInstance): void {
   const auth = { preHandler: authenticate() };
   const write = { ...auth, bodyLimit: 4096 };
@@ -122,9 +123,17 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
     }
   });
 
-  // Whether the voice options in the studio are on for this person, and why not.
+  // Whether the voice options in the studio are on, and why not: in a project (`?project=`) with its owner's account.
   app.get('/api/voices/status', auth, async (request) => {
-    const c = await voiceConfig(request.account!.id);
-    return c.key ? { enabled: true } : { enabled: false, reason: voiceOffReason(c) };
+    const me = request.account!.id;
+    const asked = (request.query as { project?: string }).project;
+    if (asked === undefined) {
+      const c = await voiceConfig(me);
+      return c.key ? { enabled: true } : { enabled: false, reason: voiceOffReason(c) };
+    }
+    const projectId = checkId(asked);
+    await withDb((db) => accessTo(db, me, projectId));
+    const c = await projectVoiceConfig(projectId, me);
+    return c.key ? { enabled: true } : { enabled: false, reason: voiceOffReason(c, c.mine) };
   });
 }

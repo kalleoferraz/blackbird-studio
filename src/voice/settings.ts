@@ -1,12 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { withDb } from '../db/client.js';
 import { project } from '../db/schema.js';
+import { projectOwner } from '../server/owner.js';
 import { decryptSecret, getUserSetting } from '../settings/settings.js';
 import { DEFAULT_API_URL, DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL, isOutputFormat } from '../shared/voice.js';
 
 /**
- * Each person's own ElevenLabs account (the API URL and the key), set in the script's Integrations dialog (Bible,
- * decision log 2026-12-24). The speech model and the output format belong to each media project (decision log
+ * Each person's own ElevenLabs account (the API URL and the key), set in the Integrations dialog (Bible, decision log
+ * 2026-12-24). A media project works with the account of its owner, whoever asks (2026-12-25): see `projectVoiceConfig`. The speech model and the output format belong to each media project (decision log
  * 2026-11-20): see `projectVoiceSettings`.
  */
 export const ELEVENLABS_API_URL = 'ELEVENLABS_API_URL';
@@ -29,8 +30,16 @@ export async function voiceConfig(userId: string): Promise<VoiceConfig> {
   return { apiUrl: ownApiUrl ?? DEFAULT_API_URL, ownApiUrl, key, keyUnreadable: saved !== null && key === null };
 }
 
-/** Why this person's voice features are off, in words for the app. */
-export const voiceOffReason = (c: VoiceConfig): string => (c.keyUnreadable
+/** The ElevenLabs account a media project works with: its owner's. `mine`: the person who asks is the owner. */
+export async function projectVoiceConfig(projectId: string, userId: string): Promise<VoiceConfig & { mine: boolean }> {
+  const owner = await withDb((db) => projectOwner(db, projectId));
+  return { ...(await voiceConfig(owner ?? userId)), mine: owner === null || owner === userId };
+}
+
+/** Why the voice features are off, in words for the app; `mine`: the account is the reader's own. */
+export const voiceOffReason = (c: VoiceConfig, mine = true): string => (!mine
+  ? "The project's owner has no working ElevenLabs API key: ask them to add it in the menu, under Integrations."
+  : c.keyUnreadable
   ? 'Your saved ElevenLabs API key can no longer be read; enter it again in the menu, under Integrations.'
   : 'You have not set an ElevenLabs API key yet: add yours in the menu, under Integrations.');
 

@@ -117,7 +117,9 @@ describe("each person's own integrations", () => {
     const bob = (await call('bob', 'GET', '/api/voices/status')).body;
     assert.equal(bob.enabled, false);
     assert.match(bob.reason, /Integrations/);
-    await assert.rejects(elevenLabs(ids.bob!), (e: any) => e.code === 'voice_not_configured');
+    const p = (await call('bob', 'POST', '/api/projects', { type: 'audiobook', title: `Voice ${run}`, language: 'en-US' })).body.id;
+    await assert.rejects(elevenLabs(ids.bob!, p), (e: any) => e.code === 'voice_not_configured');
+    await call('bob', 'DELETE', `/api/projects/${p}`, { confirmTitle: `Voice ${run}` });
   });
 
   it('does not fall back to the server\'s environment', async () => {

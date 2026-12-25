@@ -3,7 +3,7 @@
  * version; every call here adds its own (`/v2/voices`, `/v1/...`). Errors become HttpErrors with a clear message.
  */
 import { HttpError } from '../server/http.js';
-import { projectVoiceSettings, voiceConfig, voiceOffReason } from './settings.js';
+import { projectVoiceConfig, projectVoiceSettings, voiceOffReason } from './settings.js';
 import { DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL } from '../shared/voice.js';
 import type { VoiceSettings } from '../shared/voice.js';
 
@@ -307,12 +307,12 @@ function settingsBody(s: VoiceSettings): Record<string, number | boolean> {
 }
 
 /**
- * A client with this person's own account, and the speech model and output format of a media project (the defaults
- * when none is named), or a 409 `voice_not_configured` when they have not set a key.
+ * A client with the account of the media project's owner, and the project's speech model and output format, or a 409
+ * `voice_not_configured` when the owner has not set a key. `userId`: whoever asks, only for the wording of that answer.
  */
-export async function elevenLabs(userId: string, projectId?: string): Promise<{ client: ElevenLabs; outputFormat: string; model: string }> {
-  const c = await voiceConfig(userId);
-  if (!c.key) throw new HttpError(409, 'voice_not_configured', voiceOffReason(c));
-  const p = projectId ? await projectVoiceSettings(projectId) : { model: DEFAULT_SPEECH_MODEL, outputFormat: DEFAULT_OUTPUT_FORMAT };
+export async function elevenLabs(userId: string, projectId: string): Promise<{ client: ElevenLabs; outputFormat: string; model: string }> {
+  const c = await projectVoiceConfig(projectId, userId);
+  if (!c.key) throw new HttpError(409, 'voice_not_configured', voiceOffReason(c, c.mine));
+  const p = await projectVoiceSettings(projectId);
   return { client: new ElevenLabs(c.apiUrl, c.key), outputFormat: p.outputFormat, model: p.model };
 }

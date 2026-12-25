@@ -71,17 +71,17 @@ async function neighbours(q: Q, cueId: string, segmentId: string): Promise<{ pre
   return { previous: t(speech[i - 1]), next: t(speech[i + 1]) };
 }
 
-/** A voice made or added by another member lives in that member's ElevenLabs account, so this person's may not have it. */
+/** A voice made or added while someone else owned the project lives in their ElevenLabs account, so the present owner's may not have it. */
 async function withMyVoices<T>(call: Promise<T>): Promise<T> {
   try { return await call; } catch (e) {
     if (e instanceof HttpError && e.code === 'voice_not_found') {
-      throw new HttpError(409, 'voice_not_in_account', 'This voice is not in your ElevenLabs account. If another member chose, cloned or designed it, it exists only in theirs: they can generate this speech, or you choose a voice of your own account.');
+      throw new HttpError(409, 'voice_not_in_account', 'This voice is not in the ElevenLabs account of the project\'s owner. It may have been chosen, cloned or designed with another account: choose a voice again.');
     }
     throw e;
   }
 }
 
-/** `userId`: whoever asks; their ElevenLabs account is used and charged. */
+/** `userId`: whoever asks; the account of the project's owner is used and charged. */
 export async function generateForCue(q: Q, userId: string, cueId: string, input: GenerateInput): Promise<Generated> {
   const row = (await q
     // The edition's language (an edition is in one language); the project's before editions.

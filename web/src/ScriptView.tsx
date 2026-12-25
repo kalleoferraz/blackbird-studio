@@ -27,6 +27,7 @@ import { ChangeCount, Menu, MenuButton, Message, errorText, useIsLandscape, useI
 import { NavBar } from './NavBar.tsx';
 import { MobileAudioPanel } from './MobileAudio.tsx';
 import { accountItems } from './AccountMenu.tsx';
+import { voiceProject } from './voiceStatus.ts';
 import { onEditCueAudio, type AudioEdit } from './AudioSettings.tsx';
 import { NavContext, type PlaybackStore } from './playback.ts';
 import { toNav, type Pos } from './nav.ts';
@@ -82,6 +83,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }, [projectId]);
   unsaved.projectId = projectId;
+  voiceProject(projectId);
   const [dirtyDocs, setDirtyDocs] = useState<ReadonlySet<string>>(new Set());
   const markDirty = useCallback((id: string, dirty: boolean) => setDirtyDocs((was) => {
     if (was.has(id) === dirty) return was;

@@ -22,8 +22,8 @@ export class GitHubVersionStore implements VersionStore {
     this.octokit = new Octokit({ auth: token });
   }
 
-  /** From this person's own settings (the script's Integrations dialog). Says what is missing. */
-  static async fromSettings(userId: string): Promise<GitHubVersionStore> {
+  /** From this person's settings (the Integrations dialog): the project's owner. `mine`: the reader is that person. Says what is missing. */
+  static async fromSettings(userId: string, mine = true): Promise<GitHubVersionStore> {
     const { snapshotSettings } = await import('../settings/settings.js');
     const c = await snapshotSettings(userId);
     const m = c.repo ? REPO_PATTERN.exec(c.repo) : null;
@@ -32,7 +32,9 @@ export class GitHubVersionStore implements VersionStore {
       !c.token && (c.tokenUnreadable ? 'the token (the saved one can no longer be read: enter it again)' : 'the token'),
     ].filter(Boolean);
     if (missing.length > 0 || !m || !c.token) {
-      throw new SnapshotsNotConfigured(`Your snapshots are not set up: missing ${missing.join(' and ')}. Set them in the menu, under Integrations, GitHub snapshots.`);
+      throw new SnapshotsNotConfigured(mine
+        ? `Your snapshots are not set up: missing ${missing.join(' and ')}. Set them in the menu, under Integrations, GitHub snapshots.`
+        : "The project's owner has not set up snapshots: ask them to do it in the menu, under Integrations, GitHub snapshots.");
     }
     return new GitHubVersionStore(m[1]!, m[2]!, c.token, c.branch ?? undefined);
   }
