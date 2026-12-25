@@ -1455,3 +1455,25 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
   .script-body[data-mview="assistants"] > .right { visibility: visible; } .script-body > .right.fills { display: flex; }
   .ai-row button { padding: 9px 12px; } .ai-node { min-height: 40px; }
 }
+/* Assistants: shared threads. */
+.ai-row button.on { border-color: var(--primary); color: var(--primary); }
+.ai-threads { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; } .ai-threads-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; } .ai-threads-head h3 { margin: 0; font-size: 1rem; } .ai-threads-head button { padding: 4px 10px; font-size: .86rem; }
+.ai-thread { display: grid; gap: 3px; width: 100%; text-align: left; padding: 9px 11px; margin-bottom: 8px; border-radius: 8px; background: var(--panel2); font-weight: 400; } .ai-thread.new { border-color: var(--primary); }
+.ai-thread-top { display: flex; align-items: center; gap: 8px; min-width: 0; } .ai-thread-top b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.ai-thread-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ai-thread-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 10px; } .ai-when { margin-left: auto; white-space: nowrap; }
+.ai-unread { flex: none; min-width: 19px; padding: 1px 6px; border-radius: 99px; background: var(--primary); color: var(--on-primary); font-size: .74rem; font-weight: 600; text-align: center; }
+.ai-new-dot { display: inline-block; width: 7px; height: 7px; margin: 0 0 6px 2px; border-radius: 50%; background: var(--primary); }
+.ai-who { display: inline-flex; align-items: center; gap: 4px; } .ai-who .ai-dot { width: 8px; height: 8px; } .ai-crown { width: 13px; height: 11px; flex: none; fill: var(--primary); }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 10px; border-radius: 99px; font-size: .84rem; background: none; color: var(--muted); } .ai-chip.on { color: var(--text); border-color: var(--c); background: color-mix(in srgb, var(--c) 22%, var(--panel)); }
+.ai-by { display: flex; align-items: center; gap: 6px; margin: 0 4px 3px; min-height: 20px; color: var(--muted); } .ai-by b { color: var(--text); font-weight: 600; } .ai-by input { width: auto; margin: 0; accent-color: var(--primary); }
+.ai-by .more, .ai-chat > header .more { min-height: 0; padding: 0 5px; border: 0; background: none; color: var(--faint); }
+.ai-msg.user:not(.mine) { margin-left: 0; } .ai-msg.user:not(.mine) .ai-bubble { border-radius: 4px 12px 12px 12px; } .ai-msg.mine .ai-by { justify-content: flex-end; }
+.ai-msg.chosen .ai-bubble { outline: 2px solid var(--primary); }
+.ai-event { display: block; width: 100%; margin: 0 0 12px; padding: 6px 10px; border-style: dashed; background: none; color: var(--muted); text-align: center; } .ai-topic.plain { border: 0; margin: 0 0 12px; padding: 0; }
+.ai-picked { display: flex; align-items: center; } .ai-picked > span { flex: 1; }
+.ai-node.top.flat { padding-left: 0; margin-top: 10px; } .ai-chat header .linklike.small { font-size: inherit; padding: 0; }
+.ai-mark svg { width: 15px; height: 15px; fill: currentColor; } .ai-mark { color: var(--muted); } .ai-mark.new { color: var(--primary); }
+.cue-pick { position: absolute; left: -2px; top: 4px; z-index: 3; margin: 0; padding: 5px; } .cue-pick input { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); }
+.ai-pickbar { position: absolute; left: 50%; bottom: 16px; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 20px); padding: 8px 10px 8px 14px; border: 1px solid var(--primary); border-radius: 10px; background: var(--panel2); box-shadow: 0 8px 24px rgba(0,0,0,.5); white-space: nowrap; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .ai-chip { min-height: 38px; } }

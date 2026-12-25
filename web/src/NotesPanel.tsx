@@ -1,3 +1,4 @@
+import { NoteThread } from './Threads.tsx';
 import './notes.css';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.ts';
@@ -356,6 +357,7 @@ function ThreadView({ thread, ctx }: { thread: Thread; ctx: Ctx }) {
       <NoteBody note={root} ctx={ctx} root />
       {replies.length > 0 && <div className="note-replies">{replies.map((r) => <NoteBody key={r.id} note={r} ctx={ctx} />)}</div>}
       {!ctx.readOnly && !replying && <button className="linklike small" onClick={() => setReplying(true)}>Reply</button>}
+      {!replying && !root.deleted && <NoteThread noteId={root.id} about={`this ${root.type === 'reference' ? 'reference' : root.type}${replies.length ? ' and its replies' : ''}`} />}
       {replying && <Composer projectId={ctx.projectId} onChanged={ctx.changed} target={null} replyTo={root.id} onDone={() => setReplying(false)} />}
     </div>
   );

@@ -1,0 +1,227 @@
+// Right panel, Assistants: the shared threads (Bible, decision log 2026-12-25). Their list, a thread, and starting one.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
+import type { AssistantView } from '../../src/server/assistants.ts';
+import type { MessageView } from '../../src/server/prompts.ts';
+import type { ThreadEstimate, ThreadPage as Page, ThreadView } from '../../src/server/threads.ts';
+import { AnswerText, Dot, Foot, LeadIcon, pending, rangeText, spentOn, useReads, useTail, type OpenPart } from './aiParts.tsx';
+import { ThreadMark, threadName, useAi, type ThreadSeed } from './aiThreads.tsx';
+import { api } from './api.ts';
+import { editionParam } from './edition.ts';
+import { ago, formatDateTime } from './format.ts';
+import { useOnline } from './offline/status.ts';
+import type { Story } from './types.ts';
+import { Confirm, Dialog, MenuButton, Message, errorText, useIsMobile, useLocalState, type MenuItem } from './ui.tsx';
+
+const editionOf = (projectId: string) => new URLSearchParams(editionParam(projectId)).get('edition') ?? undefined;
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+export function ThreadList({ threads, assistants, onOpen }: { threads: ThreadView[]; assistants: AssistantView[]; onOpen: (id: string) => void }) {
+  return <>{threads.map((t) => (
+    <button key={t.id} type="button" className={'ai-thread' + (t.unread ? ' new' : '')} onClick={() => onOpen(t.id)}>
+      <span className="ai-thread-top"><b>{threadName(t)}</b>{t.unread > 0 && <span className="ai-unread" title={`${t.unread} not read yet`}>{t.unread}</span>}</span>
+      {t.title && t.opening && <span className="ai-thread-text muted small">{t.opening}</span>}
+      <span className="ai-thread-foot muted small">
+        {t.assistantIds.map((id) => assistants.find((a) => a.id === id)).filter((a): a is AssistantView => !!a).map((a) => <span key={a.id} className="ai-who"><Dot colour={a.colour} />{a.nickname}{t.leadId === a.id && <LeadIcon />}</span>)}
+        <span className="ai-when">{t.answering ? 'answering…' : ago(t.updatedAt)}</span></span>
+    </button>))}</>;
+}
+
+// ---- starting a thread ----------------------------------------------------------------------------
+
+interface Setup { title: string; assistantIds: string[]; leadId: string | null; prompt: string }
+
+/** Name, assistants, lead and prompt of a thread. */
+function SetupFields({ value, onChange, assistants }: { value: Setup; onChange: (s: Setup) => void; assistants: AssistantView[] }) {
+  const flip = (id: string) => { const on = value.assistantIds.includes(id); onChange({ ...value, assistantIds: on ? value.assistantIds.filter((x) => x !== id) : [...value.assistantIds, id], leadId: on && value.leadId === id ? null : value.leadId }); };
+  const team = assistants.filter((a) => value.assistantIds.includes(a.id));
+  return <>
+    <label>Name<input value={value.title} maxLength={200} placeholder="Without one, its first words" onChange={(e) => onChange({ ...value, title: e.target.value })} /></label>
+    <div><div className="ai-label">Assistants</div>
+      <div className="ai-chips">{assistants.map((a) => <Chip key={a.id} a={a} on={value.assistantIds.includes(a.id)} onClick={() => flip(a.id)} />)}</div></div>
+    {team.length > 1 && <label>Lead<select value={value.leadId ?? ''} onChange={(e) => onChange({ ...value, leadId: e.target.value || null })}><option value="">We lead</option>{team.map((a) => <option key={a.id} value={a.id}>{a.nickname}</option>)}</select>
+      <span className="muted small">When several are asked, the lead answers last, having read the others.</span></label>}
+    <label>Prompt for this thread<textarea rows={3} maxLength={15000} value={value.prompt} placeholder="Optional. For example: Quill only judges the others' suggestions." onChange={(e) => onChange({ ...value, prompt: e.target.value })} /></label>
+  </>;
+}
+function Chip({ a, on, lead, onClick }: { a: AssistantView; on: boolean; lead?: boolean; onClick: () => void }) {
+  return <button type="button" className={'ai-chip' + (on ? ' on' : '')} aria-pressed={on} title={a.problem ?? a.model?.name} style={{ '--c': a.colour } as CSSProperties} onClick={onClick}><Dot colour={a.colour} />{a.nickname}{lead && <LeadIcon />}{a.problem && <span className="ai-problem" aria-label="cannot answer now">!</span>}</button>;
+}
+
+export function NewThread({ projectId, story, seed, assistants, onClose, onMade }: { projectId: string; story: Story; seed: ThreadSeed; assistants: AssistantView[]; onClose: () => void; onMade: (p: Page) => void }) {
+  const [setup, setSetup] = useState<Setup>({ title: '', assistantIds: seed.assistantIds?.filter((id) => assistants.some((a) => a.id === id)) ?? (assistants.length === 1 ? [assistants[0]!.id] : []), leadId: null, prompt: '' });
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { context, control } = useReads(story);
+  const carries = !!(seed.messageIds?.length || seed.noteId);
+  const base = { cueIds: seed.cueIds, noteId: seed.noteId, messageIds: seed.messageIds, assistantIds: setup.assistantIds, leadId: setup.leadId, prompt: setup.prompt, title: setup.title, context, edition: editionOf(projectId) };
+  const estimate = useEstimate(`/api/projects/${projectId}/ai-threads/estimate`, { ...base, title: undefined, text, to: setup.assistantIds }, setup.assistantIds.length > 0 && !!text.trim());
+  const start = async () => {
+    setBusy(true);
+    try { onMade(await api<Page>('POST', `/api/projects/${projectId}/ai-threads`, { ...base, text: text.trim() || undefined, to: text.trim() ? setup.assistantIds : undefined })); } catch (e) { setError(errorText(e)); setBusy(false); }
+  };
+  return (
+    <Dialog title="New thread" wide onClose={onClose}>
+      <form className="ai-form" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+        <p className="muted small">{seed.about ? `It begins with ${seed.about}. ` : ''}Everyone who may use the assistants can read it and take part.</p>
+        <label>{carries ? 'What next? (optional)' : 'First message'}<textarea autoFocus rows={4} maxLength={30000} value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <SetupFields value={setup} onChange={setSetup} assistants={assistants} />
+        <div className="ai-options small">{control}<span className="muted">{estimate.text}</span></div>
+        <Message text={error} onClose={() => setError('')} />
+        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || (!carries && !text.trim())}>{text.trim() && setup.assistantIds.length ? 'Start and ask' : 'Start'}</button></div>
+      </form>
+    </Dialog>);
+}
+
+/** The estimate of a prompt, asked for a moment after the last change. */
+function useEstimate(url: string, body: object, on: boolean): { text: string; each: ThreadEstimate['each'] } {
+  const [e, setE] = useState<ThreadEstimate | null>(null);
+  const [problem, setProblem] = useState('');
+  const key = JSON.stringify(body), online = useOnline();
+  useEffect(() => {
+    setProblem('');
+    if (!on || !online) { setE(null); return; }
+    let gone = false;
+    const t = window.setTimeout(() => { void api<ThreadEstimate>('POST', url, JSON.parse(key)).then((r) => { if (!gone) setE(r); }, (x) => { if (!gone) { setE(null); setProblem(errorText(x)); } }); }, 700);
+    return () => { gone = true; window.clearTimeout(t); };
+  }, [url, key, on, online]);
+  if (problem) return { text: problem, each: [] };
+  return e ? { text: e.each.some((x) => x.tooLong) ? 'Too much to read for one of the models: choose less.' : rangeText(e.totals), each: e.each } : { text: '', each: [] };
+}
+
+// ---- a thread -------------------------------------------------------------------------------------
+
+export function ThreadPane({ id, projectId, meId, story, assistants, onBack, onOpenPart, onChat }: {
+  id: string; projectId: string; meId: string; story: Story; assistants: AssistantView[]; onBack: () => void; onOpenPart: OpenPart; onChat: (assistantId: string) => void;
+}) {
+  const ai = useAi();
+  const [page, setPage] = useState<Page | null>(null);
+  const [error, setError] = useState('');
+  const [gone, setGone] = useState('');
+  const [text, setText] = useLocalState(`rs.aiDraft.${id}`, '');
+  const [asked, setAsked] = useState<string[] | null>(null);
+  const [withCue, setWithCue] = useLocalState('rs.aiCue', true);
+  const [sending, setSending] = useState(false);
+  const [settings, setSettings] = useState<Setup | null>(null);
+  const [removing, setRemoving] = useState<MessageView | null>(null);
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const { context, cueId, control } = useReads(story);
+  const online = useOnline(), mobile = useIsMobile(), tail = useTail();
+  const url = `/api/ai-threads/${id}`;
+  const take = useCallback((next: Page, whole = true) => setPage((now) => {
+    if (whole || !now) return next;
+    const fresh = new Map(next.messages.map((m) => [m.id, m]));
+    const kept = now.messages.map((m) => { const f = fresh.get(m.id); fresh.delete(m.id); return f ?? m; });
+    return { ...next, refs: { ...now.refs, ...next.refs }, messages: [...kept, ...fresh.values()].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)) };
+  }), []);
+  const { reload } = ai;
+  useEffect(() => {
+    void api<Page>('GET', url).then((p) => { take(p); reload(); }, (e) => { if (e.status === 404) setGone('This thread is no longer there.'); else setError(errorText(e)); });
+  }, [url, take, reload]);
+
+  const answering = page?.messages.some(pending) ?? false, since = page?.now;
+  useEffect(() => {
+    if (!since) return;
+    let over = false;
+    const t = window.setTimeout(async function again(): Promise<void> {
+      if (over) return;
+      if (document.hidden || !online) { window.setTimeout(() => void again(), 3000); return; }
+      try { const p = await api<Page>('GET', `${url}?since=${encodeURIComponent(since)}`); if (!over) take(p, false); } catch { if (!over) window.setTimeout(() => void again(), 5000); }
+    }, answering ? 900 : 6000);
+    return () => { over = true; window.clearTimeout(t); };
+  }, [since, answering, url, take, online]);
+  useEffect(() => { if (page && !answering) reload(); }, [answering]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { tail.follow(); }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const act = async (fn: () => Promise<unknown>, stick = false): Promise<boolean> => { try { if (stick) tail.stick(); const p = await fn(); if (p && (p as Page).thread) take(p as Page); return true; } catch (e) { setError(errorText(e)); return false; } };
+  // Asked next: whoever was asked last here, at first the whole team; the person's own choice goes before both.
+  const last = page?.messages.filter((m) => m.kind === 'assistant' && !m.movedAt).at(-1)?.promptId;
+  const usual = page ? (last ? page.messages.filter((m) => m.promptId === last).map((m) => m.assistantId!) : page.thread.assistantIds) : [];
+  const to = (asked ?? usual).filter((x) => assistants.some((a) => a.id === x));
+  const estimate = useEstimate(`${url}/estimate`, { text, to, context, n: page?.messages.length }, !!page && !answering && to.length > 0);
+  const broken = assistants.find((a) => to.includes(a.id) && a.problem);
+  const send = async () => {
+    const t = text.trim();
+    if (!t || sending || !online || (to.length > 0 && (answering || broken))) return;
+    setSending(true);
+    if (await act(() => api('POST', `${url}/messages`, { text: t, to, context, focusCueId: withCue && cueId ? cueId : undefined }), true)) { setText(''); ai.reload(); }
+    setSending(false);
+  };
+  const events = useMemo(() => (page?.made ?? []).map((m) => ({ ...m, event: true as const })), [page?.made]);
+  if (gone) return <div className="panel-body"><p className="muted">{gone}</p><button type="button" onClick={onBack}>Back</button></div>;
+  if (!page) return <div className="panel-body"><Message text={error} onClose={onBack} />{!error && <p className="muted small">Loading…</p>}</div>;
+  const t = page.thread, lead = assistants.find((a) => a.id === t.leadId), spent = spentOn(page.messages), from = t.from;
+  const canStop = (m: MessageView) => page.canRemoveAll || page.canSetUp || page.messages.find((x) => x.id === m.promptId)?.userId === meId;
+  const canRemove = (m: MessageView) => page.canRemoveAll || (m.kind === 'user' ? m.userId : page.messages.find((x) => x.id === m.promptId)?.userId) === meId;
+  const team = assistants.filter((a) => t.assistantIds.includes(a.id)), others = assistants.filter((a) => !t.assistantIds.includes(a.id));
+  const flip = (x: string) => setAsked(to.includes(x) ? to.filter((y) => y !== x) : [...to, x]);
+  const menu: MenuItem[] = [
+    ...(page.canSetUp ? [{ label: 'Name, assistants, lead…', onClick: () => setSettings({ title: t.title ?? '', assistantIds: t.assistantIds, leadId: t.leadId, prompt: t.prompt ?? '' }) } as MenuItem] : []),
+    { label: 'New thread from messages…', onClick: () => setPicked([]) },
+  ];
+  const items = [...page.messages.map((m) => ({ ...m, event: false as const })), ...events].sort((a, b) => a.at.localeCompare(b.at));
+  return (
+    <div className="ai-chat">
+      <header>
+        <button type="button" className="linklike" aria-label="Back to the threads" onClick={onBack}>←</button>
+        <div className="ai-row-name"><b>{threadName(t)}</b>
+          <span className="muted small">{lead ? <span className="ai-who"><LeadIcon />{lead.nickname} leads</span> : 'You all lead'}{t.cueIds.length > 0 && ` · about ${plural(t.cueIds.length, 'cue')}`}{t.noteId && ' · from a note'}
+            {from ? <> · <button type="button" className="linklike small" onClick={() => ('threadId' in from ? ai.open(from.threadId) : onChat(from.assistantId))}>{'threadId' in from ? 'from another thread' : 'from your private chat'}</button></> : t.origin === 'private' && ' · from a private chat'}</span></div>
+        {spent && <span className="muted small ai-num" title="What this thread cost so far">{spent}</span>}
+        <MenuButton className="more show" title="Thread" items={menu}>⋯</MenuButton>
+      </header>
+      <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
+        {items.map((m) => {
+          if (m.event) return <button key={m.id} type="button" className="ai-event small" onClick={() => ai.open(m.id)}>New thread from here: {m.title || 'open it'}</button>;
+          const bot = m.assistantId ? page.assistants[m.assistantId] : undefined, mine = m.kind === 'user' && m.userId === meId;
+          const who = bot ? bot.nickname : m.kind === 'user' ? (mine ? 'You' : page.people[m.userId ?? ''] ?? 'Someone who left') : 'Assistant';
+          if (m.removed) return <div key={m.id} className="ai-topic plain">A message by {who === 'You' ? 'you' : who} was removed</div>;
+          const chosen = picked?.includes(m.id);
+          return (
+            <article key={m.id} className={`ai-msg ${m.kind}${mine ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} style={bot ? ({ '--c': bot.colour } as CSSProperties) : undefined}
+              onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
+              <div className="ai-by small">
+                {picked && <input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" />}
+                {bot && <Dot colour={bot.colour} />}<b>{who}</b>{m.asLead && <LeadIcon />}<span className="muted" title={formatDateTime(m.movedAt ?? m.at)}>{ago(m.movedAt ?? m.at)}</span>
+                {!picked && !pending(m) && canRemove(m) && <MenuButton className="more show" title="Message" items={[{ label: 'Remove…', danger: true, onClick: () => setRemoving(m) }]}>⋯</MenuButton>}</div>
+              <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div>
+                : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} waiting={m.asLead ? 'Waiting for the others…' : 'Waiting…'} />}</div>
+              {m.kind === 'assistant' && !picked && <Foot m={m} onStop={canStop(m) ? () => void act(() => api('POST', `/api/ai-messages/${m.id}/stop`, {})) : undefined}
+                onRetry={answering || bot?.removed ? undefined : () => void act(async () => { await api('POST', `/api/ai-messages/${m.id}/retry`, {}); return api('GET', url); }, true)} />}
+            </article>);
+        })}
+      </div>
+      {picked ? <PickedBar n={picked.length} onCancel={() => setPicked(null)} onStart={() => { const ids = page.messages.filter((m) => picked.includes(m.id)).map((m) => m.id); setPicked(null); ai.start({ messageIds: ids, assistantIds: t.assistantIds, about: plural(ids.length, 'message') }); }} /> : (
+      <form className="ai-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <Message text={error} onClose={() => setError('')} />
+        {broken && <p className="ai-problem small">{broken.nickname}: {broken.problem}</p>}
+        {!online && <p className="muted small">Threads need a connection to the server.</p>}
+        <div className="ai-chips" role="group" aria-label="Who answers">{team.map((a) => <Chip key={a.id} a={a} lead={a.id === t.leadId} on={to.includes(a.id)} onClick={() => flip(a.id)} />)}
+          {others.filter((a) => to.includes(a.id)).map((a) => <Chip key={a.id} a={a} on onClick={() => flip(a.id)} />)}
+          {others.some((a) => !to.includes(a.id)) && <MenuButton className="ai-chip" title="Invite another assistant" items={others.filter((a) => !to.includes(a.id)).map((a) => ({ label: a.nickname, hint: a.model?.name, onClick: () => flip(a.id) }))}>+</MenuButton>}</div>
+        <textarea rows={3} maxLength={30000} value={text} aria-label="Message to the thread" placeholder={to.length ? 'Ask, or say what should change' : 'Write a comment for everyone here'} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+        {to.length > 0 && <div className="ai-options small">{control}<label title="Tells the assistants which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> Current cue</label></div>}
+        <div className="ai-send"><span className="small muted" title={estimate.each.map((x) => `${assistants.find((a) => a.id === x.assistantId)?.nickname}: ${rangeText([x])}`).join('\n') || undefined}>{to.length ? (answering ? 'You can send a comment meanwhile: choose nobody.' : estimate.text) : 'A comment costs nothing.'}</span>
+          <button className="primary" disabled={!text.trim() || sending || !online || (to.length > 0 && (answering || !!broken))}>{to.length ? `Ask ${to.length === 1 ? assistants.find((a) => a.id === to[0])!.nickname : to.length}` : 'Comment'}</button></div>
+      </form>)}
+      {settings && <Dialog title="This thread" wide onClose={() => setSettings(null)}>
+        <form className="ai-form" onSubmit={(e) => { e.preventDefault(); void act(() => api('PATCH', url, settings)).then((ok) => { if (ok) { setSettings(null); setAsked(null); ai.reload(); } }); }}>
+          <SetupFields value={settings} onChange={setSettings} assistants={assistants} />
+          <div className="row end"><button type="button" onClick={() => setSettings(null)}>Cancel</button><button className="primary">Save</button></div></form></Dialog>}
+      {removing && <Confirm title="Remove message" danger confirmLabel="Remove" message="Remove this message for everyone? A trace stays, and the assistants no longer read it. This cannot be undone."
+        onConfirm={async () => { await act(() => api('DELETE', `/api/ai-messages/${removing.id}`)); }} onClose={() => setRemoving(null)} />}
+    </div>);
+}
+
+export function PickedBar({ n, onStart, onCancel }: { n: number; onStart: () => void; onCancel: () => void }) {
+  return <div className="ai-composer ai-picked"><span className="small muted">{n ? `${plural(n, 'message')} chosen` : 'Choose the messages to take along'}</span>
+    <button type="button" onClick={onCancel}>Cancel</button><button type="button" className="primary" disabled={!n} onClick={onStart}>Start a thread</button></div>;
+}
+
+/** Under a note in the Notes panel: its thread, or a way to start one. */
+export function NoteThread({ noteId, about }: { noteId: string; about: string }) {
+  const ai = useAi(), have = ai.byNote.get(noteId);
+  if (!ai.on) return null;
+  return have ? <ThreadMark threads={have} words /> : <button type="button" className="linklike small" onClick={() => ai.start({ noteId, about })}>Start a thread</button>;
+}

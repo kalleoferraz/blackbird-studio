@@ -14,6 +14,7 @@ import { CharacterVoice } from './CharacterVoice.tsx';
 import { usePerms } from './permissions.tsx';
 import { FlagIcon, FlaggedPanel } from './Flagged.tsx';
 import { AssistantsPanel } from './Assistants.tsx';
+import { useAi } from './aiThreads.tsx';
 
 export type RightTab = 'assistants' | 'characters' | 'flagged' | 'library' | 'notes';
 
@@ -218,7 +219,9 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
     }).catch(() => undefined);
   };
   const [storedTab, setTab] = useLocalState<RightTab>('rs.rightTab', 'characters');
-  const assists = perms.can('assistants.use');
+  const assists = perms.can('assistants.use'), ai = useAi();
+  // A thread asked for from a cue or a note.
+  useEffect(() => { if (ai.request && Date.now() - ai.request.n < 3000 && !mobileTab) { setTab('assistants'); onFold?.(false); } }, [ai.request?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const tab = mobileTab ?? (storedTab === 'assistants' && !assists ? 'characters' : storedTab);
   // Looked at again whenever the tab changes, so a placeholder uploaded in the Library shows when you come back here.
   useEffect(loadPlaceholder, [projectId, tab]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -237,13 +240,13 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
         </div>)}
       <div className="tabs">
         {onFold && <button type="button" className="fold" aria-label="Collapse the right panel" title="Collapse" onClick={() => onFold(true)}><ChevronIcon right /></button>}
-        {assists && <button className={tab === 'assistants' ? 'on' : ''} onClick={() => setTab('assistants')}>Assistants</button>}
+        {assists && <button className={tab === 'assistants' ? 'on' : ''} onClick={() => setTab('assistants')}>Assistants{ai.unread > 0 && <span className="ai-new-dot" title={`${ai.unread} thread${ai.unread === 1 ? '' : 's'} with something new`} />}</button>}
         <button className={tab === 'characters' ? 'on' : ''} onClick={() => { setTab('characters'); if (editor) onCloseEditor(); }}>Characters</button>
         <button className={tab === 'flagged' ? 'on' : ''} onClick={() => setTab('flagged')}>Flagged</button>
         <button className={tab === 'library' ? 'on' : ''} onClick={() => setTab('library')}>Library</button>
         <button className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>Notes</button>
       </div>
-      {tab === 'assistants' && !folded && <AssistantsPanel projectId={projectId} story={story} edition={edition ?? null} onOpenPart={onOpenPart} onIntegrations={onIntegrations} />}
+      {tab === 'assistants' && !folded && <AssistantsPanel projectId={projectId} meId={meId} story={story} edition={edition ?? null} onOpenPart={onOpenPart} onIntegrations={onIntegrations} />}
       {tab === 'flagged' && <FlaggedPanel editionId={edition?.id ?? null} characters={allCharacters} story={story} onOpenCue={(c) => onOpenCue(c as FileCue)} />}
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}
         request={noteRequest} onChanged={onNotesChanged} onError={onError} />}

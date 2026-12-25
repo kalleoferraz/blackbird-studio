@@ -18,6 +18,7 @@ import { foldKey } from '../../src/shared/documents.ts';
 import { ScriptColumn } from './ScriptColumn.tsx';
 import { ChevronIcon, PageIcon, QuillIcon } from './icons.tsx';
 import { PlaceholderContext } from './characterArt.tsx';
+import { AiContext, PickBar, useAiThreads } from './aiThreads.tsx';
 import { RightPanel, type CharacterDialogState } from './RightPanel.tsx';
 import { ShowFileContext, type FileRef } from './TakeInfo.tsx';
 import type { LibFocus } from './Library.tsx';
@@ -624,6 +625,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       try { await api('POST', `/api/notes/${noteId}/done`, { done }); await loadNotes(); void loadProject(); } catch (e) { setError(errorText(e)); }
     },
     show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, perms, loadNotes, loadProject, showView, online]);
+  const ai = useAiThreads(projectId, editionNow ?? null, perms.can('assistants.use'), () => showView('assistants'));
   // The views, their places and scroll positions are saved in the browser.
   const saveViews = useRef(() => undefined as void);
   saveViews.current = () => {
@@ -716,6 +718,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     <ContentSink.Provider value={(c) => { if (segmentsRef.current[c.segment.id]) onContent(c, false); else refreshAfterEdit(); }}>
     <LibPlayContext.Provider value={playLib}>
     <NotesContext.Provider value={notesInfo}>
+    <AiContext.Provider value={ai}>
     <PlaceholderContext.Provider value={placeholder}>
     <div className={'script' + (isMobile && landscape ? ' m-land' : '') + (isMobile && landscape && fullTimeline && transport ? ' tl-on' : '')}>
       {isMobile ? (
@@ -831,6 +834,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
               groups={documents} readOnly={!perms.can('documents.edit')} notes={notes} story={story} onGroups={setDocuments} onOpenDocument={openDocument}
               spot={spot?.docId === t.docId ? spot : null} onLive={onLive} onDirty={markDirty} onSaved={() => { void loadProject(); void loadNotes(); void loadDocuments(); }} />
           ))}
+          <PickBar />
           {splitOn && groups.slice(1).map((_, i) => <ColumnDivider key={i} at={i + 1} onChange={setShares} />)}
         </div>
         <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} sceneCast={sceneCast} readOnly={!!readOnly} edition={editions.find((e) => e.id === editionNow) ?? null}
@@ -855,6 +859,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         onSaved={() => { void loadNotes(); void loadProject(); }} />}
     </div>
     </PlaceholderContext.Provider>
+    </AiContext.Provider>
     </NotesContext.Provider>
     </LibPlayContext.Provider>
     </ContentSink.Provider>

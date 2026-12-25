@@ -1,3 +1,4 @@
+import { ThreadMark, useAi } from './aiThreads.tsx';
 import { REVIEW_LABEL, stronger, type Review } from '../../src/shared/review.ts';
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
 import { ExportIcon, SplitIcon } from './icons.tsx';
@@ -202,7 +203,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   const nav = useNav();
   const capture = useCapture();
   const record = capture ? (afterId: string | null) => capture.record(seg.id, afterId) : undefined;
-  const notes = useNotes();
+  const notes = useNotes(), ai = useAi();
   const sceneRole = usePerms().role;
   const sceneStaff = sceneRole === 'author' || sceneRole === 'editor';
   const isMobile = useIsMobile();
@@ -214,6 +215,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   const menu: MenuItem[] = [
     { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
+    ...(ai.on ? [{ label: 'Start a thread…', disabled: !seg.cues.length || !online, onClick: () => ai.start({ cueIds: seg.cues.map((c) => c.id), about: `scene “${seg.label || index + 1}”` }) } as MenuItem] : []),
     // The bars between cues add a scene below; a phone has no bars, and its menu adds one above.
     ...(isMobile ? [{ label: 'Add scene above', onClick: () => addScene({ beforeSceneId: seg.id }) } as MenuItem] : []),
     { label: 'Hide scene', checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },
@@ -360,7 +362,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
   const transcribing = !!capture?.transcribing.has(cue.id);
   const uploading = useCueUpload(cue.id);
   const voice = useVoiceStatus();
-  const notes = useNotes();
+  const notes = useNotes(), ai = useAi();
   const perms = usePerms();
   // Authors, editors and the edition's translators mark translations done; to everyone else the mark only informs.
   const translates = perms.role === 'author' || perms.role === 'editor' || perms.role === 'translator';
@@ -638,6 +640,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
       {isNow && <span className="progress" style={{ height: `${shown / 10}%` }} />}
       <span className={'strip' + (black ? ' black' : '') + (isNarr ? ' dotted' : '')} style={isNarr ? { borderColor: colour } : { background: colour }} />
       {isNarr && <svg className="ntail" viewBox="0 0 14 22" aria-hidden="true"><path className="fill" d="M14 0 1.5 11 14 22Z" /><path className="edge" d="M14 .5 1.5 11 14 21.5" /></svg>}
+      {ai.picked && !drafting && <label className="cue-pick" title="For a thread with assistants" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={ai.picked.has(cue.id)} onChange={() => ai.pick(cue.id)} aria-label="Choose this cue" /></label>}
       {cue.type !== 'speech' && <span className="cue-icon" style={{ color: black ? '#8a7d76' : colour }} aria-hidden="true"><TypeIcon type={cue.type} /></span>}
       {cue.type === 'speech' && character && !character.isNarrator && <CueFace character={character} colour={black ? '#8a7d76' : colour} onOpen={onOpenCharacter ? () => onOpenCharacter(character) : undefined} />}
       <div className="cue-main">
@@ -691,6 +694,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
             {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
               { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
               ...(notes.readOnly ? [] : [{ label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) } as MenuItem]),
+              ...(ai.on ? [{ label: 'Start a thread…', disabled: !online, onClick: () => ai.start({ cueIds: [cue.id], about: 'this cue' }) } as MenuItem, { label: ai.picked?.has(cue.id) ? 'Unselect for a thread' : 'Select for a thread', onClick: () => ai.pick(cue.id) } as MenuItem] : []),
               ...(canFlag ? [{ label: review ? `Flag: ${REVIEW_LABEL[review]}` : 'Flag to review', sub: (close: () => void) => <MenuList items={markItems} onDone={close} /> } as MenuItem] : []),
               ...(around && isMobile && !readOnly ? [ 
                 { label: 'Add cue above', onClick: around.above } as MenuItem,
@@ -716,7 +720,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
             <MenuButton className="type-btn" items={typeMenu} title={TYPE_LABEL[cue.type]}><TypeIcon type={cue.type} /></MenuButton>}
         </div>
         <div className="side-row side-bot">
-          {!editing && !drafting && place && <div className="tag-row"><CueNoteIcons cueId={cue.id} segmentId={place.segmentId} sceneId={place.sceneId} chapterId={place.chapterId} /></div>}
+          {!editing && !drafting && place && <div className="tag-row"><CueNoteIcons cueId={cue.id} segmentId={place.segmentId} sceneId={place.sceneId} chapterId={place.chapterId} />{ai.on && <ThreadMark threads={ai.byCue.get(cue.id)} />}</div>}
           <div className={'times' + (showAudio ? ' with-audio' : '')}>
             <span className="start" title="Start within the scene">{formatClock(cue.startMs)}</span>
             <div className="len-row">
