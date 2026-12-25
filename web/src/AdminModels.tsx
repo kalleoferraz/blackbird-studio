@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CURRENCIES, LLM_PROVIDERS, MODEL_SUGGESTIONS, PRICES_READ, formatMoney, llmProviderName, type Currency, type LlmProviderId, type Price, type Rates } from '../../src/shared/llm.ts';
 import type { DatedPrice, ModelView } from '../../src/server/models.ts';
+import type { OpenRouterModel } from '../../src/llm/openrouter.ts';
 import { api } from './api.ts';
 import { Confirm, Dialog, Message, errorText } from './ui.tsx';
 
@@ -92,6 +93,11 @@ function AddModel({ have, onClose, onSaved }: { have: ModelView[]; onClose: () =
     setModel(s.model); setName(s.name); setContext(show(s.contextTokens)); setOutput(show(s.maxOutput));
     setPrice(priceText(s.prices.find((p) => !p.from) ?? s.prices[0])); setLater(s.prices.filter((p) => p.from));
   };
+  // OpenRouter has hundreds of models: they are searched in its public list, which also gives the prices.
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<OpenRouterModel[] | null>(null);
+  const search = async () => { setError(''); try { setFound((await api<{ models: OpenRouterModel[] }>('GET', `/api/admin/models/openrouter?q=${encodeURIComponent(q)}`)).models); } catch (e) { setError(errorText(e)); } };
+  const take = (m: OpenRouterModel) => { setModel(m.model); setName(m.name); setContext(show(m.contextTokens)); setOutput(show(m.maxOutput)); setPrice(priceText(m.price)); setLater([]); setFound(null); };
   const save = async () => {
     try {
       await api('POST', '/api/admin/models', { provider, model, name, contextTokens: num(context), maxOutput: num(output),
@@ -106,6 +112,11 @@ function AddModel({ have, onClose, onSaved }: { have: ModelView[]; onClose: () =
           <label>Provider<select value={provider} onChange={(e) => { setProvider(e.target.value as LlmProviderId); setLater([]); }}>{LLM_PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           {known.length > 0 && <label>Fill in a known model<select value="" onChange={(e) => fill(e.target.value)}><option value="">Choose…</option>{known.map((s) => <option key={s.model} value={s.model}>{s.name}</option>)}</select></label>}
         </div>
+        {provider === 'openrouter' && <>
+          <div className="row"><input placeholder="Search OpenRouter's models" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void search(); } }} />
+            <button type="button" onClick={() => void search()}>Search</button></div>
+          {found && <div className="found">{found.map((m) => <div key={m.model} className="row"><span className="grow">{m.name} <span className="muted small">{formatMoney(m.price.input, 'USD')} in, {formatMoney(m.price.output, 'USD')} out</span></span><button type="button" onClick={() => take(m)}>Use</button></div>)}{!found.length && <p className="muted">No model found.</p>}</div>}
+        </>}
         <div className="rate-fields">
           <label>Model, as the provider writes it<input value={model} required onChange={(e) => setModel(e.target.value)} placeholder={known[0]?.model} autoComplete="off" /></label>
           <label>Name shown<input value={name} required maxLength={100} onChange={(e) => setName(e.target.value)} /></label>

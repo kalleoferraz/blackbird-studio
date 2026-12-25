@@ -5,7 +5,10 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { Anthropic } from '../src/llm/anthropic.js';
-import type { AskRequest, Turn } from '../src/llm/types.js';
+import { Google } from '../src/llm/google.js';
+import { OpenAi, takesMarks } from '../src/llm/openai.js';
+import { OpenRouter, openRouterModels } from '../src/llm/openrouter.js';
+import type { Answer, AskRequest, Turn } from '../src/llm/types.js';
 
 let server: Server, url = '';
 let seen: { url: string; headers: Record<string, any>; body: any }[] = [];
@@ -123,5 +126,137 @@ describe('Claude', () => {
   it('can be stopped', async () => {
     next.events = [...answer, ...end('end_turn')];
     await assert.rejects(claude().ask(ask({ signal: AbortSignal.abort() })), (e: any) => e.code === 'llm_stopped');
+  });
+});
+
+const stable = [{ text: 'General.' }, { text: 'Script.', cache: true }, { text: 'You are Quill.', cache: true }];
+const followUp = (a: Answer): Turn[] => [{ role: 'user', text: 'Olá' }, { role: 'assistant', text: a.text, calls: a.calls, raw: a.raw }, { role: 'tool', results: a.calls.map((c) => ({ id: c.id, name: c.name, text: 'ok' })) }];
+
+describe('OpenAI', () => {
+  const gpt = () => new OpenAi('k2', url);
+  const done = (output: unknown[], more: object = {}) => ({ type: 'response.completed', response: { output, usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 700, cache_write_tokens: 200 }, output_tokens: 50, output_tokens_details: { reasoning_tokens: 30 } }, ...more } });
+  const said = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Sim.' }] };
+
+  it('stores nothing there, marks the stable parts on models that take marks, and splits the tokens', async () => {
+    next.events = [{ type: 'response.output_text.delta', delta: 'Sim.' }, done([said])];
+    const a = await gpt().ask(ask({ model: 'gpt-6.2-sol', system: stable, cacheKey: 'p1' }));
+    const b = seen[0]!.body;
+    assert.equal(seen[0]!.headers.authorization, 'Bearer k2');
+    assert.equal(b.store, false);
+    assert.equal(b.prompt_cache_key, 'p1');
+    assert.deepEqual(b.input[0].content.map((c: any) => !!c.prompt_cache_breakpoint), [false, true, true]);
+    assert.equal(a.text, 'Sim.');
+    assert.deepEqual(a.usage, { input: 100, cached: 700, cacheWrite: 200, output: 50, reasoning: 30, webSearches: 0 });
+    next.events = [done([said])];
+    await gpt().ask(ask({ model: 'gpt-5.5', system: stable }));
+    assert.ok(!JSON.stringify(seen[1]!.body).includes('prompt_cache_breakpoint'));
+    assert.deepEqual(['gpt-5.6-sol', 'gpt-6-luna', 'gpt-10', 'gpt-4.1', 'o3'].map(takesMarks), [true, true, true, false, false]);
+  });
+
+  it('gives hidden reasoning back with the result of a tool', async () => {
+    const thought = { type: 'reasoning', encrypted_content: 'xyz' }, made = { type: 'function_call', call_id: 'c1', name: 'edit_cue', arguments: '{"ref":"c4"}' };
+    next.events = [done([thought, made])];
+    const a = await gpt().ask(ask({ tools: [TOOL] }));
+    assert.equal(a.stop, 'tools');
+    assert.deepEqual(a.calls, [{ id: 'c1', name: 'edit_cue', args: { ref: 'c4' } }]);
+    next.events = [done([said])];
+    await gpt().ask(ask({ turns: followUp(a) }));
+    assert.deepEqual(seen[1]!.body.input.slice(2), [thought, made, { type: 'function_call_output', call_id: 'c1', output: 'ok' }]);
+  });
+
+  it('reads cut, refused, failed and interrupted answers', async () => {
+    next.events = [{ ...done([said], { incomplete_details: { reason: 'max_output_tokens' } }), type: 'response.incomplete' }];
+    assert.equal((await gpt().ask(ask())).stop, 'length');
+    next.events = [done([{ type: 'message', content: [{ type: 'refusal', refusal: 'No.' }] }])];
+    assert.equal((await gpt().ask(ask())).stop, 'refused');
+    next.events = [{ type: 'response.failed', response: { error: { code: 'server_error', message: 'x' } } }];
+    await assert.rejects(gpt().ask(ask()), (e: any) => e.code === 'llm_failed');
+    next.events = [{ type: 'response.output_text.delta', delta: 'Si' }];
+    await assert.rejects(gpt().ask(ask()), (e: any) => e.code === 'llm_unreachable');
+    next = { status: 429, json: { error: { message: 'You exceeded your current quota' } } };
+    await assert.rejects(gpt().check(), (e: any) => e.code === 'llm_no_credit');
+    next = { json: { input_tokens: 12 } };
+    assert.equal(await gpt().count(ask()), 12);
+  });
+});
+
+describe('Gemini', () => {
+  const gemini = () => new Google('k3', url);
+  const chunk = (parts: unknown[], more: object = {}) => ({ candidates: [{ content: { role: 'model', parts }, ...more }] });
+  const usageMetadata = { promptTokenCount: 1000, cachedContentTokenCount: 600, candidatesTokenCount: 20, thoughtsTokenCount: 80 };
+
+  it('puts the pieces together and counts reasoning as output', async () => {
+    next.events = [chunk([{ text: 'hm', thought: true }]), chunk([{ text: 'Tal' }]), { ...chunk([{ text: 'vez.' }], { finishReason: 'STOP' }), usageMetadata }];
+    const a = await gemini().ask(ask({ model: 'gemini-x' }));
+    assert.equal(seen[0]!.url, '/v1beta/models/gemini-x:streamGenerateContent?alt=sse');
+    assert.equal(seen[0]!.headers['x-goog-api-key'], 'k3');
+    assert.equal(a.text, 'Talvez.');
+    assert.equal(a.stop, 'end');
+    assert.deepEqual(a.usage, { input: 400, cached: 600, cacheWrite: 0, output: 100, reasoning: 80, webSearches: 0 });
+  });
+
+  it('gives the signature back with the call, and the result by name', async () => {
+    const made = { functionCall: { name: 'edit_cue', args: { ref: 'c4' } }, thoughtSignature: 'sig' };
+    next.events = [chunk([made], { finishReason: 'STOP' })];
+    const a = await gemini().ask(ask({ tools: [TOOL] }));
+    assert.equal(a.stop, 'tools');
+    next.events = [chunk([{ text: 'ok' }], { finishReason: 'STOP' })];
+    await gemini().ask(ask({ turns: followUp(a) }));
+    assert.deepEqual(seen[1]!.body.contents.slice(1), [{ role: 'model', parts: [made] }, { role: 'user', parts: [{ functionResponse: { name: 'edit_cue', response: { result: 'ok' } } }] }]);
+  });
+
+  it('reads blocked and interrupted answers and a wrong key', async () => {
+    next.events = [{ promptFeedback: { blockReason: 'SAFETY' } }];
+    assert.equal((await gemini().ask(ask())).stop, 'refused');
+    next.events = [chunk([{ text: 'x' }])];
+    await assert.rejects(gemini().ask(ask()), (e: any) => e.code === 'llm_unreachable');
+    next = { status: 400, json: { error: { message: 'API key not valid. Please pass a valid API key.' } } };
+    await assert.rejects(gemini().check(), (e: any) => e.code === 'llm_key_invalid');
+    next = { json: { totalTokens: 7 } };
+    assert.equal(await gemini().count(ask({ model: 'g' })), 7);
+    assert.equal(seen.at(-1)!.body.generateContentRequest.model, 'models/g');
+  });
+});
+
+describe('OpenRouter', () => {
+  const router = () => new OpenRouter('k4', url);
+  const usage = { prompt_tokens: 1000, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 700, cache_write_tokens: 200 }, completion_tokens_details: { reasoning_tokens: 5 }, cost: 0.0123 };
+
+  it('asks only providers that do not train on prompts, and takes the cost it reports', async () => {
+    next.events = [{ choices: [{ delta: { content: 'Oi' } }] }, { choices: [{ delta: { content: '!' }, finish_reason: 'stop' }] }, { choices: [], usage }, '[DONE]'];
+    const a = await router().ask(ask());
+    assert.equal(seen[0]!.body.provider.data_collection, 'deny');
+    assert.equal(a.text, 'Oi!');
+    assert.deepEqual(a.charged, { currency: 'USD', amount: 0.0123 });
+    assert.deepEqual(a.usage, { input: 100, cached: 700, cacheWrite: 200, output: 50, reasoning: 5, webSearches: 0 });
+    assert.equal(await router().count(), null);
+  });
+
+  it('puts streamed tool calls and reasoning together and gives them back', async () => {
+    next.events = [
+      { choices: [{ delta: { reasoning_details: [{ type: 'reasoning.text', index: 0, text: 'a' }] } }] }, { choices: [{ delta: { reasoning_details: [{ type: 'reasoning.text', index: 0, text: 'b', signature: 's' }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 't9', function: { name: 'edit_cue', arguments: '{"re' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'f":"c4"}' } }] }, finish_reason: 'tool_calls' }] }];
+    const a = await router().ask(ask({ tools: [TOOL] }));
+    assert.deepEqual(a.calls, [{ id: 't9', name: 'edit_cue', args: { ref: 'c4' } }]);
+    next.events = [{ choices: [{ delta: { content: 'x' }, finish_reason: 'stop' }] }];
+    await router().ask(ask({ turns: followUp(a) }));
+    const m = seen[1]!.body.messages;
+    assert.deepEqual(m[2].reasoning_details, [{ type: 'reasoning.text', index: 0, text: 'ab', signature: 's' }]);
+    assert.deepEqual(m[3], { role: 'tool', tool_call_id: 't9', name: 'edit_cue', content: 'ok' });
+  });
+
+  it('reads an error inside the answer', async () => {
+    next.events = [{ choices: [{ delta: { content: 'x' } }] }, { error: { code: 402, message: 'Insufficient credits' }, choices: [] }];
+    await assert.rejects(router().ask(ask()), (e: any) => e.code === 'llm_no_credit');
+  });
+
+  it('lists its models with prices per million', async () => {
+    next.json = { data: [
+      { id: 'a/b', name: 'A: B', context_length: 1000, top_provider: { max_completion_tokens: 100 }, supported_parameters: ['tools'], pricing: { prompt: '0.000002', completion: '0.00001', input_cache_read: '0.0000001', overrides: [{ min_prompt_tokens: 200000, prompt: '0.000004' }] } },
+      { id: 'no/tools', supported_parameters: [], pricing: { prompt: '1', completion: '1' } }] };
+    const l = await openRouterModels(url);
+    assert.equal(l.length, 1);
+    assert.deepEqual([l[0]!.price.input, l[0]!.price.cached, l[0]!.price.output, l[0]!.price.longFrom, l[0]!.price.long!.input, l[0]!.price.long!.output], [2, 0.1, 10, 200000, 4, 10]);
   });
 });

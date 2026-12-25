@@ -4,6 +4,7 @@ import { withDb, inTransaction, type Q } from '../db/client.js';
 import { isDuplicateKey } from '../auth/accounts.js';
 import { newUlid } from '../db/ids.js';
 import { llmModel, llmPrice } from '../db/schema.js';
+import { openRouterModels } from '../llm/openrouter.js';
 import { CURRENCIES, isLlmProvider, type Currency, type LlmProviderId, type Price, type Rates } from '../shared/llm.js';
 import { checkId } from './access.js';
 import { authenticate, requireAdmin } from './auth-routes.js';
@@ -80,6 +81,13 @@ export function registerModelRoutes(app: FastifyInstance): void {
   const oneOf = async (id: string) => (await withDb((db) => listModels(db))).find((m) => m.id === id);
 
   app.get('/api/admin/models', admin, async () => ({ models: await withDb((db) => listModels(db)) }));
+
+  // OpenRouter's public list with its prices, for the form; `q`: part of the name.
+  app.get('/api/admin/models/openrouter', admin, async (request) => {
+    const words = String((request.query as { q?: string }).q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+    const all = await openRouterModels();
+    return { models: all.filter((m) => words.every((w) => `${m.model} ${m.name}`.toLowerCase().includes(w))).slice(0, 20) };
+  });
 
   app.post('/api/admin/models', admin, async (request, reply) => {
     const b = asBody(request.body);
