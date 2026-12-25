@@ -1,0 +1,58 @@
+import type { Currency, LlmProviderId, Usage } from '../shared/llm.js';
+
+/**
+ * One way to talk to every AI provider (Bible, decision log 2026-12-25). Each adapter translates this to its provider's
+ * API and the answer back; nothing else in the app knows which provider answers.
+ */
+
+/** A part of the instructions. `cache`: up to here the text stays the same between prompts and is worth keeping in the provider's cache. */
+export interface SystemPart { text: string; cache?: boolean }
+
+export interface ToolCall { id: string; name: string; args: unknown }
+/** A tool the model may call; `schema` is a JSON Schema object. */
+export interface Tool { name: string; description: string; schema: Record<string, unknown> }
+
+/**
+ * A turn as the provider wrote it, given back unchanged within one prompt: the providers sign their hidden reasoning and
+ * refuse a tool's result without it. Only the adapter that wrote it reads it.
+ */
+export interface RawTurn { provider: LlmProviderId; content: unknown }
+
+export type Turn =
+  | { role: 'user'; text: string }
+  | { role: 'assistant'; text: string; calls?: ToolCall[]; raw?: RawTurn }
+  /** The results of all calls of the turn before, in their order. */
+  | { role: 'tool'; results: { id: string; name: string; text: string; failed?: boolean }[] };
+
+export interface AskRequest {
+  model: string;
+  system: SystemPart[];
+  turns: Turn[];
+  tools?: Tool[];
+  /** The most tokens the answer may take, hidden reasoning included. */
+  maxOutput: number;
+  /** Prompts with the same key share their beginning (OpenAI routes them to the same cache by it). */
+  cacheKey?: string;
+  /** Called with each piece of the answer's text as it arrives. */
+  onText?: (piece: string) => void;
+  signal?: AbortSignal;
+}
+
+export interface Answer {
+  text: string;
+  calls: ToolCall[];
+  /** `end`: finished; `tools`: waits for the results of `calls`; `length`: cut off at maxOutput or the context's end; `refused`: the provider declined. */
+  stop: 'end' | 'tools' | 'length' | 'refused';
+  usage: Usage;
+  /** What the provider itself says it charged (OpenRouter); otherwise the price list decides. */
+  charged?: { currency: Currency; amount: number };
+  raw: RawTurn;
+}
+
+export interface LlmClient {
+  /** Throws an HttpError when the key does not work. Costs nothing. */
+  check(): Promise<void>;
+  ask(request: AskRequest): Promise<Answer>;
+  /** The size of a prompt in tokens; null when the provider cannot count. Costs nothing. */
+  count(request: Pick<AskRequest, 'model' | 'system' | 'turns' | 'tools'>): Promise<number | null>;
+}
