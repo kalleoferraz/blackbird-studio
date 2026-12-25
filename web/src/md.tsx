@@ -1,8 +1,12 @@
 // A small Markdown renderer for the cue text shown in the script (not while it is being edited): paragraphs and line breaks,
 // headings, lists, quotes, and **bold**, *italic*, ~~strike~~, `code` and [links](https://…). It builds React elements, never HTML.
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 
-const INLINE = /(\*\*([^*]+?)\*\*|__([^_]+?)__|~~([^~]+?)~~|`([^`]+?)`|\*([^*\s][^*]*?)\*|(?<![\w])_([^_\s][^_]*?)_(?![\w])|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
+const INLINE = /(\*\*([^*]+?)\*\*|__([^_]+?)__|~~([^~]+?)~~|`([^`]+?)`|\*([^*\s][^*]*?)\*|(?<![\w])_([^_\s][^_]*?)_(?![\w])|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\[([0-9A-HJKMNP-TV-Z]{6,26})\])/g;
+
+/** Where an assistant's answers are shown: draws the part of the script that a code such as [K3F9QZ] names. Elsewhere it is plain text. */
+export const PartLinks = createContext<((code: string) => ReactNode) | null>(null);
+function PartCode({ code }: { code: string }) { const draw = useContext(PartLinks); return <>{draw ? draw(code) : `[${code}]`}</>; }
 
 export function inlineMd(text: string, key = ''): ReactNode[] {
   const out: ReactNode[] = [];
@@ -15,6 +19,7 @@ export function inlineMd(text: string, key = ''): ReactNode[] {
     else if (m[4]) out.push(<s key={k}>{inlineMd(m[4], k)}</s>);
     else if (m[5]) out.push(<code key={k}>{m[5]}</code>);
     else if (m[6] ?? m[7]) out.push(<em key={k}>{inlineMd((m[6] ?? m[7])!, k)}</em>);
+    else if (m[10]) out.push(<PartCode key={k} code={m[10]} />);
     else out.push(<a key={k} href={m[9]} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>{inlineMd(m[8]!, k)}</a>);
     last = i + m[0].length;
   }

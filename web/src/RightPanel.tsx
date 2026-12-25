@@ -1,4 +1,4 @@
-import { ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
+import { AssistantIcon, ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { editionParam, useEdition } from './edition.ts';
@@ -13,6 +13,9 @@ import { Initials } from './characterArt.tsx';
 import { CharacterVoice } from './CharacterVoice.tsx';
 import { usePerms } from './permissions.tsx';
 import { FlagIcon, FlaggedPanel } from './Flagged.tsx';
+import { AssistantsPanel } from './Assistants.tsx';
+
+export type RightTab = 'assistants' | 'characters' | 'flagged' | 'library' | 'notes';
 
 /** What the Characters tab is editing: null = the list; {} = a new character; {character} = that character. */
 export type CharacterDialogState = null | { character?: Character; then?: (c: Character) => void };
@@ -170,7 +173,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, transl
   );
 }
 
-export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, mobileTab, libFocus, onLibFocused, folded, onFold, edition }: {
+export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, onOpenPart, onIntegrations, mobileTab, libFocus, onLibFocused, folded, onFold, edition }: {
   projectId: string; meId: string; characters: Character[]; readOnly: boolean;
   /** The characters speaking in the scene under the playhead, with their number of cues there; null when no scene is there. */
   sceneCast?: Map<string, number> | null;
@@ -181,8 +184,10 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   /** The character being edited in the Characters tab (null: show the list). */
   editor: CharacterDialogState; onCloseEditor: () => void; onEditorSaved: (c: Character) => void; allCharacters: Character[];
   notes: NoteItem[]; story: Story; noteFocus: NoteFocus; noteRequest: NoteRequest | null; onNotesChanged: () => void; onAssetChanged: () => void; onOpenCue: (c: FileCue) => void;
+  /** A part of the script an assistant names: goes there. */
+  onOpenPart: (p: { segmentId: string; cueId: string | null }) => void; onIntegrations: () => void;
   /** On a phone: the panel the menu picked. The tab header is not shown then. */
-  mobileTab?: 'characters' | 'flagged' | 'library' | 'notes';
+  mobileTab?: RightTab;
   /** A file to show in the Library tab. */
   libFocus: LibFocus | null; onLibFocused: () => void;
   /** Folded to a strip of icons; no `onFold`, no folding. */
@@ -212,8 +217,9 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
       setPlaceholder(f ? assetUrl(f.id, f.hasLightweight) : null);
     }).catch(() => undefined);
   };
-  const [storedTab, setTab] = useLocalState<'characters' | 'flagged' | 'library' | 'notes'>('rs.rightTab', 'characters');
-  const tab = mobileTab ?? storedTab;
+  const [storedTab, setTab] = useLocalState<RightTab>('rs.rightTab', 'characters');
+  const assists = perms.can('assistants.use');
+  const tab = mobileTab ?? (storedTab === 'assistants' && !assists ? 'characters' : storedTab);
   // Looked at again whenever the tab changes, so a placeholder uploaded in the Library shows when you come back here.
   useEffect(loadPlaceholder, [projectId, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening the editor (also from a cue's "New character…") brings the Characters tab forward.
@@ -222,20 +228,22 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   useEffect(() => { if (noteRequest && !mobileTab) { setTab('notes'); onFold?.(false); } }, [noteRequest?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (libFocus && !mobileTab) { setTab('library'); onFold?.(false); } }, [libFocus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <aside className={'right' + (folded ? ' folded' : '')}>
+    <aside className={'right' + (folded ? ' folded' : '') + (tab === 'assistants' ? ' fills' : '')}>
       {folded && (
         <div className="panel-strip">
           <button type="button" className="fold" aria-label="Expand the right panel" title="Expand" onClick={() => onFold?.(false)}><ChevronIcon /></button>
-          {([['characters', 'Characters', <PersonIcon />], ['flagged', 'Flagged', <FlagIcon />], ['library', 'Library', <FolderIcon />], ['notes', 'Notes', <NoteIcon />]] as const).map(([id, name, icon]) => (
+          {([...(assists ? [['assistants', 'Assistants', <AssistantIcon />] as const] : []), ['characters', 'Characters', <PersonIcon />], ['flagged', 'Flagged', <FlagIcon />], ['library', 'Library', <FolderIcon />], ['notes', 'Notes', <NoteIcon />]] as const).map(([id, name, icon]) => (
             <button key={id} type="button" className={tab === id ? 'on' : ''} aria-label={name} title={name} onClick={() => { setTab(id); onFold?.(false); }}>{icon}</button>))}
         </div>)}
       <div className="tabs">
         {onFold && <button type="button" className="fold" aria-label="Collapse the right panel" title="Collapse" onClick={() => onFold(true)}><ChevronIcon right /></button>}
+        {assists && <button className={tab === 'assistants' ? 'on' : ''} onClick={() => setTab('assistants')}>Assistants</button>}
         <button className={tab === 'characters' ? 'on' : ''} onClick={() => { setTab('characters'); if (editor) onCloseEditor(); }}>Characters</button>
         <button className={tab === 'flagged' ? 'on' : ''} onClick={() => setTab('flagged')}>Flagged</button>
         <button className={tab === 'library' ? 'on' : ''} onClick={() => setTab('library')}>Library</button>
         <button className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>Notes</button>
       </div>
+      {tab === 'assistants' && !folded && <AssistantsPanel projectId={projectId} story={story} edition={edition ?? null} onOpenPart={onOpenPart} onIntegrations={onIntegrations} />}
       {tab === 'flagged' && <FlaggedPanel editionId={edition?.id ?? null} characters={allCharacters} story={story} onOpenCue={(c) => onOpenCue(c as FileCue)} />}
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}
         request={noteRequest} onChanged={onNotesChanged} onError={onError} />}

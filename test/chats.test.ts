@@ -118,6 +118,13 @@ describe('private chats', () => {
     assert.ok(chapter.status < 300, JSON.stringify(chapter.body));
     assert.equal((await say('eva', 'Oi', { context: { kind: 'none' } })).status, 201);
     await promptsIdle();
+    // A code in an answer comes back with the part it names; one that names nothing does not.
+    const id = (await p.call('ann', 'GET', `/api/projects/${book}/assistants/context`)).body.chapters.find((c: any) => c.name.endsWith('Um')).id as string;
+    reply = async () => ({ text: `Veja [${id.slice(-6)}] e [ZZZZZZ].` });
+    await say('eva', 'Onde?');
+    await promptsIdle();
+    const { refs } = (await p.call('eva', 'GET', `/api/assistants/${quill}/chat`)).body;
+    assert.deepEqual([Object.keys(refs), refs[id.slice(-6)].kind, refs[id.slice(-6)].name], [[id.slice(-6)], 'chapter', 'Um']);
     assert.equal((await say('eva', 'Oi', { context: { kind: 'chapter', id: newUlid() } })).status, 404);
     assert.equal((await say('eva', 'Oi', { context: { kind: 'planet', id: newUlid() } })).status, 400);
   });

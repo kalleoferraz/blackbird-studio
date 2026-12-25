@@ -24,6 +24,10 @@ export const PersonIcon = () => (
 export const FolderIcon = () => (
   <Flat name="flat-icon"><path d="M2 6a2 2 0 0 1 2-2h5l2.500 2.500H20a2 2 0 0 1 2 2H2z" /><path d="M2 10h20v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" /></Flat>
 );
+/** An assistant: a speech balloon with a spark in it. */
+export const AssistantIcon = () => (
+  <Flat name="vt-page"><path fillRule="evenodd" d="M5 3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6.500l-5 4v-4H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zm7 3l-1.300 3.200L7.500 10.500l3.200 1.300L12 15l1.300-3.200 3.200-1.300-3.200-1.300z" /></Flat>
+);
 export const NoteIcon = () => (
   <Flat name="flat-icon"><path fillRule="evenodd" d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 5v-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM7 7.400V9h10V7.400zM7 11.200v1.600h6.500v-1.600z" /></Flat>
 );

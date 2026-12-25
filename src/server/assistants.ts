@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid, ULID_PATTERN } from '../db/ids.js';
-import { aiThread, assistant, project, type AssistantContext } from '../db/schema.js';
+import { aiThread, assistant, edition, project, type AssistantContext } from '../db/schema.js';
 import { loadStory, sizesOf } from '../llm/context.js';
 import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
@@ -90,7 +90,10 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
     const assistants = await assistantsOf(db, projectId, owner);
     if (!owner) return { owner, assistants };
     const row = (await db.select({ p: project.aiPrompt }).from(project).where(eq(project.id, projectId)).limit(1))[0];
-    return { owner, assistants, models: await projectModels(db, projectId), prompts: { general: (await getUserSetting(db, userId, AI_GENERAL_PROMPT)) ?? '', project: row?.p ?? '' } };
+    // Their other projects that have assistants, to take them over from.
+    const others = await db.selectDistinct({ id: project.id, title: edition.title }).from(project).innerJoin(assistant, and(eq(assistant.projectId, project.id), isNull(assistant.removedAt)))
+      .innerJoin(edition, and(eq(edition.projectId, project.id), eq(edition.isOriginal, true))).where(and(eq(project.ownerUserId, userId), ne(project.id, projectId))).orderBy(asc(edition.title));
+    return { owner, assistants, others, models: await projectModels(db, projectId), prompts: { general: (await getUserSetting(db, userId, AI_GENERAL_PROMPT)) ?? '', project: row?.p ?? '' } };
   });
 
   app.get('/api/projects/:id/assistants', auth, async (request) => {

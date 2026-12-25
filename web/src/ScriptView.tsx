@@ -729,7 +729,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
               if (v === 'characters' && mview === 'characters' && dialog) closeEditor(!!dialog.then);
               else { showView(v); if (v === 'script' && docId) closeDocument(); }
             }, {
-            readOnly: !staff, workHint, saving, status: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), onSnapshot: () => void saveSnapshot(), onIntegrations: () => setIntegrations(true),
+            readOnly: !staff, assists: perms.can('assistants.use'), workHint, saving, status: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), onSnapshot: () => void saveSnapshot(), onIntegrations: () => setIntegrations(true),
             onProject: () => go(`/p/${projectId}`), onProjects: () => go('/'), onAccount, onLogout })}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
             {burgerBadge}
@@ -755,7 +755,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         </MenuButton>
       </header>)}
       {capture.target && <RecordCuePanel {...capture.panel} />}
-      {integrations && <IntegrationsDialog projectId={projectId} onClose={() => setIntegrations(false)} />}
+      {integrations && <IntegrationsDialog projectId={projectId} onClose={() => { setIntegrations(false); window.dispatchEvent(new Event('ai-changed')); }} />}
       <Message title="Snapshot" text={saved} onClose={() => setSaved('')} />
       <Message text={error} onClose={() => setError('')} />
       <div className={'script-body' + (foldRight ? ' right-folded' : '')} data-mview={isMobile ? mview : undefined}
@@ -840,8 +840,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           onEditorSaved={() => { void loadCharacters(); void loadNotes(); reloadSegments(); }}
           folded={foldRight} onFold={isMobile ? undefined : setRightFolded}
           notes={notes} story={story} noteFocus={shownFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
+          onOpenPart={(p) => { if (p.cueId) showCue({ segmentId: p.segmentId, cueId: p.cueId }); else { showView('script'); openSegment(p.segmentId); } }} onIntegrations={() => setIntegrations(true)}
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
-          mobileTab={isMobile && (mview === 'characters' || mview === 'flagged' || mview === 'library' || mview === 'notes') ? mview : undefined} />
+          mobileTab={isMobile && (mview === 'assistants' || mview === 'characters' || mview === 'flagged' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>
       {content && project.type !== 'textbook' && fullTimeline && transport && <Timeline key={views.lastScript} windowFollows={windowFollows} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
       {libTrack && libInfo && <FileInfoPanel file={libTrack} notes={notes} onClose={() => setLibInfo(false)} onError={setError}
@@ -865,18 +866,18 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   );
 }
 
-type MobileView = 'script' | 'index' | 'documents' | 'characters' | 'flagged' | 'library' | 'notes';
+type MobileView = 'script' | 'index' | 'documents' | 'assistants' | 'characters' | 'flagged' | 'library' | 'notes';
 const MOBILE_VIEWS: { id: MobileView; label: string }[] = [
-  { id: 'script', label: 'Script' }, { id: 'index', label: 'Index' }, { id: 'documents', label: 'Documents' }, { id: 'characters', label: 'Characters' },
+  { id: 'script', label: 'Script' }, { id: 'index', label: 'Index' }, { id: 'documents', label: 'Documents' }, { id: 'assistants', label: 'Assistants' }, { id: 'characters', label: 'Characters' },
   { id: 'flagged', label: 'Flagged' }, { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
 ];
 
 /** The phone's menu: which panel fills the screen, then the actions the desktop top bar has. */
 function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
-  readOnly: boolean; workHint?: ReactNode; saving: boolean; status: ReactNode; onSnapshot: () => void; onIntegrations: () => void; onProject: () => void; onProjects: () => void; onAccount: () => void; onLogout: () => void;
+  readOnly: boolean; assists: boolean; workHint?: ReactNode; saving: boolean; status: ReactNode; onSnapshot: () => void; onIntegrations: () => void; onProject: () => void; onProjects: () => void; onAccount: () => void; onLogout: () => void;
 }): MenuItem[] {
   return [
-    ...MOBILE_VIEWS.map((v): MenuItem => ({ label: v.label, checked: v.id === current, onClick: () => show(v.id) })),
+    ...MOBILE_VIEWS.filter((v) => v.id !== 'assistants' || o.assists).map((v): MenuItem => ({ label: v.label, checked: v.id === current, onClick: () => show(v.id) })),
     'sep',
     { label: 'Project Overview', hint: o.workHint, onClick: o.onProject },
     { label: 'All projects', onClick: o.onProjects },

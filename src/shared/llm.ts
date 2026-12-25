@@ -50,6 +50,7 @@ export function costOf(p: Price, u: Usage): number {
 
 /** "$0.034", with more digits for very small amounts. */
 export function formatMoney(amount: number, currency: Currency): string {
+  if (amount > 0 && amount < 0.00001) return `under ${SIGN[currency]}0.00001`;
   const digits = amount === 0 ? 2 : amount < 0.001 ? 5 : amount < 0.01 ? 4 : amount < 1 ? 3 : 2;
   return SIGN[currency] + amount.toFixed(digits);
 }

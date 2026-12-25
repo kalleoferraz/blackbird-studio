@@ -5,6 +5,7 @@ import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, assistant, cue, type AssistantContext } from '../db/schema.js';
 import { loadStory, roughTokens, systemFor, systemTokens, turnsOf } from '../llm/context.js';
 import { MAX_OUTPUT, correction, kickPrompts, newRun, stopPrompt } from '../llm/jobs.js';
+import { partRefs } from '../llm/refs.js';
 import { projectModels } from '../llm/settings.js';
 import { getUserSetting } from '../settings/settings.js';
 import { costOf, type Currency, type Price } from '../shared/llm.js';
@@ -81,16 +82,16 @@ export function registerChatRoutes(app: FastifyInstance): void {
     return (await q.select({ id: cue.id }).from(cue).where(eq(cue.id, id)).limit(1)).length && (await projectOf(q, 'cue', id)) === projectId ? id : null;
   }
 
-  const load = async (q: Q, threadId: string | undefined) => {
+  const load = async (q: Q, projectId: string, threadId: string | undefined) => {
     const messages = threadId ? await messagesOf(q, threadId) : [];
     const runs = await runsOf(q, messages.filter((m) => m.kind === 'assistant').map((m) => m.id));
-    return { messages: messages.map((m) => view(m, runs.get(m.id))) };
+    return { messages: messages.map((m) => view(m, runs.get(m.id))), refs: await partRefs(q, projectId, messages.map((m) => m.text)) };
   };
 
   // The whole chat. While an answer is being written the browser asks for that message only.
   app.get('/api/assistants/:id/chat', auth, async (request) => withDb(async (db) => {
     const { a } = await reach(db, me(request), idOf(request), (request.query as { edition?: string }).edition);
-    return load(db, (await chatOf(db, me(request), a.id))?.id);
+    return load(db, a.projectId, (await chatOf(db, me(request), a.id))?.id);
   }));
 
   /** A message of one's own chat. */
@@ -101,8 +102,8 @@ export function registerChatRoutes(app: FastifyInstance): void {
     return r;
   }
   app.get('/api/ai-messages/:id', auth, async (request) => withDb(async (db) => {
-    const { m } = await own(db, me(request), idOf(request));
-    return view(m, (await runsOf(db, [m.id])).get(m.id));
+    const { m, t } = await own(db, me(request), idOf(request));
+    return { ...view(m, (await runsOf(db, [m.id])).get(m.id)), refs: await partRefs(db, t.projectId, [m.text]) };
   }));
 
   const busy = async (q: Q, threadId: string) => (await q.select({ id: aiMessage.id }).from(aiMessage).where(and(eq(aiMessage.threadId, threadId), inArray(aiMessage.state, ['waiting', 'running']))).limit(1)).length > 0;
@@ -125,16 +126,16 @@ export function registerChatRoutes(app: FastifyInstance): void {
         { id: answerId, threadId: thread.id, kind: 'assistant', assistantId: a.id, promptId, text: '', state: 'waiting', createdAt: new Date(at + 1), updatedAt: now },
       ]);
       await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: answerId, assistantId: a.id, userId, payerId, editionId: edition.id, model, context }));
-      return { answerId, threadId: thread.id };
+      return { answerId, threadId: thread.id, projectId: a.projectId };
     });
     kickPrompts(request.log);
-    return reply.code(201).send({ answerId: result.answerId, ...(await withDb((db) => load(db, result.threadId))) });
+    return reply.code(201).send({ answerId: result.answerId, ...(await withDb((db) => load(db, result.projectId, result.threadId))) });
   });
 
   // Asks again for an answer that failed, was stopped or was cut off.
   app.post('/api/ai-messages/:id/retry', write, async (request) => {
     const userId = me(request), id = idOf(request);
-    const threadId = await inTransaction(async (tx) => {
+    const { threadId, projectId } = await inTransaction(async (tx) => {
       const { m, t } = await own(tx, userId, id);
       const last = (await runsOf(tx, [id])).get(id);
       if (m.kind !== 'assistant' || !last || !['failed', 'stopped', 'interrupted'].includes(m.state)) throw new HttpError(409, 'not_open', 'This answer is not open to another try.');
@@ -144,10 +145,10 @@ export function registerChatRoutes(app: FastifyInstance): void {
       if (await busy(tx, t.id)) throw new HttpError(409, 'thread_busy', `${a.nickname} is still answering.`);
       await tx.update(aiMessage).set({ text: '', state: 'waiting', ending: null, error: null, updatedAt: new Date() }).where(eq(aiMessage.id, id));
       await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: id, assistantId: a.id, userId, payerId, editionId: edition.id, model, context: last.context }));
-      return t.id;
+      return { threadId: t.id, projectId: t.projectId };
     });
     kickPrompts(request.log);
-    return withDb((db) => load(db, threadId));
+    return withDb((db) => load(db, projectId, threadId));
   });
 
   app.post('/api/ai-messages/:id/stop', auth, async (request) => {
@@ -160,11 +161,11 @@ export function registerChatRoutes(app: FastifyInstance): void {
   app.post('/api/assistants/:id/chat/topic', auth, async (request) => withDb(async (db) => {
     const { a } = await reach(db, me(request), idOf(request), undefined);
     const thread = await chatOf(db, me(request), a.id);
-    if (!thread) return { messages: [] };
+    if (!thread) return { messages: [], refs: {} };
     if (await busy(db, thread.id)) throw new HttpError(409, 'thread_busy', `${a.nickname} is still answering.`);
     const last = (await db.select().from(aiMessage).where(eq(aiMessage.threadId, thread.id)).orderBy(desc(aiMessage.createdAt), desc(aiMessage.id)).limit(1))[0];
     if (last && last.kind !== 'topic') await db.insert(aiMessage).values({ id: newUlid(), threadId: thread.id, kind: 'topic', userId: me(request), text: '', state: 'done', createdAt: new Date(), updatedAt: new Date() });
-    return load(db, thread.id);
+    return load(db, a.projectId, thread.id);
   }));
 
   /**
