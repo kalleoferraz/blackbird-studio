@@ -772,6 +772,81 @@ export const assistant = mysqlTable(
   (t) => [index('assistant_project_idx').on(t.projectId)],
 );
 
+/**
+ * A talk with assistants. Private: one person with one assistant, for that person alone, across the project's editions.
+ */
+export const aiThread = mysqlTable(
+  'ai_thread',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+    kind: mysqlEnum('kind', ['private', 'shared']).notNull(),
+    userId: ulid('user_id').references(() => user.id, { onDelete: 'cascade' }), // private: whose it is
+    assistantId: ulid('assistant_id').references(() => assistant.id, { onDelete: 'cascade' }), // private: with whom
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('ai_thread_private_uq').on(t.userId, t.assistantId), index('ai_thread_project_idx').on(t.projectId, t.kind)],
+);
+
+/** `topic`: a line after which the assistant no longer reads what came before. */
+export const aiMessage = mysqlTable(
+  'ai_message',
+  {
+    id: ulid('id').primaryKey(),
+    threadId: ulid('thread_id').notNull().references(() => aiThread.id, { onDelete: 'cascade' }),
+    kind: mysqlEnum('kind', ['user', 'assistant', 'topic']).notNull(),
+    userId: ulid('user_id').references(() => user.id, { onDelete: 'set null' }),
+    assistantId: ulid('assistant_id').references(() => assistant.id, { onDelete: 'set null' }),
+    promptId: ulid('prompt_id'), // an answer: the message it answers
+    text: mediumtext('text').notNull(),
+    focusCueId: ulid('focus_cue_id'), // the cue in view when a person wrote; it may be gone
+    state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('done'),
+    ending: asciiVarchar('ending', { length: 16 }), // a finished answer that is not a plain one: length, refused
+    error: varchar('error', { length: 1000 }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('ai_message_thread_idx').on(t.threadId, t.createdAt)],
+);
+
+/**
+ * One prompt to one model: the queue and the record of what it used and cost. It stays when the talk, the assistant or
+ * the project is gone, because whoever paid wants to know. A run cut off by a restart is never repeated by itself.
+ */
+export const aiRun = mysqlTable(
+  'ai_run',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id').references(() => project.id, { onDelete: 'set null' }),
+    messageId: ulid('message_id').references(() => aiMessage.id, { onDelete: 'set null' }),
+    assistantId: ulid('assistant_id').references(() => assistant.id, { onDelete: 'set null' }),
+    userId: ulid('user_id').references(() => user.id, { onDelete: 'set null' }), // who asked
+    payerId: ulid('payer_id').references(() => user.id, { onDelete: 'set null' }), // whose key: the project's owner then
+    editionId: ulid('edition_id'),
+    modelId: ulid('model_id').references(() => llmModel.id, { onDelete: 'set null' }),
+    provider: asciiVarchar('provider', { length: 16 }).notNull(),
+    model: asciiVarchar('model', { length: 128 }).notNull(),
+    context: json('context').$type<AssistantContext>().notNull(),
+    state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('waiting'),
+    roughInput: int('rough_input', { unsigned: true }), // our own estimate, to correct the next ones by
+    input: int('input', { unsigned: true }),
+    cached: int('cached', { unsigned: true }),
+    cacheWrite: int('cache_write', { unsigned: true }),
+    output: int('output', { unsigned: true }),
+    reasoning: int('reasoning', { unsigned: true }),
+    webSearches: int('web_searches', { unsigned: true }),
+    currency: asciiVarchar('currency', { length: 3 }),
+    cost: decimal('cost', { precision: 16, scale: 8, mode: 'number' }),
+    guessed: boolean('guessed').notNull().default(false), // the answer was cut off, so its use and cost are our estimate
+    claimedBy: varchar('claimed_by', { length: 80 }),
+    claimedAt: ts('claimed_at'),
+    createdAt: createdAt(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [index('ai_run_state_idx').on(t.state, t.createdAt), index('ai_run_payer_idx').on(t.payerId, t.createdAt), index('ai_run_message_idx').on(t.messageId), index('ai_run_model_idx').on(t.modelId, t.createdAt)],
+);
+
 // ---- generated takes: how each one was made (Bible, decision log 2026-11-20) -------------
 
 export const generation = mysqlTable(

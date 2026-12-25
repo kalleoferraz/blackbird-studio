@@ -6,7 +6,7 @@ import { newUlid } from '../db/ids.js';
 import { touchProject } from '../db/touch.js';
 import { isAdminEmail, normalizeEmail } from '../auth/accounts.js';
 import { createDefaultGroups } from './documents.js';
-import { asset, chapter, character, clip, cue, document, documentGroup, lane, membership, edition, editionMember, editionMemberCharacter, note, reference, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
+import { aiThread, assistant, asset, chapter, character, clip, cue, document, documentGroup, lane, membership, edition, editionMember, editionMemberCharacter, note, reference, project, segment, scene, snapshot, teamMember, user } from '../db/schema.js';
 import { NARRATOR_COLOUR } from '../shared/palette.js';
 import { LANGUAGES, languageProfile } from '../shared/languages.js';
 import { readCoverCrop } from '../shared/cover.js';
@@ -271,6 +271,8 @@ export function registerProjectRoutes(app: FastifyInstance): void {
       await tx.update(project).set({ coverAssetId: null }).where(eq(project.id, id));
       await tx.delete(asset).where(eq(asset.projectId, id));
       await tx.delete(snapshot).where(eq(snapshot.projectId, id));
+      await tx.delete(aiThread).where(eq(aiThread.projectId, id));
+      await tx.delete(assistant).where(eq(assistant.projectId, id));
       await tx.delete(membership).where(eq(membership.projectId, id));
       await tx.delete(project).where(eq(project.id, id));
       return { ok: true };

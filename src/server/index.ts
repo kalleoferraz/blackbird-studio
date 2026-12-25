@@ -5,6 +5,7 @@ import { sessionConfigured } from '../auth/session.js';
 import { runMigrations } from '../db/migrate.js';
 import { resetIfRequested } from '../db/reset.js';
 import { startAudioJobs } from '../audio/jobs.js';
+import { startPrompts } from '../llm/jobs.js';
 import { normalizeAllManagedFolders, removeEmptyVoiceSampleFolders } from '../library/managed.js';
 import { forgetOldSteps } from './undo.js';
 import { startTrashSweep } from '../library/trash.js';
@@ -33,6 +34,8 @@ try {
     await startTrashSweep(app.log, forgetOldSteps);
     // MP3 playback copies: put back what a restart interrupted and run the queue.
     await startAudioJobs(app.log);
+    // AI prompts: mark what a restart cut off and answer what still waits.
+    await startPrompts(app.log);
   } else {
     app.log.warn('DB_HOST is not set: skipping database migrations');
   }

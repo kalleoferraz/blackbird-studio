@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid, ULID_PATTERN } from '../db/ids.js';
-import { assistant, project, type AssistantContext } from '../db/schema.js';
+import { aiThread, assistant, project, type AssistantContext } from '../db/schema.js';
 import { loadStory, sizesOf } from '../llm/context.js';
 import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
@@ -188,6 +188,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
     const projectId = await inTransaction(async (tx) => {
       const row = await mine(tx, me(request), id);
       await tx.update(assistant).set({ removedAt: new Date(), updatedAt: new Date() }).where(eq(assistant.id, id));
+      await tx.delete(aiThread).where(and(eq(aiThread.assistantId, id), eq(aiThread.kind, 'private'))); // the private chats go with it; what they cost stays recorded
       return row.projectId;
     });
     return overview(me(request), projectId);
