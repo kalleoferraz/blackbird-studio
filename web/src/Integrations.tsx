@@ -7,7 +7,7 @@ import { Dialog, errorText, Message, PasswordInput } from './ui.tsx';
 import { refreshVoiceStatus } from './voiceStatus.ts';
 import type { OutputFormat } from '../../src/shared/voice.ts';
 import type { ProviderView } from '../../src/llm/settings.ts';
-import { LLM_PROVIDERS, formatMoney } from '../../src/shared/llm.ts';
+import { LLM_PROVIDERS, formatRate } from '../../src/shared/llm.ts';
 
 interface Info {
   /** Only with a project: whose accounts it works with. */
@@ -137,7 +137,7 @@ function OwnerAccount({ name, what, ok }: { name: string; what: string; ok: bool
   </>;
 }
 
-interface AccountNote { ok: boolean; text: string }
+interface AccountNote { ok: boolean; text: string; /** A test that passed stands out in green. */ tested?: boolean }
 
 /** Runs a form's requests one at a time and keeps its last answer. */
 function useAccountForm() {
@@ -149,7 +149,7 @@ function useAccountForm() {
     setBusy(false);
   };
   const shown = <>
-    {note?.ok && <p className="muted small" role="status">{note.text}</p>}
+    {note?.ok && <p className={note.tested ? 'test-passed' : 'muted small'} role="status">{note.text}</p>}
     <Message text={note && !note.ok ? note.text : ''} onClose={() => setNote(null)} />
   </>;
   return { busy, run, shown };
@@ -177,8 +177,8 @@ function VoiceAccount({ project, onSaved }: { project: boolean; onSaved: () => v
       {cfg && !cfg.canStoreKey && <p className="error small">A key cannot be stored: SESSION_SECRET is missing on this server.</p>}
       <div className="row">
         <button className="primary" disabled={busy || !cfg}>Save</button>
-        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/voices/test', { apiUrl: apiUrl || undefined, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: r.message })))}>Test key</button>
-        {(cfg?.keySet || cfg?.keyUnreadable) && <button type="button" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, 'The saved key was removed.'))}>Remove key</button>}
+        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/voices/test', { apiUrl: apiUrl || undefined, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: r.message, tested: true })))}>Test key</button>
+        {(cfg?.keySet || cfg?.keyUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, 'The saved key was removed.'))}>Remove key</button>}
       </div>
       {shown}
     </form>);
@@ -213,15 +213,15 @@ function AiProvider({ p, onInfo, onChoose }: { p: ProviderView; onInfo: (i: AiIn
         {p.keyUnreadable && <p className="error small">The saved key can no longer be read: enter it again.</p>}
         <div className="row">
           <button className="primary" disabled={busy || !key}>Save</button>
-          <button type="button" disabled={busy || (!key && !p.keySet)} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/ai/test', { provider: p.id, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: r.message })))}>Test key</button>
-          {(p.keySet || p.keyUnreadable) && <button type="button" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, 'The saved key was removed.'))}>Remove key</button>}
+          <button type="button" disabled={busy || (!key && !p.keySet)} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/ai/test', { provider: p.id, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: r.message, tested: true })))}>Test key</button>
+          {(p.keySet || p.keyUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, 'The saved key was removed.'))}>Remove key</button>}
         </div>
         {shown}
       </form>
-      <div className="ai-models"><h4>Models</h4>
+      <div className="ai-models"><div className="ai-models-head"><h4>Models</h4>{p.models.length > 0 && <span className="muted small">Prices per million tokens.</span>}</div>
+        {!p.models.length && <p className="muted small">The admin offers no model of this provider.</p>}
         {p.models.map((m) => <label key={m.id}><input type="checkbox" checked={m.on} onChange={(e) => void onChoose(m.id, e.target.checked)} /><span className="grow">{m.name}</span>
-          {m.price && <span className="muted small">{formatMoney(m.price.input, m.price.currency)} in, {formatMoney(m.price.output, m.price.currency)} out</span>}</label>)}
-        <p className="muted small">{p.models.length ? 'Prices per million tokens.' : 'The admin offers no model of this provider.'}</p></div>
+          {m.price && <span className="muted small">{formatRate(m.price.input, m.price.currency)} in, {formatRate(m.price.output, m.price.currency)} out</span>}</label>)}</div>
     </section>);
 }
 
@@ -248,8 +248,8 @@ function SnapshotAccount({ project, onSaved }: { project: boolean; onSaved: () =
       {cfg && !cfg.canStoreToken && <p className="error small">A token cannot be stored: SESSION_SECRET is missing on this server.</p>}
       <div className="row">
         <button className="primary" disabled={busy || !cfg}>Save</button>
-        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/snapshots/test', { repo, branch, ...(token ? { token } : {}) }).then((r) => ({ ok: r.ok, text: r.message })))}>Test connection</button>
-        {(cfg?.tokenSet || cfg?.tokenUnreadable) && <button type="button" disabled={busy} onClick={() => void run(() => put({ clearToken: true }, 'The saved token was removed.'))}>Remove token</button>}
+        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/snapshots/test', { repo, branch, ...(token ? { token } : {}) }).then((r) => ({ ok: r.ok, text: r.message, tested: true })))}>Test connection</button>
+        {(cfg?.tokenSet || cfg?.tokenUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearToken: true }, 'The saved token was removed.'))}>Remove token</button>}
       </div>
       {shown}
     </form>);

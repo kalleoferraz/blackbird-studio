@@ -11,7 +11,7 @@ import { setLlmFactory } from '../src/llm/index.js';
 import { llmKeyName, projectModels } from '../src/llm/settings.js';
 import { getUserSetting } from '../src/settings/settings.js';
 import { listModels } from '../src/server/models.js';
-import { chargedUsage, costOf, formatMoney, formatSum, type Price } from '../src/shared/llm.js';
+import { chargedUsage, costOf, formatMoney, formatRate, formatSum, type Price } from '../src/shared/llm.js';
 
 const price: Price = { currency: 'USD', input: 4, cached: 0.2, cacheWrite: 5, output: 20, longFrom: null, long: null, webSearch: 10 };
 describe('the cost of an answer', () => {
@@ -40,6 +40,7 @@ describe('the cost of an answer', () => {
     assert.equal(formatMoney(12.5, 'USD'), '$12.50');
     assert.equal(formatSum({ USD: 0.3 }), '$0.300');
     assert.equal(formatSum({}), '0');
+    assert.deepEqual([8, 0.2, 0.075, 1.25].map((n) => formatRate(n)), ['$8', '$0.20', '$0.075', '$1.25']);
   });
 });
 

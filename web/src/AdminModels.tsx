@@ -1,6 +1,6 @@
 // Administration, AI models (Bible, decision log 2026-12-25): every known model, and which of them project owners can use.
 import { useEffect, useState } from 'react';
-import { LLM_PROVIDERS } from '../../src/shared/llm.ts';
+import { LLM_PROVIDERS, formatRate } from '../../src/shared/llm.ts';
 import type { ModelView } from '../../src/server/models.ts';
 import { api } from './api.ts';
 import { formatDate } from './format.ts';
@@ -9,9 +9,6 @@ import { Message, errorText } from './ui.tsx';
 
 /** The price table's first group of prices (ModelSheet.tsx), to read only. */
 const PRICES = [['input', 'Input'], ['cached', 'Cached'], ['cacheWrite', 'Cache write'], ['output', 'Output'], ['webSearch', '1,000 searches']] as const;
-
-/** A list price as the providers write it: "$8.00", "$0.20", "$0.075". */
-const dollars = (n: number) => `$${n.toFixed(Math.max(2, (String(n).split('.')[1] ?? '').length))}`;
 
 export function AdminModels() {
   const [models, setModels] = useState<ModelView[] | null>(null);
@@ -40,7 +37,7 @@ export function AdminModels() {
                 <td><input type="checkbox" id={`model-${m.id}`} checked={m.enabled} disabled={!m.price} aria-label={`${m.name} is available`} onChange={(e) => void allow(m, e.target.checked)} /></td>
                 <td><label htmlFor={`model-${m.id}`}>{m.name}</label></td>
                 <td>{m.lastUpdate ? formatDate(m.lastUpdate) : ''}</td>
-                {PRICES.map(([k]) => <td key={k} className="amount">{m.price && (m.price[k] === null ? <span className="muted" title={k === 'webSearch' ? 'Not set' : 'Charged like input'}>–</span> : dollars(m.price[k]!))}</td>)}
+                {PRICES.map(([k]) => <td key={k} className="amount">{m.price && (m.price[k] === null ? <span className="muted" title={k === 'webSearch' ? 'Not set' : 'Charged like input'}>–</span> : formatRate(m.price[k]!))}</td>)}
               </tr>))}
           </tbody>))}
       </table></div>}

@@ -1414,7 +1414,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .rate-fields input, .rate-fields select { width: 100%; }
 /* Integrations: the AI providers. */
 .ai-provider { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; } .ai-provider h3 { grid-column: 1 / -1; } @media (max-width: 720px) { .ai-provider { grid-template-columns: 1fr; } }
-.ai-models h4 { margin: 0 0 6px; font-size: .88rem; } .ai-models label { display: flex; align-items: center; gap: 8px; min-height: 30px; } .ai-models p { margin: 6px 0 0; }
+.ai-models h4 { margin: 0 0 6px; font-size: .88rem; } .ai-models label { display: flex; align-items: center; gap: 8px; min-height: 30px; } .ai-models p { margin: 0 0 6px; } .ai-models-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .ai-models-head span { text-align: right; } .test-passed { color: var(--green); font-weight: 700; }
 .ai-models input[type=checkbox] { width: auto; flex: none; margin: 0; accent-color: var(--primary); } .ai-provider .settings-form { align-content: start; }
 .ai-models label .muted { white-space: nowrap; }
 
@@ -1424,10 +1424,11 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 @container (max-width: 400px) { .right > .tabs button:not(.fold) { flex: 1 1 auto; padding: 9px 3px; font-size: .82rem; } }
 @container (max-width: 290px) { .right > .tabs button:not(.fold) { font-size: .72rem; padding: 9px 1px; } }
 .ai-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; border: 1px solid rgba(255,255,255,.18); }
-.ai-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); margin-bottom: 8px; }
+.ai-row { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); margin-bottom: 8px; }
 .ai-row-name { flex: 1 1 110px; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; overflow-wrap: anywhere; }
-.ai-row button { padding: 4px 9px; font-size: .84rem; background: var(--panel); }
-.ai-problem { color: var(--alert); } .ai-actions { margin-top: 12px; flex-wrap: wrap; } .ai-start { margin-top: 4px; } .ai-copy { display: grid; gap: 4px; margin-top: 16px; }
+.ai-ic { position: relative; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--panel); color: var(--text); } .ai-ic:hover:not(:disabled), .ai-ic.on { color: var(--primary); border-color: var(--primary); } .ai-ic svg { display: block; }
+.ai-ic-count { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--line); color: var(--text); font-size: 11px; line-height: 17px; text-align: center; }
+.ai-problem { color: var(--alert); } .ai-start { margin-top: 4px; } .ai-copy { display: grid; gap: 4px; margin-top: 16px; }
 .ai-form { display: grid; gap: 14px; } .ai-form p { margin: 0; } .ai-form > label { display: grid; gap: 4px; font-size: .88rem; } .ai-form textarea { resize: vertical; width: 100%; } .ai-remove { margin-right: auto; }
 .ai-label { font-size: .88rem; margin-bottom: 4px; } .ai-label.sub { margin: 12px 0 2px; }
 .ai-size { margin-bottom: 8px; }
@@ -1435,7 +1436,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-node { display: flex; align-items: center; gap: 6px; min-height: 30px; } .ai-node label { flex: 1; min-width: 0; } .ai-node label, .ai-node.top { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
 .ai-node.top { padding-left: 26px; } .ai-node.top > span:nth-child(2) { flex: 1; } .ai-node span { overflow-wrap: anywhere; }
 .ai-node input[type=checkbox], .ai-options input[type=checkbox] { width: auto; flex: none; margin: 0; accent-color: var(--primary); }
-.ai-node .caret { width: 20px; min-height: 0; flex: none; padding: 0; border: 0; background: none; color: var(--muted); text-align: center; } .ai-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ai-node .flat-icon { width: 15px; height: 15px; flex: none; fill: var(--muted); } .ai-node .caret { width: 20px; min-height: 0; flex: none; padding: 0; border: 0; background: none; color: var(--muted); text-align: center; } .ai-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ai-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ai-chat > header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); } .ai-chat > header .linklike { font-size: 1.1rem; padding: 2px 6px 2px 0; }
 .ai-talk { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; } .ai-hint { text-align: center; margin: 24px 10px; }
@@ -1452,10 +1453,9 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-send > span { flex: 1 1 90px; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .script-body[data-mview="assistants"] > .right { visibility: visible; } .script-body > .right.fills { display: flex; }
-  .ai-row button { padding: 9px 12px; } .ai-node { min-height: 40px; }
+  .ai-ic { width: 42px; height: 42px; } .ai-node { min-height: 40px; }
 }
 /* Assistants: shared threads. */
-.ai-row button.on { border-color: var(--primary); color: var(--primary); }
 .ai-threads { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; } .ai-threads-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; } .ai-threads-head h3 { margin: 0; font-size: 1rem; } .ai-threads-head button { padding: 4px 10px; font-size: .86rem; }
 .ai-thread { display: grid; gap: 3px; width: 100%; text-align: left; padding: 9px 11px; margin-bottom: 8px; border-radius: 8px; background: var(--panel2); font-weight: 400; } .ai-thread.new { border-color: var(--primary); }
 .ai-thread-top { display: flex; align-items: center; gap: 8px; min-width: 0; } .ai-thread-top b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
@@ -1499,3 +1499,10 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
   .models-table { display: table; } .models-table thead { display: table-header-group; } .models-table tbody { display: table-row-group; } .models-table tr { display: table-row; }
   .models-table th, .models-table td { display: table-cell; padding: 9px 8px; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
 }
+/* What the assistants cost (AiUsage.tsx). */
+.ai-costs { display: grid; gap: 18px; } .ai-costs p, .ai-costs h3 { margin: 0; } .ai-costs section { display: grid; gap: 10px; } .ai-costs section + section { border-top: 1px solid var(--line); padding-top: 16px; } .ai-costs h3 { font-size: 1rem; }
+.ai-costs-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; } .ai-costs-head select { width: auto; } .ai-costs-sum { margin-left: auto; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.ai-costs-bar { height: 8px; border-radius: 9px; background: var(--line); overflow: hidden; } .ai-costs-bar i { display: block; height: 100%; background: var(--green); } .ai-costs-bar i.high { background: var(--primary); } .ai-costs-bar i.full { background: var(--danger); }
+.ai-costs .ai-chip.on { --c: var(--primary); } .ai-costs .table { margin: 0; } .ai-costs .amount { text-align: right; font-variant-numeric: tabular-nums; }
+.ai-costs-limit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; } .ai-costs-limit input { width: 120px; }
+.ai-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }

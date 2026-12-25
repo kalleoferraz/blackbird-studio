@@ -1,7 +1,7 @@
 // Administration: the price table of every known AI model, grouped by provider (Bible, decision log 2026-12-25). It opens
 // from the list of AI models. Works like a sheet: Enter and the arrows move between rows, and cells can be pasted from one.
 import { Fragment, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
-import { LLM_PROVIDERS, formatMoney, type LlmProviderId, type Price } from '../../src/shared/llm.ts';
+import { LLM_PROVIDERS, formatRate, type LlmProviderId, type Price } from '../../src/shared/llm.ts';
 import type { ModelView } from '../../src/server/models.ts';
 import type { OpenRouterModel } from '../../src/llm/openrouter.ts';
 import { api } from './api.ts';
@@ -147,7 +147,7 @@ function FindModel({ onTake, onClose }: { onTake: (m: OpenRouterModel) => void; 
     <Dialog title="Find an OpenRouter model" onClose={onClose}>
       <form className="row" onSubmit={(e) => { e.preventDefault(); void search(); }}><input autoFocus placeholder="Part of its name" value={q} onChange={(e) => setQ(e.target.value)} /><button className="primary">Search</button></form>
       <Message text={error} onClose={() => setError('')} />
-      {found && <div className="found">{found.map((m) => <div key={m.model} className="row"><span className="grow">{m.name} <span className="muted small">{formatMoney(m.price.input, 'USD')} in, {formatMoney(m.price.output, 'USD')} out</span></span><button type="button" onClick={() => onTake(m)}>Use</button></div>)}{!found.length && <p className="muted">No model found.</p>}</div>}
+      {found && <div className="found">{found.map((m) => <div key={m.model} className="row"><span className="grow">{m.name} <span className="muted small">{formatRate(m.price.input)} in, {formatRate(m.price.output)} out</span></span><button type="button" onClick={() => onTake(m)}>Use</button></div>)}{!found.length && <p className="muted">No model found.</p>}</div>}
       <div className="row end"><button type="button" onClick={onClose}>Cancel</button></div>
     </Dialog>);
 }

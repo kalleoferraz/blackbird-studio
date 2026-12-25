@@ -14,6 +14,14 @@ export function markOf(node: TreeNode, chosen: Set<string>): Mark {
   return kids.some((k) => k !== 'none') ? 'some' : 'none';
 }
 
+/** How every part is marked: what is in a chosen part is chosen with it. */
+export function marksOf(chapters: TreeNode[], choice: Pick<Choice, 'script' | 'parts'>): Map<string, Mark> {
+  const chosen = new Set(choice.parts.map((p) => p.id)), out = new Map<string, Mark>();
+  const walk = (nodes: TreeNode[], above: boolean): void => { for (const n of nodes) { const m = above ? 'all' : markOf(n, chosen); out.set(n.id, m); walk(below(n), m === 'all'); } };
+  walk(chapters, choice.script);
+  return out;
+}
+
 /** The choice with a part switched. The result names the largest parts that are chosen whole, so that what is added to them later is read too. */
 export function toggle(chapters: TreeNode[], choice: Choice, id: string): Choice {
   const chosen = new Set(choice.parts.map((p) => p.id)), parts: Choice['parts'] = [];

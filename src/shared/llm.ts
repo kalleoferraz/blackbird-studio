@@ -65,6 +65,8 @@ export function formatMoney(amount: number, currency: Currency): string {
   const digits = amount === 0 ? 2 : amount < 0.001 ? 5 : amount < 0.01 ? 4 : amount < 1 ? 3 : 2;
   return SIGN[currency] + amount.toFixed(digits);
 }
+/** A list price without empty cents: "$8", "$0.20", "$0.075". */
+export const formatRate = (n: number, currency: Currency = 'USD'): string => SIGN[currency] + (Number.isInteger(n) ? String(n) : n.toFixed(Math.max(2, (String(n).split('.')[1] ?? '').length)));
 /** The amount of a sum, such as "$0.30". */
 export function formatSum(sums: Partial<Record<Currency, number>>): string {
   const parts = CURRENCIES.filter((c) => sums[c] !== undefined).map((c) => formatMoney(sums[c]!, c));

@@ -1,7 +1,7 @@
 // Right panel, Assistants (Bible, decision log 2026-12-25): the project's AI assistants, their settings for the owner, and
 // the private chat each person has with each of them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { choiceTokens, markOf, toggle, type Choice, type TreeNode } from '../../src/shared/contextTree.ts';
+import { choiceTokens, marksOf, toggle, type Choice, type TreeNode } from '../../src/shared/contextTree.ts';
 import { formatMoney, llmProviderName, type Price } from '../../src/shared/llm.ts';
 import { nextColour } from '../../src/shared/palette.ts';
 import type { AssistantView } from '../../src/server/assistants.ts';
@@ -11,6 +11,7 @@ import type { ThreadLink } from '../../src/server/chats.ts';
 import type { ContextSizes } from '../../src/llm/context.ts';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
+import { FolderIcon, LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './icons.tsx';
 import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
 import { AnswerText, Dot, Foot, pending, rangeText, spentOn, useReads, useTail, type OpenPart, type Refs } from './aiParts.tsx';
 import { useAi, type ThreadSeed } from './aiThreads.tsx';
@@ -63,21 +64,21 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
     <div className="panel-body ai-list">
       <Message text={error} onClose={() => setError('')} />
       {!view && !error && <p className="muted small">Loading…</p>}
+      {view?.owner && <div className="ai-actions">
+        <RoundButton title="Prompts for all assistants" onClick={() => setDialog('prompts')}><PromptsIcon /></RoundButton>
+        <RoundButton title="AI costs and monthly limit" onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>
+        {!noModels && <button type="button" className="primary" onClick={() => setDialog('new')}>New assistant</button>}
+      </div>}
       {view && !view.assistants.length && !noModels && <p className="muted">{view.owner ? 'No assistants yet. An assistant has a nickname, a model and what you tell it to be.' : 'This project has no assistants yet. Its owner sets them up.'}</p>}
       {view?.assistants.map((a) => (
         <div key={a.id} className="ai-row">
           <Dot colour={a.colour} />
           <div className="ai-row-name"><b>{a.nickname}</b><span className="muted small">{a.model?.name ?? 'No model'}</span>{a.problem && <span className="ai-problem small">{a.problem}</span>}</div>
-          <button type="button" onClick={() => setAt({ kind: 'chat', id: a.id })}>Private chat</button>
-          <button type="button" aria-pressed={of?.id === a.id} className={of?.id === a.id ? 'on' : ''} onClick={() => setAt({ kind: 'list', of: of?.id === a.id ? undefined : a.id })}>Threads{countOf(a.id) ? ` ${countOf(a.id)}` : ''}</button>
-          {view.owner && <button type="button" onClick={() => setDialog(a)}>Edit</button>}
+          <RoundButton title={`Private chat with ${a.nickname}`} onClick={() => setAt({ kind: 'chat', id: a.id })}><LockIcon /></RoundButton>
+          <RoundButton title={of?.id === a.id ? 'Show all threads' : `Threads with ${a.nickname}: ${countOf(a.id)}`} on={of?.id === a.id} count={countOf(a.id)} onClick={() => setAt({ kind: 'list', of: of?.id === a.id ? undefined : a.id })}><ThreadsIcon /></RoundButton>
+          {view.owner && <RoundButton title={`Edit ${a.nickname}`} onClick={() => setDialog(a)}><PencilIcon /></RoundButton>}
         </div>))}
       {noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? 'None of your AI models can be used now.' : 'Assistants work with your own account at an AI provider.'} Set a key and choose the models in Integrations.</p><button type="button" onClick={onIntegrations}>Open Integrations</button></div>}
-      {view?.owner && <div className="row ai-actions">
-        {!noModels && <button type="button" className="primary" onClick={() => setDialog('new')}>New assistant</button>}
-        <button type="button" onClick={() => setDialog('prompts')}>Prompts for all</button>
-        <button type="button" onClick={() => setDialog('usage')}>Consumption</button>
-      </div>}
       {view?.owner && !view.assistants.length && !!view.others?.length && <label className="ai-copy small muted">Or take them over from another project
         <select value="" onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>}
       {view && (view.assistants.length > 0 || ai.threads.length > 0) && <section className="ai-threads">
@@ -90,6 +91,11 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       {view && dialog === 'prompts' && <PromptsDialog url={url} prompts={view.prompts!} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
       {view && dialog && dialog !== 'prompts' && dialog !== 'usage' && <AssistantDialog projectId={projectId} view={view} assistant={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
     </div>);
+}
+
+/** A round icon button with its meaning in the tooltip and for screen readers. */
+function RoundButton({ title, on, count, children, onClick }: { title: string; on?: boolean; count?: number; children: ReactNode; onClick: () => void }) {
+  return <button type="button" className={'ai-ic' + (on ? ' on' : '')} title={title} aria-label={title} aria-pressed={on} onClick={onClick}>{children}{!!count && <span className="ai-ic-count" aria-hidden="true">{count}</span>}</button>;
 }
 
 // ---- settings (the owner's) ------------------------------------------------------------------------
@@ -139,7 +145,7 @@ function AssistantDialog({ projectId, view, assistant, onClose, onSaved }: { pro
         <label>Its prompt<textarea rows={6} maxLength={15000} value={prompt} placeholder="Who it is and what it is good for. For example: a strict line editor who prefers the smallest change." onChange={(e) => setPrompt(e.target.value)} /></label>
         <ContextPicker projectId={projectId} value={context} onChange={setContext} price={price} own={prompt.length} />
         <Message text={error} onClose={() => setError('')} />
-        <div className="row end">{assistant && <button type="button" className="danger ai-remove" onClick={() => setRemoving(true)}>Remove</button>}
+        <div className="row end">{assistant && <button type="button" className="danger solid ai-remove" onClick={() => setRemoving(true)}>Remove</button>}
           <button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!nickname.trim() || !modelId}>Save</button></div>
       </form>
       {removing && <Confirm title="Remove assistant" danger confirmLabel="Remove" message={`Remove ${assistant!.nickname}? Everyone's private chats with it are deleted. What it cost stays recorded.`}
@@ -153,17 +159,20 @@ function ContextPicker({ projectId, value, onChange, price, own }: { projectId: 
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string[]>([]);
   useEffect(() => { void api<ContextSizes>('GET', `/api/projects/${projectId}/assistants/context${editionParam(projectId)}`).then(setSizes, (e) => setError(errorText(e))); }, [projectId]);
-  const chosen = useMemo(() => new Set(value.parts.map((p) => p.id)), [value.parts]);
+  const marks = useMemo(() => marksOf(sizes?.chapters ?? [], value), [sizes, value]);
   if (!sizes) return <div><div className="ai-label">What it reads</div><p className="muted small">{error || 'Measuring the script…'}</p></div>;
   const total = sizes.base + own / 3.3 + choiceTokens(sizes.chapters, sizes.documents, value);
   const cost = (n: number, rate: number | null) => formatMoney((n * (rate ?? price!.input)) / 1e6, price!.currency);
   const flip = (id: string) => setOpen(open.includes(id) ? open.filter((x) => x !== id) : [...open, id]);
+  const caret = (id: string) => <button type="button" className="caret" aria-label={open.includes(id) ? 'Close' : 'Open'} aria-expanded={open.includes(id)} onClick={() => flip(id)}>{open.includes(id) ? '▾' : '▸'}</button>;
+  const folders = [...new Set(sizes.documents.map((d) => d.group))].map((name) => ({ name, key: `folder:${name}`, documents: sizes.documents.filter((d) => d.group === name) }));
+  const setDocuments = (ids: string[], on: boolean) => onChange({ ...value, documents: on ? [...new Set([...value.documents, ...ids])] : value.documents.filter((x) => !ids.includes(x)) });
   const node = (n: TreeNode): ReactNode => {
-    const mark = value.script ? 'all' : markOf(n, chosen), kids = n.segments ?? n.scenes ?? [];
+    const mark = marks.get(n.id), kids = n.segments ?? n.scenes ?? [];
     return (
       <li key={n.id}>
         <div className="ai-node">
-          {kids.length ? <button type="button" className="caret" aria-label={open.includes(n.id) ? 'Close' : 'Open'} aria-expanded={open.includes(n.id)} onClick={() => flip(n.id)}>{open.includes(n.id) ? '▾' : '▸'}</button> : <span className="caret" />}
+          {kids.length ? caret(n.id) : <span className="caret" />}
           <label><input type="checkbox" checked={mark === 'all'} ref={(el) => { if (el) el.indeterminate = mark === 'some'; }} onChange={() => onChange(toggle(sizes.chapters, value, n.id))} /><span>{n.name}</span></label>
           <span className="muted small ai-num">{tokens(n.tokens)}</span>
         </div>
@@ -177,8 +186,18 @@ function ContextPicker({ projectId, value, onChange, price, own }: { projectId: 
       <label className="ai-node top"><input type="checkbox" checked={value.script} onChange={(e) => onChange({ ...value, script: e.target.checked, parts: [] })} /><span>The whole script, as it grows</span><span className="muted small ai-num">{tokens(sizes.chapters.reduce((n, c) => n + c.tokens, 0))}</span></label>
       <ul className="ai-tree">{sizes.chapters.map(node)}</ul>
       {sizes.documents.length > 0 && <><div className="ai-label sub">Documents</div>
-        <ul className="ai-tree">{sizes.documents.map((d) => <li key={d.id}><div className="ai-node"><label><input type="checkbox" checked={value.documents.includes(d.id)}
-          onChange={() => onChange({ ...value, documents: value.documents.includes(d.id) ? value.documents.filter((x) => x !== d.id) : [...value.documents, d.id] })} /><span>{d.name} <span className="muted small">{d.group}</span></span></label><span className="muted small ai-num">{tokens(d.tokens)}</span></div></li>)}</ul></>}
+        <ul className="ai-tree">{folders.map((f) => {
+          const picked = f.documents.filter((d) => value.documents.includes(d.id)).length, ids = f.documents.map((d) => d.id);
+          return (
+            <li key={f.key}>
+              <div className="ai-node">{caret(f.key)}
+                <label><input type="checkbox" checked={picked === ids.length} ref={(el) => { if (el) el.indeterminate = picked > 0 && picked < ids.length; }} onChange={() => setDocuments(ids, picked < ids.length)} /><FolderIcon /><span>{f.name}</span></label>
+                <span className="muted small ai-num">{tokens(f.documents.reduce((n, d) => n + d.tokens, 0))}</span></div>
+              {open.includes(f.key) && <ul>{f.documents.map((d) => (
+                <li key={d.id}><div className="ai-node"><span className="caret" /><label><input type="checkbox" checked={value.documents.includes(d.id)} onChange={(e) => setDocuments([d.id], e.target.checked)} /><span>{d.name}</span></label>
+                  <span className="muted small ai-num">{tokens(d.tokens)}</span></div></li>))}</ul>}
+            </li>);
+        })}</ul></>}
       <label className="ai-node top flat"><input type="checkbox" checked={!!value.notes} onChange={(e) => onChange({ ...value, notes: e.target.checked })} /><span>The comments and tasks on what it reads</span></label>
       <p className="muted small">Characters and the titles of all chapters and segments are always read.</p>
     </div>);
