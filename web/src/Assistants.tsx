@@ -1,6 +1,6 @@
 // Right panel, Assistants (Bible, decision log 2026-12-25): the project's AI assistants, their settings for the owner, and
 // the private chat each person has with each of them.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { choiceTokens, marksOf, toggle, type Choice, type TreeNode } from '../../src/shared/contextTree.ts';
 import { formatMoney, llmProviderName, type Price } from '../../src/shared/llm.ts';
 import { nextColour } from '../../src/shared/palette.ts';
@@ -32,6 +32,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const [error, setError] = useState('');
   const [at, setAt] = useLocalState<View>(`rs.aiView.${projectId}`, { kind: 'list' });
   const [dialog, setDialog] = useState<null | 'new' | 'prompts' | 'usage' | AssistantView>(null);
+  const [copied, setCopied] = useState('');
   const [seed, setSeed] = useState<ThreadSeed | null>(null);
   const ai = useAi();
   const url = `/api/projects/${projectId}/assistants`;
@@ -89,7 +90,9 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       {starting}
       {dialog === 'usage' && <UsageDialog projectId={projectId} onClose={() => setDialog(null)} />}
       {view && dialog === 'prompts' && <PromptsDialog url={url} prompts={view.prompts!} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
-      {view && dialog && dialog !== 'prompts' && dialog !== 'usage' && <AssistantDialog projectId={projectId} view={view} assistant={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
+      {view && dialog && dialog !== 'prompts' && dialog !== 'usage' && <AssistantDialog key={dialog === 'new' ? 'new' : dialog.id} projectId={projectId} view={view} assistant={dialog === 'new' ? null : dialog} naming={dialog !== 'new' && dialog.id === copied}
+        onClose={() => { setDialog(null); setCopied(''); }} onSaved={(v) => { setView(v); setDialog(null); setCopied(''); }}
+        onCopied={(v) => { const copy = v.assistants.find((a) => !view.assistants.some((b) => b.id === a.id)); setView(v); setDialog(copy ?? null); setCopied(copy?.id ?? ''); }} />}
     </div>);
 }
 
@@ -123,7 +126,12 @@ function copyName(name: string, taken: string[]): string {
   for (let n = 2; ; n++) if (!have.has(`${base} (${n})`.toLowerCase())) return `${base} (${n})`;
 }
 
-function AssistantDialog({ projectId, view, assistant, onClose, onSaved }: { projectId: string; view: Overview; assistant: AssistantView | null; onClose: () => void; onSaved: (v: Overview) => void }) {
+function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved, onCopied }: {
+  projectId: string; view: Overview; assistant: AssistantView | null; /** A copy just made: its name is what one changes first. */ naming: boolean;
+  onClose: () => void; onSaved: (v: Overview) => void; onCopied: (v: Overview) => void;
+}) {
+  const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { const el = nameInput.current; if (naming && el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, [naming]);
   const models = view.models ?? [];
   const [nickname, setNickname] = useState(assistant?.nickname ?? '');
   const [colour, setColour] = useState(assistant?.colour ?? nextColour(['#000000', '#FFFFFF', ...view.assistants.map((a) => a.colour)]));
@@ -141,13 +149,13 @@ function AssistantDialog({ projectId, view, assistant, onClose, onSaved }: { pro
   // The copy gets what the dialog shows, and the original stays as it was saved.
   const duplicate = async () => {
     const body = { nickname: copyName(assistant!.nickname, view.assistants.map((a) => a.nickname)), colour, modelId, prompt, context };
-    try { onSaved(await api('POST', `/api/projects/${projectId}/assistants`, body)); } catch (e) { setError(errorText(e)); }
+    try { onCopied(await api('POST', `/api/projects/${projectId}/assistants`, body)); } catch (e) { setError(errorText(e)); }
   };
   return (
     <Dialog title={assistant ? assistant.nickname : 'New assistant'} wide onClose={onClose}>
       <form className="ai-form ai-edit" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="rate-fields">
-          <label>Nickname<input autoFocus={!assistant} required maxLength={60} value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>
+          <label>Nickname<input ref={nameInput} autoFocus={!assistant} required maxLength={60} value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>
           <label>Model<select required value={modelId} onChange={(e) => setModelId(e.target.value)}>
             {!known && <option value={modelId}>{assistant?.model ? `${assistant.model.name} (not available)` : 'Choose…'}</option>}
             {models.map((m) => <option key={m.id} value={m.id}>{m.name} · {llmProviderName(m.provider)}</option>)}</select></label>
