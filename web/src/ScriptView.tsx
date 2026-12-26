@@ -874,8 +874,8 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
 type MobileView = 'script' | 'index' | 'documents' | 'assistants' | 'characters' | 'flagged' | 'library' | 'notes';
 const MOBILE_VIEWS: { id: MobileView; label: string }[] = [
-  { id: 'script', label: 'Script' }, { id: 'index', label: 'Index' }, { id: 'documents', label: 'Documents' }, { id: 'assistants', label: 'Assistants' }, { id: 'characters', label: 'Characters' },
-  { id: 'flagged', label: 'Flagged' }, { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
+  { id: 'index', label: 'Index' }, { id: 'script', label: 'Script' }, { id: 'documents', label: 'Documents' },
+  { id: 'characters', label: 'Characters' }, { id: 'assistants', label: 'Assistants' }, { id: 'flagged', label: 'Flagged' }, { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
 ];
 
 /** The phone's menu: which panel fills the screen, then the actions the desktop top bar has. */
@@ -883,7 +883,8 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
   readOnly: boolean; assists: boolean; workHint?: ReactNode; saving: boolean; status: ReactNode; onSnapshot: () => void; onIntegrations: () => void; onProject: () => void; onProjects: () => void; onAccount: () => void; onLogout: () => void;
 }): MenuItem[] {
   return [
-    ...MOBILE_VIEWS.filter((v) => v.id !== 'assistants' || o.assists).map((v): MenuItem => ({ label: v.label, checked: v.id === current, onClick: () => show(v.id) })),
+    // The texts first, then the panels beside them.
+    ...MOBILE_VIEWS.filter((v) => v.id !== 'assistants' || o.assists).flatMap((v): MenuItem[] => [...(v.id === 'characters' ? ['sep' as const] : []), { label: v.label, checked: v.id === current, onClick: () => show(v.id) }]),
     'sep',
     { label: 'Project Overview', hint: o.workHint, onClick: o.onProject },
     { label: 'All projects', onClick: o.onProjects },
