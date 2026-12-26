@@ -1225,10 +1225,12 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .cue .xlate.idle { opacity: 0; } .cue .xlate.idle:hover, .cue .xlate.idle:focus-visible { opacity: .45; }
 .cue .xlate.solved { opacity: .6; filter: saturate(.5) brightness(.35); } .cue .xlate.solved:hover { opacity: .9; filter: saturate(.65) brightness(.45); }
 .xlate-mobile { display: none; }
+/* The assistants' mark: outside, above the review mark, as high as the ⋯ button. */
+.cue > .ai-mark { position: absolute; right: -36px; top: 6px; width: 30px; height: 24px; min-height: 0; margin: 0; padding: 0; display: grid; place-items: center; } .cue > .ai-mark.new::after { right: 4px; bottom: 0; } .ai-mark-narrow { display: none; }
 /* No room at the right of the cues: the mark goes beside the time, shown only when flagged or solved. */
 @media (max-width: 900px) {
   .scene, .removed-lost { padding-right: 0; }
-  .cue > .xlate { display: none; }
+  .cue > .xlate, .cue > .ai-mark { display: none; } .ai-mark-narrow { display: inline-flex; }
   .xlate-mobile { display: inline-flex; margin-right: 4px; }
   .xlate-mobile .xlate { width: 22px; height: 22px; margin: 0; }
   .xlate-mobile .xlate svg { width: 18px; height: 18px; }
@@ -1476,7 +1478,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-event { display: block; width: 100%; margin: 0 0 12px; padding: 6px 10px; border-style: dashed; background: none; color: var(--muted); text-align: center; } .ai-topic.plain { border: 0; margin: 0 0 12px; padding: 0; }
 .ai-picked { display: flex; align-items: center; } .ai-picked > span { flex: 1; }
 .ai-node.top.flat { padding-left: 0; margin-top: 10px; } .ai-chat header .linklike.small { font-size: inherit; padding: 0; }
-.ai-mark { position: relative; } svg.assist-ic { fill: var(--primary); } .ai-mark svg { width: 19px; height: 19px; } .ai-mark.new::after { content: ""; position: absolute; top: 0; right: -1px; width: 6px; height: 6px; border-radius: 50%; background: var(--alert); }
+.ai-mark { position: relative; } .ai-mark { color: var(--muted); } .assist-ic .assist-star { fill: var(--primary); } .ai-mark svg { width: 22px; height: 22px; fill: currentColor; } .panel-strip svg.assist-ic { width: 22px; height: 22px; } .ai-mark.new::after { content: ""; position: absolute; bottom: 1px; right: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--alert); }
 .cue-pick { position: absolute; left: -2px; top: 4px; z-index: 3; margin: 0; padding: 5px; } .cue-pick input { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); }
 .ai-pickbar { position: absolute; left: 50%; bottom: 16px; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 20px); padding: 8px 10px 8px 14px; border: 1px solid var(--primary); border-radius: 10px; background: var(--panel2); box-shadow: 0 8px 24px rgba(0,0,0,.5); white-space: nowrap; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .ai-chip { min-height: 38px; } }

@@ -705,6 +705,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
               <button className="round confirm" title="Save (Ctrl+Enter)" onMouseDown={(e) => e.preventDefault()} onClick={() => void save(false)}>
                 <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6.5l2.8 2.8L10 3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
             </div>)}
+          {ai.on && !editing && !drafting && <span className="ai-mark-narrow"><CueMark cueId={cue.id} /></span>}
           {!canText || drafting ? null : (<>
             {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
               { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
@@ -737,7 +738,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
             <MenuButton className="type-btn" items={typeMenu} title={TYPE_LABEL[cue.type]}><TypeIcon type={cue.type} /></MenuButton>}
         </div>
         <div className="side-row side-bot">
-          {!editing && !drafting && place && <div className="tag-row"><CueNoteIcons cueId={cue.id} segmentId={place.segmentId} sceneId={place.sceneId} chapterId={place.chapterId} />{ai.on && <CueMark cueId={cue.id} />}</div>}
+          {!editing && !drafting && place && <div className="tag-row"><CueNoteIcons cueId={cue.id} segmentId={place.segmentId} sceneId={place.sceneId} chapterId={place.chapterId} /></div>}
           <div className={'times' + (showAudio ? ' with-audio' : '')}>
             <span className="start" title="Start within the scene">{formatClock(cue.startMs)}</span>
             <div className="len-row">
@@ -754,6 +755,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
         </div>
         </div>
       </div>
+      {ai.on && !drafting && <CueMark cueId={cue.id} />}
       {xlateMark}
       {markMenuEl}
       {askDone && <span onClick={(e) => e.stopPropagation()}><Dialog title="Translation done?" onClose={() => answered(false)}>
