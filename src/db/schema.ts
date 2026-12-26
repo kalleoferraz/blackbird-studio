@@ -980,6 +980,45 @@ export const appliedOp = mysqlTable(
 );
 
 /**
+ * The wordings a cue had and has (src/server/cue-versions.ts): one row for each different text, with who wrote it. The one
+ * the cue has now is the one with its text. No foreign key to the cue: undo can bring a removed cue back.
+ */
+export const cueVersion = mysqlTable(
+  'cue_version',
+  {
+    id: ulid('id').primaryKey(),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    cueId: ulid('cue_id').notNull(),
+    textMd: text('text_md').notNull(),
+    userId: ulid('user_id').references(() => user.id, { onDelete: 'set null' }), // null: not known (before versions were kept), or the account is gone
+    assistantId: ulid('assistant_id').references(() => assistant.id, { onDelete: 'set null' }), // it suggested this wording, the user accepted it
+    createdAt: createdAt(),
+  },
+  (t) => [index('cue_version_cue_idx').on(t.cueId, t.createdAt)],
+);
+
+/** A cue removed from the script. `kept`: it can be put back, with its takes and notes; otherwise its versions go once no undo can bring it back. */
+export const removedCue = mysqlTable(
+  'removed_cue',
+  {
+    cueId: ulid('cue_id').primaryKey(),
+    projectId: ulid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    kept: boolean('kept').notNull(),
+    segmentId: ulid('segment_id'), // where it stood; no foreign keys, these may go too
+    sceneId: ulid('scene_id'),
+    afterCueId: ulid('after_cue_id'),
+    data: mediumBlob('data'), // its rows, gzipped JSON
+    removedByUserId: ulid('removed_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    removedAt: ts('removed_at').notNull(),
+  },
+  (t) => [index('removed_cue_segment_idx').on(t.segmentId, t.removedAt), index('removed_cue_project_idx').on(t.projectId, t.removedAt)],
+);
+
+/**
  * One step of the script's history, for undo and redo (src/server/undo.ts): the rows a write changed, before and after
  * (gzipped JSON), with the audio files it brought or removed. Only its author undoes it; old steps are erased.
  */

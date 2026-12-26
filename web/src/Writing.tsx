@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react';
 import { api, uploadFile } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
-import { NEEDS_ONLINE, isOnline, useOnline } from './offline/status.ts';
+import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
 import { formatClock, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
 import { CHARACTER_DRAG, Confirm, Dialog, Menu, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
@@ -20,6 +20,7 @@ import { useVoiceStatus } from './voiceStatus.ts';
 import { audioMenuItems, pickAudioFile, uploadToCue } from './audioMenu.ts';
 import { useCueUpload } from './cueActivity.ts';
 import { RemoveAudioDialog } from './RemoveAudio.tsx';
+import { CueVersions, RemoveCuesDialog, RemovedCuesDialog } from './CueVersions.tsx';
 import { CueNoteIcons, useNotes } from './notesContext.tsx';
 import { CueFace } from './characterArt.tsx';
 import { renderMd } from './md.tsx';
@@ -136,7 +137,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
     if (!cueId) return;
     setDraft(null);
     const done = await uploadToCue(cueId, file, call);
-    if (!done) { await call('DELETE', `/api/cues/${cueId}`); return; }
+    if (!done) { await call('DELETE', `/api/cues/${cueId}?forever=1`); return; }
     if (text.trim()) return;
     if (capture && voice?.enabled && perms.can('ai.generate')) capture.transcribe(cueId);
     else onError(voice?.enabled ? 'The audio is uploaded; transcribing needs the permission to use AI.' : 'The audio is uploaded; transcription is off (no ElevenLabs key).');
@@ -212,6 +213,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
     if (hidden && draft?.sceneId === seg.id) setDraft(null);
     void call('PATCH', `/api/scenes/${seg.id}`, { hidden });
   };
+  const [showRemoved, setShowRemoved] = useState(false);
   const menu: MenuItem[] = [
     { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
@@ -223,6 +225,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
     ...(sceneStaff ? [
       { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
       { label: 'Export', icon: <ExportIcon />, disabled: exporting, sub: (close: () => void) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] } as MenuItem] : []),
+    { label: 'Removed cues…', disabled: !online, onClick: () => setShowRemoved(true) },
     { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
     { label: 'Delete scene', danger: true, disabled: total === 1, onClick: () => setConfirm({
       title: 'Delete scene', label: 'Delete',
@@ -278,6 +281,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
         {!readOnly && <MenuButton className="icon" items={menu} title="Scene">⋯</MenuButton>}
         <Message text={exportFailed} title="Export failed" onClose={() => setExportFailed('')} />
         {exportAsk && <ReviewExportDialog cues={seg.cues} characters={characters} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
+        {showRemoved && <RemovedCuesDialog segmentId={segmentId} sceneId={seg.id} sceneName={`scene “${seg.label || index + 1}”`} onRestore={async (to, id) => !!(await call('POST', `/api/scenes/${to}/removed-cues/${id}/restore`, {}))} onClose={() => setShowRemoved(false)} />}
         {balancing && <BalanceDialog scope={`All lanes of scene ${seg.label || index + 1}`} onClose={() => setBalancing(false)}
           run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>}
           automate={async (cueIds) => {
@@ -515,8 +519,9 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
     ...(cue.type === 'speech' ? [{ label: 'Re-estimate from text', onClick: () => void patch({ lengthAuto: true }) } as MenuItem] : []),
     { label: 'Edit length', onClick: () => setEditLen(formatMs(cue.lengthMs)) },
   ];
-  const askDelete = () => (isOnline() ? void call('DELETE', `/api/cues/${cue.id}`) : setConfirm({ // online, Undo brings it back
-    title: 'Delete cue', label: 'Delete', message: 'Delete this cue?', run: async () => { await call('DELETE', `/api/cues/${cue.id}`); } }));
+  // An empty cue goes without a question.
+  const [removingCue, setRemovingCue] = useState(false);
+  const askDelete = () => (!cue.text.trim() && !cue.clips.length ? void call('DELETE', `/api/cues/${cue.id}`) : setRemovingCue(true));
 
   const audioMenuAll = audioMenuItems(cue, {
     nav, run: (m, u, b, p) => patch2(m, u, b, p),
@@ -693,6 +698,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
           {!canText || drafting ? null : (<>
             {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
               { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
+              { label: 'Versions', disabled: !online, sub: (close: () => void) => <CueVersions cueId={cue.id} onPick={(text) => { close(); void patch({ text }); }} /> },
               ...(notes.readOnly ? [] : [{ label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) } as MenuItem]),
               ...(ai.on ? [{ label: 'Start a thread…', disabled: !online, onClick: () => ai.start({ cueIds: [cue.id], about: 'this cue' }) } as MenuItem, { label: ai.picked?.has(cue.id) ? 'Unselect for a thread' : 'Select for a thread', disabled: !online && !ai.picked?.has(cue.id), onClick: () => ai.pick(cue.id) } as MenuItem] : []),
               ...(canFlag ? [{ label: review ? `Flag: ${REVIEW_LABEL[review]}` : 'Flag to review', sub: (close: () => void) => <MenuList items={markItems} onDone={close} /> } as MenuItem] : []),
@@ -707,8 +713,9 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
                 { label: 'To previous scene', disabled: !move.prevScene, onClick: () => move.prevScene?.() },
                 { label: 'To next scene', onClick: () => void move.nextScene() },
               ]} /> } as MenuItem] : []),
-              ...(readOnly ? [] : ['sep' as const, { label: 'Delete cue', danger: true, onClick: askDelete } as MenuItem]),
+              ...(readOnly ? [] : ['sep' as const, { label: 'Remove cue…', danger: true, onClick: askDelete } as MenuItem]),
             ]}>⋯</MenuButton>}
+            {removingCue && <RemoveCuesDialog n={1} onRemove={(forever) => call('DELETE', `/api/cues/${cue.id}${forever ? '?forever=1' : ''}`)} onClose={() => setRemovingCue(false)} />}
           </>)}
         </div>
         <div className="side-center">

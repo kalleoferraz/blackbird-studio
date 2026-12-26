@@ -32,7 +32,8 @@ import { AudioSliders, ENVELOPE_NAME, type AudioEdit } from './AudioSettings.tsx
 import { RemoveAudioDialog } from './RemoveAudio.tsx';
 import { DuckDialog, type DuckResult, type DuckRun } from './DuckDialog.tsx';
 import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } from './BalanceDialog.tsx';
-import { NEEDS_ONLINE, isOnline, useOnline } from './offline/status.ts';
+import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
+import { RemoveCuesDialog } from './CueVersions.tsx';
 
 const LANE_H = 54;
 /** A finger, not a mouse: the lane of the cue being edited is taller, so its envelope points are easier to reach. */
@@ -223,17 +224,18 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       const ids = (k.multi.length ? k.multi : k.selId ? [k.selId] : []).filter((id) => k.scene.cues.some((c) => c.id === id));
       if (k.readOnly || !ids.length) return;
       e.preventDefault();
-      if (isOnline()) void deleteRef.current(ids); else setDeleting(ids); // online, Undo brings them back
+      const said = k.scene.cues.some((c) => ids.includes(c.id) && (c.text.trim() || c.clips.length));
+      if (said) setDeleting(ids); else void deleteRef.current(ids); // empty cues go without a question
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, []);
   const deleteRef = useRef<(ids: string[]) => Promise<void>>(async () => undefined);
-  const deleteCues = async (ids: string[]) => {
+  const deleteCues = async (ids: string[], forever = false) => {
     try {
       let next: SegmentContent | null = null;
       const together = ids.length > 1 ? undoGroup(`Remove ${ids.length} cues`) : undefined;
-      for (const id of ids) next = await api<SegmentContent>('DELETE', `/api/cues/${id}`, undefined, together);
+      for (const id of ids) next = await api<SegmentContent>('DELETE', `/api/cues/${id}${forever ? '?forever=1' : ''}`, undefined, together);
       if (next) onContent(next);
       setMulti([]); setSelId(null);
     } catch (e) { onError(errorText(e)); }
@@ -873,8 +875,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
       {askTranscribe && capture && <Confirm title="Transcribe audio" confirmLabel="Transcribe" message="Transcribe the speech in the uploaded audio into the cue’s text?"
         onConfirm={() => { capture.transcribe(askTranscribe); }} onClose={() => setAskTranscribe(null)} />}
-      {deleting && <Confirm title={deleting.length === 1 ? 'Delete cue' : 'Delete cues'} confirmLabel="Delete" danger
-        message={deleting.length === 1 ? 'Delete this cue?' : `Delete these ${deleting.length} cues?`} onConfirm={() => deleteCues(deleting)} onClose={() => setDeleting(null)} />}
+      {deleting && <RemoveCuesDialog n={deleting.length} onRemove={(forever) => deleteCues(deleting, forever)} onClose={() => setDeleting(null)} />}
       {compressing && analysis && <CompressRegionDialog region={compressing} analysis={analysis} lanes={content.lanes} onClose={() => setCompressing(null)} onApply={applyCompression} />}
       {ducking && <DuckDialog lane={ducking} content={content} sceneId={scene.id} run={runDuck} onClose={() => setDucking(null)} />}
       {balance && <BalanceDialog scope={balance.scope} run={runBalance} automate={runAutomate} onClose={() => setBalance(null)} />}

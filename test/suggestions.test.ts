@@ -95,6 +95,8 @@ describe('suggestions', () => {
     const r = await decide('ann', m.id, 1);
     assert.deepEqual([r.status, r.body.suggestion.state, r.body.suggestion.by], [200, 'accepted', p.ids.ann], JSON.stringify(r.body));
     assert.deepEqual(await cues(), [['Parou de chover.']]);
+    const [now, first] = (await p.call('ann', 'GET', `/api/cues/${cue}/versions`)).body.versions;
+    assert.deepEqual([now.text, now.assistant, now.current, first.text, first.assistant], ['Parou de chover.', 'Quill', true, 'A chuva parou.', null]);
     assert.equal((await decide('ann', m.id, 1)).body.error, 'not_open');
   });
   it('are refused when the part changed since, and stay open', async () => {
@@ -130,7 +132,7 @@ describe('suggestions', () => {
     assert.ok(JSON.stringify((await p.call('ann', 'GET', `/api/projects/${book}/notes`)).body).includes('Gravar no porto?'));
     says({ action: 'remove', part: 'segment', code: code(story.chapters[1].segments[0].id) });
     const gone = await ask();
-    assert.ok(JSON.stringify(asked.at(-1)!.turns).includes('Author 1 rejected suggestion 2. Lead’s reason for rejection: Perde o ritmo.'));
+    assert.ok(JSON.stringify(asked.at(-1)!.turns).includes('Author 1 rejected suggestion 2. Reason for rejection: Perde o ritmo.'));
     assert.match((asked.at(-1)!.turns[0] as any).text, /<decisions>\nAuthor 1 accepted suggestion 3\. It is now \[\w{6}\]\./);
     assert.equal((await decide('ann', gone.id, gone.suggestions[0].no)).status, 200);
     assert.equal((await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[1].segments.length, 1);

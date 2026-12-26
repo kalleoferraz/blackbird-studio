@@ -78,7 +78,7 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
               <button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send([s], 'accept', s.no)}>{busy === s.no ? 'Working…' : 'Accept'}</button></> : <span className="muted">Your role cannot make this change.</span>
               : s.state === 'applying' ? <span className="muted">Being made…</span> : s.state === 'invalid' ? <span className="ai-problem">{s.problem ?? 'It cannot be made.'}</span>
                 : s.state === 'accepted' ? <span className="ai-yes"><span aria-hidden="true">{'✔\uFE0E'}</span> Accepted{by(s)}</span>
-                  : <><span className="muted">Rejected{by(s)}</span>{s.rejection && <p className="ai-why"><b>{REJECTION_LABEL}</b> {s.rejection}</p>}</>}
+                  : s.rejection ? <p className="ai-why"><b>{REJECTION_LABEL}</b> {s.rejection}{s.by && people?.[s.by] && <span className="ai-signed">— {people[s.by] === 'you' ? 'You' : people[s.by]}</span>}</p> : <span className="muted">Rejected{by(s)}</span>}
           </div>
         </article>))}
     </section>);

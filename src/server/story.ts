@@ -8,7 +8,7 @@ import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { closeGap, openGap, parkRow } from '../db/positions.js';
 import { touchProject } from '../db/touch.js';
-import { asset, assetPeaks, chapter, character, clip, cue, edition, generation, lane, project, segment, scene, user } from '../db/schema.js';
+import { asset, assetPeaks, chapter, character, clip, cue, edition, generation, lane, project, removedCue, segment, scene, user } from '../db/schema.js';
 import { elevenLabs } from '../voice/elevenlabs.js';
 import { assetAudio } from './voices.js';
 import { dropTake, generateForCue, holdTake, pendingTake, spokenText, type Generated } from '../voice/generate.js';
@@ -65,6 +65,7 @@ import { LEVEL_MAX_DB, LEVEL_MIN_DB, PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, clea
 import { HttpError, asBody, badRequest, optBool, optInt, optString, reqString } from './http.js';
 import { checkBase, claimOp, givenId, idFor } from './offline.js';
 import { recordSegment, recordStory, undoNote } from './undo.js';
+import { eraseCueHistory, keepRemoved, removedIn, restoreRemoved, versionsOf } from './cue-versions.js';
 
 const MAX_NUMBERED = 99;
 const MAX_INTRODUCTORY = 26;
@@ -1197,9 +1198,46 @@ export function registerStoryRoutes(app: FastifyInstance): void {
 
   app.delete('/api/cues/:id', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    return segmentWrite(request, 'cue', id, async (tx) => {
+    // Removed from the script, a cue is kept with its versions, to be put back; with `forever` it is gone, and undo does not bring it back.
+    const forever = (request.query as Record<string, unknown>).forever === '1';
+    return segmentWrite(request, 'cue', id, async (tx, segmentId) => {
+      const { projectId } = await accessToEntity(tx, userId(request), 'cue', id);
+      if (forever) { undoNote(request, { forGood: true }); await eraseCueHistory(tx, id); } else await keepRemoved(tx, id, projectId, segmentId, userId(request));
       await onCueRemoving(tx, id); // the linked cues of other editions wait for translation, muted
       await deleteCue(tx, id);
+    });
+  });
+
+  app.get('/api/cues/:id/versions', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => { await accessToEntity(db, userId(request), 'cue', id); return { versions: await versionsOf(db, id) }; });
+  });
+
+  /** The cues removed from this segment that can be put back. */
+  app.get('/api/segments/:id/removed-cues', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    return withDb(async (db) => { await accessToEntity(db, userId(request), 'segment', id, { need: 'script.edit' }); return { cues: await removedIn(db, id) }; });
+  });
+  /** Puts one back, into this scene. */
+  app.post('/api/scenes/:id/removed-cues/:cue/restore', small, async (request) => {
+    const { id, cue: cueId } = request.params as { id: string; cue: string };
+    checkId(cueId);
+    return segmentWrite(request, 'scene', checkId(id), async (tx, segmentId) => {
+      const r = (await tx.select({ s: removedCue.segmentId }).from(removedCue).where(eq(removedCue.cueId, cueId)).limit(1))[0];
+      if (r?.s !== segmentId) throw new HttpError(404, 'not_found');
+      await restoreRemoved(tx, cueId, id, userId(request));
+      return { created: cueId };
+    }, true);
+  });
+  app.delete('/api/segments/:id/removed-cues/:cue', auth, async (request) => {
+    const { id, cue: cueId } = request.params as { id: string; cue: string };
+    checkId(cueId);
+    return inTransaction(async (tx) => {
+      await accessToEntity(tx, userId(request), 'segment', checkId(id), { need: 'script.edit' });
+      const gone = (await removedIn(tx, id)).find((c) => c.cueId === cueId);
+      if (!gone) throw new HttpError(404, 'not_found');
+      await eraseCueHistory(tx, cueId);
+      return { cues: await removedIn(tx, id) };
     });
   });
 

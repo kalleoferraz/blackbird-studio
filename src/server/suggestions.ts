@@ -8,6 +8,7 @@ import { assistantAccess } from './assistants.js';
 import { authenticate } from './auth-routes.js';
 import { checkId } from './access.js';
 import { characterTextsIn, resolveEdition } from './editions.js';
+import { markSuggested } from './cue-versions.js';
 import { HttpError, badRequest, notFound } from './http.js';
 
 /**
@@ -71,12 +72,16 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
     };
     await change(m.id, s.no, (x) => { if (!isOpen(x)) throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'applying', by: userId, at: new Date().toISOString() }; });
     let made: string | null;
+    const since = new Date();
     try { made = await apply(call, m.suggestions!, s, t.projectId, t.editionId!); } catch (e) {
       // What was done before the failure stays, and can be undone.
       if (told.length) reply.header('x-undo', encodeURIComponent(JSON.stringify(told)));
       await change(m.id, s.no, () => ({ state: 'open', by: null, at: null }));
       throw e;
     }
+    // The cue's version says who suggested it.
+    const words = s.part === 'cue' && (s.action === 'add' ? made : s.action === 'edit' && s.property === 'text' ? (told.at(-1) as { cueId?: string | null } | undefined)?.cueId : null);
+    if (words) await inTransaction((tx) => markSuggested(tx, words, m.assistantId, since));
     if (told.length) reply.header('x-undo', encodeURIComponent(JSON.stringify(told)));
     return { suggestion: await change(m.id, s.no, () => ({ state: 'accepted', by: userId, at: new Date().toISOString(), ...(made ? { created: `[${made.slice(-6)}]` } : {}) })) };
   });

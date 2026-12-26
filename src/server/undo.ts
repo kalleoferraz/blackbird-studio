@@ -23,6 +23,7 @@ import { blobStore } from '../storage/blob-store.js';
 import type { Permission } from '../shared/permissions.js';
 import { accessTo, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
+import { forgetGoneCues, noteVersions } from './cue-versions.js';
 import { HttpError, asBody, badRequest } from './http.js';
 import { usageOf } from './library.js';
 import { OP_HEADER, claimOp } from './offline.js';
@@ -92,13 +93,14 @@ async function contents(q: Q, shot: Shot, segmentIds: string[]): Promise<void> {
 
 /** What the browser is told about a step. */
 interface Told { id: string; projectId: string; editionId: string | null; text: string; where: string; key: string; segmentId: string | null; cueId: string | null }
-interface Ctx { told: Told[]; made: string[]; trashed: string[]; extra: string[] }
+interface Ctx { told: Told[]; made: string[]; trashed: string[]; extra: string[]; forGood?: boolean }
 const contexts = new WeakMap<object, Ctx>();
 const ctxOf = (request: object): Ctx => { let c = contexts.get(request); if (!c) contexts.set(request, c = { told: [], made: [], trashed: [], extra: [] }); return c; };
 
 /** Library files this request adds for a take (`made`) or removes with one (`trashed`), and more segments it changes. */
-export function undoNote(request: object, what: { made?: string[]; trashed?: string[]; segments?: string[] }): void {
+export function undoNote(request: object, what: { made?: string[]; trashed?: string[]; segments?: string[]; /** Cannot be undone: no step is kept. */ forGood?: boolean }): void {
   const c = ctxOf(request);
+  if (what.forGood) c.forGood = true;
   c.made.push(...(what.made ?? [])); c.trashed.push(...(what.trashed ?? [])); c.extra.push(...(what.segments ?? []));
 }
 
@@ -182,8 +184,9 @@ async function save(tx: Tx, request: Req, s: Scope, before: Shot, after: Shot, e
   const changes: Change[] = [];
   for (const [k, e] of before) { const a = after.get(k)?.row ?? null; if (shown(e.row) !== shown(a)) changes.push({ t: e.t, id: e.id, b: e.row, a }); }
   for (const [k, e] of after) if (!before.has(k)) changes.push({ t: e.t, id: e.id, b: null, a: e.row });
-  if (!changes.length) return;
   const ctx = ctxOf(request);
+  if (!changes.length || ctx.forGood) return;
+  await noteVersions(tx, s.projectId, request.account!.id, changes.filter((c) => c.t === 'cue'));
   const { text, where, key, segmentId, cueId, editionId } = await describe(tx, request, s, before, after, changes, extra);
   // The edit's own id names the step, so the browser knows it even when the answer is lost; a second step of one request gets a new one.
   const op = request.headers?.[OP_HEADER];
@@ -435,6 +438,7 @@ export function registerUndoRoutes(app: FastifyInstance): void {
 
 /** Steps older than a day, or than the project keeps deleted files, are forgotten (with the Trash's sweep). */
 export async function forgetOldSteps(q: Q, now = new Date()): Promise<void> {
+  await forgetGoneCues(q, now);
   const kept = await q.selectDistinct({ id: undoStep.projectId, hours: project.trashHours }).from(undoStep).innerJoin(project, eq(project.id, undoStep.projectId));
   for (const p of kept) await q.delete(undoStep).where(and(eq(undoStep.projectId, p.id), lt(undoStep.createdAt, new Date(now.getTime() - Math.max(24, p.hours) * 3_600_000))));
 }
