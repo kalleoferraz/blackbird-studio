@@ -9,6 +9,8 @@ import { newUlid } from '../src/db/ids.js';
 import { llmModel, llmPrice } from '../src/db/schema.js';
 import { chosenScenes, loadStory, scriptText, shortRefs, systemFor, turnsOf, type Said } from '../src/llm/context.js';
 import { resolveEdition } from '../src/server/editions.js';
+import { buildSnapshotFiles } from '../src/snapshot/build.js';
+import { readProjectRows } from '../src/snapshot/save.js';
 import { people } from './support/people.js';
 
 let app: FastifyInstance, p: Awaited<ReturnType<typeof people>>;
@@ -161,6 +163,25 @@ describe('what an assistant reads', () => {
     const long = Array.from({ length: 130 }, (_, i) => say(i % 2 ? 'assistant' : 'user', String(i)));
     const starts = [120, 121, 130].map((n) => (turnsOf(long.slice(0, n), refs)[0] as { text: string }).text);
     assert.deepEqual(starts, ['60', '80', '80']);
+  });
+
+  it('knows nothing of a hidden scene, and neither do the Markdown files of a snapshot', async () => {
+    const read = async () => { const st = await story(); return { st, text: systemFor(st, { script: true, parts: [], documents: [], notes: true }, who).map((x) => x.text).join('\n') }; };
+    const files = async () => buildSnapshotFiles((await readProjectRows(book))!.rows), md = async () => Object.entries(await files()).filter(([f]) => f.endsWith('.md')).map(([, t]) => t).join('\n');
+    const n = await p.call('ann', 'POST', `/api/projects/${book}/notes`, { type: 'comment', textMd: 'Nota escondida.', target: { kind: 'scene', id: two } });
+    assert.equal(n.status, 201, JSON.stringify(n.body));
+    const open = await read();
+    assert.ok(open.text.includes('Segredo do cais.') && open.text.includes('Nota escondida.') && (await md()).includes('Segredo do cais.'));
+    assert.equal((await p.call('ann', 'PATCH', `/api/scenes/${two}`, { hidden: true })).status, 200);
+    const shut = await read();
+    for (const no of ['Segredo do cais.', 'Nota escondida.', open.st.refs.get(two)!]) assert.ok(!shut.text.includes(no), no);
+    assert.equal(shut.st.refs.get(two), undefined);
+    assert.equal(shut.st.refs.get(one), open.st.refs.get(one), 'the other codes stay');
+    assert.ok(!(await p.call('ann', 'GET', `/api/projects/${book}/assistants/context`)).body.chapters[0].segments[0].scenes.some((x: any) => x.id === two), 'nor can it be chosen');
+    const now = await md();
+    assert.ok(now.includes('chuva') && !now.includes('Segredo do cais.'));
+    assert.ok((await files())['Project.json']!.includes('Segredo do cais.'), 'nothing is lost');
+    await p.call('ann', 'PATCH', `/api/scenes/${two}`, { hidden: false });
   });
 
   it('leaves out the characters\' profiles and the index when told to', async () => {

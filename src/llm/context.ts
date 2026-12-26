@@ -16,7 +16,7 @@ const CHARS_PER_TOKEN = 3.3;
 export const roughTokens = (text: string | number): number => Math.ceil((typeof text === 'number' ? text : text.length) / CHARS_PER_TOKEN);
 
 interface StoryCue { id: string; type: 'speech' | 'sfx' | 'music'; characterId: string | null; text: string }
-interface StoryScene { id: string; label: string | null; position: number; hidden: boolean; cues: StoryCue[] }
+interface StoryScene { id: string; label: string | null; position: number; cues: StoryCue[] }
 interface StorySegment { id: string; title: string; position: number; scenes: StoryScene[] }
 interface StoryChapter { id: string; title: string; index: string; segments: StorySegment[] }
 export interface Story {
@@ -45,14 +45,16 @@ export function shortRefs(ids: string[]): Map<string, string> {
   return out;
 }
 
-/** Everything an assistant could read in an edition. Cues come in the script's order. */
+/** Everything an assistant could read in an edition. Cues come in the script's order. Hidden scenes are left out, with their cues and notes: for an assistant they do not exist. */
 export async function loadStory(q: Q, ed: EditionRow): Promise<Story> {
   const p = (await q.select({ type: project.type, prompt: project.aiPrompt }).from(project).where(eq(project.id, ed.projectId)).limit(1))[0]!;
   const chapters = await q.select().from(chapter).where(eq(chapter.editionId, ed.id)).orderBy(asc(chapter.position));
   const segments = chapters.length ? await q.select().from(segment).where(inArray(segment.chapterId, chapters.map((c) => c.id))).orderBy(asc(segment.position)) : [];
-  const scenes = segments.length ? await q.select().from(scene).where(inArray(scene.segmentId, segments.map((s) => s.id))).orderBy(asc(scene.position)) : [];
-  const cues = scenes.length ? await q.select({ id: cue.id, sceneId: cue.sceneId, type: cue.type, characterId: cue.characterId, text: cue.textMd })
-    .from(cue).innerJoin(lane, eq(lane.id, cue.laneId)).where(inArray(cue.sceneId, scenes.map((s) => s.id))).orderBy(asc(cue.startMs), asc(lane.position), asc(cue.id)) : [];
+  const allScenes = segments.length ? await q.select().from(scene).where(inArray(scene.segmentId, segments.map((s) => s.id))).orderBy(asc(scene.position)) : [];
+  const scenes = allScenes.filter((s) => !s.hidden);
+  const allCues = allScenes.length ? await q.select({ id: cue.id, sceneId: cue.sceneId, type: cue.type, characterId: cue.characterId, text: cue.textMd })
+    .from(cue).innerJoin(lane, eq(lane.id, cue.laneId)).where(inArray(cue.sceneId, allScenes.map((s) => s.id))).orderBy(asc(cue.startMs), asc(lane.position), asc(cue.id)) : [];
+  const read = new Set(scenes.map((s) => s.id)), cues = allCues.filter((c) => read.has(c.sceneId));
   const group = <T, K extends keyof T>(rows: T[], key: K) => { const m = new Map<T[K], T[]>(); for (const r of rows) { const l = m.get(r[key]); if (l) l.push(r); else m.set(r[key], [r]); } return m; };
   const bySegment = group(scenes, 'segmentId'), byChapter = group(segments, 'chapterId'), byScene = group(cues, 'sceneId');
   const introductory = chapters.filter((c) => c.introductory).length;
@@ -74,10 +76,11 @@ export async function loadStory(q: Q, ed: EditionRow): Promise<Story> {
       id: c.id, title: c.title, index: chapterIndexLabel(c.position, c.introductory, introductory),
       segments: (byChapter.get(c.id) ?? []).map((s) => ({
         id: s.id, title: s.title, position: s.position,
-        scenes: (bySegment.get(s.id) ?? []).map((x) => ({ id: x.id, label: x.label, position: x.position, hidden: x.hidden, cues: (byScene.get(x.id) ?? []).map(({ sceneId: _s, ...rest }) => rest) })),
+        scenes: (bySegment.get(s.id) ?? []).map((x) => ({ id: x.id, label: x.label, position: x.position, cues: (byScene.get(x.id) ?? []).map(({ sceneId: _s, ...rest }) => rest) })),
       })),
     })),
-    refs: shortRefs([...chapters, ...segments, ...scenes, ...cues].map((x) => x.id)),
+    // Codes stay unique among all parts, the hidden ones included, which then get none.
+    refs: new Map([...shortRefs([...chapters, ...segments, ...allScenes, ...allCues].map((x) => x.id))].filter(([id]) => here.has(id))),
   };
 }
 
@@ -85,7 +88,7 @@ export async function loadStory(q: Q, ed: EditionRow): Promise<Story> {
 
 const notesOn = (story: Story, id: string, on: boolean): string[] => (on ? story.notes.get(id) ?? [] : []);
 function sceneText(story: Story, s: StoryScene, names: Map<string, string>, notes: boolean): string {
-  const head = `Scene ${s.position}${s.label ? `: ${s.label}` : ''} [${story.refs.get(s.id)}]${s.hidden ? ' (hidden: not played)' : ''}`;
+  const head = `Scene ${s.position}${s.label ? `: ${s.label}` : ''} [${story.refs.get(s.id)}]`;
   return [head, ...notesOn(story, s.id, notes), ...s.cues.map((c) => {
     const who = c.type === 'sfx' ? 'SFX' : c.type === 'music' ? 'MUSIC' : (c.characterId && names.get(c.characterId)) || 'No character';
     return [`[${story.refs.get(c.id)}] ${who}: ${c.text.trim() || '(empty)'}`, ...notesOn(story, c.id, notes)].join('\n');

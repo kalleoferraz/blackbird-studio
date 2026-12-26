@@ -176,7 +176,8 @@ function chapterMarkdown(ch: Obj, index: string, rows: Rows, characterName: Map<
   const out: string[] = [`${h(heading)} ${index} · ${ch.title}`];
   for (const sc of segments) {
     out.push('', `${h(heading + 1)} ${sc.title}`);
-    const scenes = (rows.scenes as Obj[]).filter((s) => s.segmentId === sc.id).sort(byPosition);
+    // A hidden scene is in Project.json only.
+    const scenes = (rows.scenes as Obj[]).filter((s) => s.segmentId === sc.id && !s.hidden).sort(byPosition);
     scenes.forEach((sg, i) => {
       if (i > 0) out.push('', '---');
       const cues = (rows.cues as Obj[]).filter((q) => q.sceneId === sg.id).map((q) => ({ id: q.id, type: q.type, startMs: q.startMs, text: q.textMd, characterId: q.characterId, refs: refsOf(q.id) }));
@@ -243,6 +244,8 @@ export function buildReferencesMarkdown(rows: Rows): string {
   const documents = documentFiles(rows);
   const out = ['# References'];
   const notes = [...(rows.notes as Obj[])].sort((a, b) => a.id.localeCompare(b.id));
+  // Uses in hidden scenes are not listed, as those scenes are in no Markdown file.
+  const away = new Set((rows.scenes as Obj[]).filter((s) => s.hidden).map((s) => s.id)), hidden = new Set([...away, ...(rows.cues as Obj[]).filter((q) => away.has(q.sceneId)).map((q) => q.id)]);
   for (const r of sortedReferences(rows)) {
     out.push('', `## ${r.refKey}`);
     if (r.link) out.push('', `<${r.link}>`);
@@ -251,7 +254,7 @@ export function buildReferencesMarkdown(rows: Rows): string {
     const citing = documents.filter((d) => citedKeys(String(d.doc.textMd)).has(foldKey(String(r.refKey))));
     if (citing.length) out.push('', `Cited in: ${citing.map((d) => `[${d.doc.title}](${linkTarget(d.path)})`).join(', ')}`);
     if (String(r.textMd).trim()) out.push('', String(r.textMd).trim());
-    const uses = notes.filter((n) => n.referenceId === r.id);
+    const uses = notes.filter((n) => n.referenceId === r.id && !hidden.has(n.sceneId) && !hidden.has(n.cueId));
     out.push('');
     if (!uses.length) out.push('_Unused._');
     for (const n of uses) {
