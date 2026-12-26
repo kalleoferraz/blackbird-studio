@@ -316,6 +316,20 @@
       "when": 1798243655972,
       "tag": "0044_llm_cost_parts",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "5",
+      "when": 1798245520469,
+      "tag": "0045_ai_trace",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "5",
+      "when": 1798249663644,
+      "tag": "0046_talk_context",
+      "breakpoints": true
     }
   ]
 }

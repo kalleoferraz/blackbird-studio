@@ -20,8 +20,8 @@ export async function people(app: FastifyInstance, names: string[], tag: string)
   }
   return {
     ids,
-    async call(who: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown): Promise<{ status: number; body: any }> {
-      const res = await app.inject({ method, url, payload: payload as object, headers: { cookie: cookies[who] ?? '' } });
+    async call(who: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: any }> {
+      const res = await app.inject({ method, url, payload: payload as object, headers: { cookie: cookies[who] ?? '', ...headers } });
       let body: any = null;
       try { body = res.json(); } catch { /* empty */ }
       return { status: res.statusCode, body };

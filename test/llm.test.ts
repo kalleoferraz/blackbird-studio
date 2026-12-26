@@ -260,3 +260,21 @@ describe('OpenRouter', () => {
     assert.deepEqual([l[0]!.price.input, l[0]!.price.cached, l[0]!.price.output, l[0]!.price.longFrom, l[0]!.price.long!.input, l[0]!.price.long!.output], [2, 0.1, 10, 200000, 4, 10]);
   });
 });
+
+describe('what goes and comes, for whoever develops the prompts', () => {
+  const cases: [string, { ask(r: AskRequest): Promise<Answer> }, unknown[]][] = [
+    ['Claude', new Anthropic('secret', ''), [{ type: 'message_start', message: { id: 'x', usage: { input_tokens: 1 } } }, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: 'Sim.' } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } }, { type: 'message_stop' }]],
+    ['OpenAI', new OpenAi('secret', ''), [{ type: 'response.completed', response: { output: [{ type: 'message', content: [{ type: 'output_text', text: 'Sim.' }] }], usage: { input_tokens: 1, output_tokens: 2 } } }]],
+    ['Google', new Google('secret', ''), [{ candidates: [{ content: { parts: [{ text: 'Sim.' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 2 } }]],
+    ['OpenRouter', new OpenRouter('secret', ''), [{ choices: [{ delta: { content: 'Sim.' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 1, completion_tokens: 2 } }]],
+  ];
+  for (const [name, client, events] of cases) it(`${name}: the body as sent, without the key, and the whole answer`, async () => {
+    (client as unknown as { url: string }).url = url;
+    next.events = events;
+    let sent: any;
+    const a = await client.ask(ask({ onSent: (b) => { sent = JSON.parse(JSON.stringify(b)); } }));
+    assert.deepEqual(name === 'Google' ? { model: 'm', ...seen[0]!.body } : seen[0]!.body, sent);
+    const all = JSON.stringify({ sent, got: a.received });
+    assert.ok(all.includes('You are Quill.') && JSON.stringify(a.received).includes('Sim.') && !all.includes('secret'));
+  });
+});

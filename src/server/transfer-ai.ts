@@ -4,7 +4,7 @@ import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, llmModel, project, type AssistantContext } from '../db/schema.js';
 import { shortRefs } from '../llm/context.js';
 import { CURRENCIES, type CostParts, type Currency } from '../shared/llm.js';
-import { MAX_ASSISTANT_PROMPT } from './assistants.js';
+import { MAX_ASSISTANT_PROMPT, NO_CONTEXT } from './assistants.js';
 import { arr, bool, colour, date, fail, int, obj, oneOf, optDate, optInt, optStr, str, type Json } from './bundle-read.js';
 import { projectOwner } from './owner.js';
 import { messagesOf, runsOf } from './prompts.js';
@@ -49,6 +49,8 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
     const fits = (ends.get(code.slice(-6)) ?? []).filter((id) => id.endsWith(code)), p = fits.length === 1 ? place(fits[0]!) : null;
     return p ? `[${p.kind}:${p.edition}/${p.path.join('.')}]` : all;
   });
+  // What was deleted since is left out.
+  const readsOf = (c: AssistantContext) => ({ script: c.script, notes: !!c.notes, ...(c.characters === false ? { characters: false } : {}), ...(c.index === false ? { index: false } : {}), parts: c.parts.flatMap((x) => place(x.id) ?? []), documents: c.documents.flatMap((x) => targets.get(x)?.path ?? []) });
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
   const ids = threads.map((t) => t.id);
@@ -58,7 +60,7 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
   for (const { t, messages } of talks) {
     const runs = await runsOf(q, messages.filter((m) => m.kind === 'assistant').map((m) => m.id)), no = new Map(messages.map((m, i) => [m.id, i]));
     threadsOut.push({
-      kind: t.kind, title: t.title, createdAt: iso(t.createdAt), updatedAt: iso(t.updatedAt),
+      kind: t.kind, title: t.title, ...(t.context ? { reads: readsOf(t.context) } : {}), createdAt: iso(t.createdAt), updatedAt: iso(t.updatedAt),
       ...(t.kind === 'private' ? { with: botOf(t.assistantId) } : {
         edition: o.editionNo.get(t.editionId ?? '') ?? 0, prompt: t.prompt, lead: botOf(t.leadId), team: team.filter((x) => x.threadId === t.id).flatMap((x) => botOf(x.assistantId) ?? []).sort((a, b) => a - b),
         about: about.flatMap((x) => { const p = x.threadId === t.id ? place(x.cueId) : null; return p ? [p.path] : []; }).sort((a, b) => a.join('.').localeCompare(b.join('.'), 'en', { numeric: true })),
@@ -72,7 +74,7 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
           ...(m.kind === 'assistant' ? { assistant: botOf(m.assistantId), answers: m.promptId === null ? null : no.get(m.promptId) ?? null, asLead: m.asLead } : { mine: m.userId === userId }),
           ...(focus ? { focus } : {}), state: busy ? 'interrupted' : m.state, ...(m.ending ? { ending: m.ending } : {}), ...(m.error ? { error: m.error } : {}),
           ...(m.movedAt ? { movedAt: iso(m.movedAt) } : {}), ...(m.removedAt ? { removedAt: iso(m.removedAt) } : {}),
-          ...(r ? { run: { provider: r.provider, model: r.model, input: r.input, cached: r.cached, cacheWrite: r.cacheWrite, output: r.output, currency: r.currency, cost: r.cost, ...(r.costParts ? { costParts: r.costParts } : {}), guessed: r.guessed } } : {}),
+          ...(r ? { run: { provider: r.provider, model: r.model, input: r.input, cached: r.cached, cacheWrite: r.cacheWrite, output: r.output, reasoning: r.reasoning, webSearches: r.webSearches, currency: r.currency, cost: r.cost, ...(r.costParts ? { costParts: r.costParts } : {}), guessed: r.guessed } } : {}),
         };
       }),
     });
@@ -81,8 +83,7 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
     ...(owner ? { prompt: o.prompt } : {}),
     assistants: bots.map(({ a, provider, model }) => ({
       nickname: a.nickname, colour: a.colour, model: provider && model ? { provider, model } : null, ...(a.removedAt ? { removed: true } : {}),
-      // What was deleted since is left out.
-      ...(owner && !a.removedAt ? { prompt: a.prompt, reads: { script: a.context.script, notes: !!a.context.notes, parts: a.context.parts.flatMap((x) => place(x.id) ?? []), documents: a.context.documents.flatMap((x) => targets.get(x)?.path ?? []) } } : {}),
+      ...(owner && !a.removedAt ? { prompt: a.prompt } : {}),
     })),
     threads: threadsOut,
   };
@@ -103,19 +104,24 @@ export function parseAi(raw: unknown, file: { exists: (kind: string, path: numbe
     const c = obj(v, w), of = (k: keyof CostParts) => { const n = c[k]; return typeof n === 'number' && n >= 0 && n < 1e7 ? n : fail(`${w}.${k}`, 'expected an amount'); };
     return { input: of('input'), cacheRead: of('cacheRead'), cacheWrite: of('cacheWrite'), output: of('output'), webSearch: of('webSearch') };
   };
+  const readsIn = (v: unknown, w: string) => {
+    if (v === undefined || v === null) return null;
+    const r = obj(v, w);
+    return {
+      script: bool(r.script ?? false, `${w}.script`), notes: bool(r.notes ?? false, `${w}.notes`), characters: bool(r.characters ?? true, `${w}.characters`), index: bool(r.index ?? true, `${w}.index`),
+      parts: list(r.parts, `${w}.parts`, 2000).map((x, k) => { const p = part(x, `${w}.parts[${k}]`); return p.kind === 'cue' ? fail(`${w}.parts[${k}]`, 'expected a chapter, segment or scene') : p; }),
+      documents: list(r.documents, `${w}.documents`, 2000).map((x, k) => below(x, `${w}.documents[${k}]`, file.documents)!),
+    };
+  };
   const assistants = list(o.assistants, 'ai.assistants', 1000).map((v, i) => {
     const w = `ai.assistants[${i}]`, a = obj(v, w), m = a.model === null || a.model === undefined ? null : obj(a.model, `${w}.model`), removed = bool(a.removed ?? false, `${w}.removed`);
-    const nickname = str(a.nickname, `${w}.nickname`, 60), reads = a.reads === undefined || a.reads === null ? null : obj(a.reads, `${w}.reads`);
+    const nickname = str(a.nickname, `${w}.nickname`, 60);
     if (!removed) { if (names.has(nickname.toLowerCase())) fail(`${w}.nickname`, 'used twice'); names.add(nickname.toLowerCase()); }
     return {
       nickname, removed, colour: colour(a.colour, `${w}.colour`), prompt: str(a.prompt ?? '', `${w}.prompt`, MAX_ASSISTANT_PROMPT, 0),
       model: m && { provider: str(m.provider, `${w}.model.provider`, 16), model: str(m.model, `${w}.model.model`, 128) },
-      // Without its reading choices (an export by someone else than the owner) it starts as a new one does.
-      reads: reads === null ? { script: true, notes: true, parts: [], documents: [] } : {
-        script: bool(reads.script ?? false, `${w}.reads.script`), notes: bool(reads.notes ?? false, `${w}.reads.notes`),
-        parts: list(reads.parts, `${w}.reads.parts`, 2000).map((x, k) => { const p = part(x, `${w}.reads.parts[${k}]`); return p.kind === 'cue' ? fail(`${w}.reads.parts[${k}]`, 'expected a chapter, segment or scene') : p; }),
-        documents: list(reads.documents, `${w}.reads.documents`, 2000).map((x, k) => below(x, `${w}.reads.documents[${k}]`, file.documents)!),
-      },
+      // Files of 2026-12-26 had this on the assistant: its talks take it over.
+      reads: readsIn(a.reads, `${w}.reads`),
     };
   });
   const bot = (v: unknown, w: string) => below(v, w, assistants.length);
@@ -146,12 +152,13 @@ export function parseAi(raw: unknown, file: { exists: (kind: string, path: numbe
         focus: m.focus === undefined || m.focus === null ? null : part(m.focus, `${wm}.focus`), state: oneOf(m.state ?? 'done', `${wm}.state`, STATES),
         ending: optStr(m.ending, `${wm}.ending`, 16), error: optStr(m.error, `${wm}.error`, 1000), movedAt: optDate(m.movedAt, `${wm}.movedAt`), removedAt: optDate(m.removedAt, `${wm}.removedAt`),
         run: r && mk === 'assistant' ? {
-          provider: str(r.provider, `${wm}.run.provider`, 16), model: str(r.model, `${wm}.run.model`, 128), input: count('input'), cached: count('cached'), cacheWrite: count('cacheWrite'), output: count('output'),
+          provider: str(r.provider, `${wm}.run.provider`, 16), model: str(r.model, `${wm}.run.model`, 128), input: count('input'), cached: count('cached'), cacheWrite: count('cacheWrite'), output: count('output'), reasoning: count('reasoning'), webSearches: count('webSearches'),
           currency: r.currency === null || r.currency === undefined ? null : oneOf(r.currency, `${wm}.run.currency`, CURRENCIES as readonly Currency[]), cost: cost as number | null, costParts: r.costParts ? partsOf(r.costParts, `${wm}.run.costParts`) : null, guessed: bool(r.guessed ?? false, `${wm}.run.guessed`),
         } : null,
       };
     });
     return {
+      reads: readsIn(t.reads, `${w}.reads`) ?? assistants[withBot ?? lead ?? team[0] ?? -1]?.reads ?? null,
       kind, edition, with: withBot, title: optStr(t.title, `${w}.title`, 200), prompt: shared ? optStr(t.prompt, `${w}.prompt`, 15_000) : null, team, lead,
       about: list(shared ? t.about : [], `${w}.about`, 500).map((x, k) => { const p = path(x, `${w}.about[${k}]`); return file.exists('cue', p, edition) ? p : fail(`${w}.about[${k}]`, 'points at a cue that is not in the file'); }),
       mine: bool(t.mine ?? false, `${w}.mine`), origin: shared && t.origin ? oneOf(t.origin, `${w}.origin`, ORIGINS) : null, from: shared ? below(t.from, `${w}.from`, rawThreads.length) : null, note: shared ? below(t.note, `${w}.note`, file.notes) : null,
@@ -169,9 +176,8 @@ export async function writeAi(tx: Tx, ai: NonNullable<ReturnType<typeof parseAi>
   const models = await tx.select({ id: llmModel.id, provider: llmModel.provider, model: llmModel.model }).from(llmModel);
   const bots = ai.assistants.map((a, i) => {
     const at = new Date(now.getTime() + i); // they are listed by when they were made
-    const context: AssistantContext = { script: a.reads.script, parts: a.reads.script ? [] : a.reads.parts.map((x) => ({ kind: x.kind as 'chapter' | 'segment' | 'scene', id: o.partId(x.kind, x.path, x.edition) })), documents: a.reads.documents.map((n) => o.docIds[n]!), ...(a.reads.notes ? { notes: true } : {}) };
     // One whose model is not offered in this installation waits until the owner chooses another.
-    return { id: newUlid(), projectId, nickname: a.nickname, colour: a.colour, modelId: models.find((m) => m.provider === a.model?.provider && m.model === a.model.model)?.id ?? null, prompt: a.prompt, context, removedAt: a.removed ? now : null, createdAt: at, updatedAt: at };
+    return { id: newUlid(), projectId, nickname: a.nickname, colour: a.colour, modelId: models.find((m) => m.provider === a.model?.provider && m.model === a.model.model)?.id ?? null, prompt: a.prompt, context: NO_CONTEXT, removedAt: a.removed ? now : null, createdAt: at, updatedAt: at };
   });
   if (bots.length) await tx.insert(assistant).values(bots);
 
@@ -180,12 +186,15 @@ export async function writeAi(tx: Tx, ai: NonNullable<ReturnType<typeof parseAi>
     const where = p.split('.').map(Number);
     return ai.exists(kind, where, Number(ed)) ? `[${codes.get(o.partId(kind, where, Number(ed)))}]` : all;
   });
+  type Reads = NonNullable<(typeof ai.threads)[number]['reads']>;
+  const contextOf = (r: Reads): AssistantContext => ({ script: r.script, parts: r.script ? [] : r.parts.map((x) => ({ kind: x.kind as 'chapter' | 'segment' | 'scene', id: o.partId(x.kind, x.path, x.edition) })), documents: r.documents.map((n) => o.docIds[n]!), ...(r.notes ? { notes: true } : {}), ...(r.characters ? {} : { characters: false as const }), ...(r.index ? {} : { index: false as const }) });
   const threadIds = ai.threads.map(() => newUlid());
   const messages: (typeof aiMessage.$inferInsert)[] = [], runs: (typeof aiRun.$inferInsert)[] = [];
   for (const [i, t] of ai.threads.entries()) {
+    const context = t.reads && contextOf(t.reads);
     const threadId = threadIds[i]!, editionId = t.kind === 'shared' ? o.editionIds[t.edition]! : null;
     await tx.insert(aiThread).values({
-      id: threadId, projectId, kind: t.kind, userId: t.kind === 'private' ? userId : null, assistantId: t.with === null ? null : bots[t.with]!.id, editionId, title: t.title, prompt: t.prompt, leadId: t.lead === null ? null : bots[t.lead]!.id,
+      id: threadId, projectId, kind: t.kind, userId: t.kind === 'private' ? userId : null, assistantId: t.with === null ? null : bots[t.with]!.id, editionId, title: t.title, prompt: t.prompt, context, leadId: t.lead === null ? null : bots[t.lead]!.id,
       startedBy: t.kind === 'shared' && t.mine ? userId : null, origin: t.origin, noteId: t.note === null ? null : o.noteIds[t.note]!, createdAt: t.createdAt, updatedAt: t.updatedAt,
     });
     if (t.team.length) await tx.insert(aiThreadAssistant).values(t.team.map((n) => ({ threadId, assistantId: bots[n]!.id })));
@@ -200,7 +209,7 @@ export async function writeAi(tx: Tx, ai: NonNullable<ReturnType<typeof parseAi>
         movedAt: m.movedAt, removedAt: m.removedAt, text: byCode(m.text), focusCueId: m.focus ? o.partId(m.focus.kind, m.focus.path, m.focus.edition) : null, state: m.state, ending: m.ending, error: m.error, createdAt, updatedAt: createdAt });
       // Nobody pays (`payerId`) and no model learns from it (`modelId`): it only says what the answer cost where it was asked for.
       if (m.run) runs.push({ id: newUlid(at), projectId, messageId: id, assistantId: m.assistant === null ? null : bots[m.assistant]!.id, userId: m.answers !== null && t.messages[m.answers]!.mine ? userId : null, payerId: null, editionId, modelId: null,
-        ...m.run, context: m.assistant === null ? { script: false, parts: [], documents: [] } : bots[m.assistant]!.context, state: m.state, createdAt, finishedAt: createdAt });
+        ...m.run, context: context ?? NO_CONTEXT, state: m.state, createdAt, finishedAt: createdAt });
     }
   }
   for (const [i, t] of ai.threads.entries()) if (t.from !== null) await tx.update(aiThread).set({ fromThreadId: threadIds[t.from]!, updatedAt: t.updatedAt }).where(eq(aiThread.id, threadIds[i]!));

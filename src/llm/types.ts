@@ -35,6 +35,8 @@ export interface AskRequest {
   cacheKey?: string;
   /** Called with each piece of the answer's text as it arrives. */
   onText?: (piece: string) => void;
+  /** Called with the body exactly as it goes to the provider (no key in it). */
+  onSent?: (body: unknown) => void;
   signal?: AbortSignal;
 }
 
@@ -47,6 +49,8 @@ export interface Answer {
   /** What the provider itself says it charged (OpenRouter); otherwise the price list decides. */
   charged?: { currency: Currency; amount: number };
   raw: RawTurn;
+  /** The whole answer as the provider gave it, its stream put together. */
+  received?: unknown;
 }
 
 export interface LlmClient {

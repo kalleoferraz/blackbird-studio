@@ -10,6 +10,7 @@ import { registerLibraryRoutes } from './library.js';
 import { registerModelRoutes } from './models.js';
 import { registerAssistantRoutes } from './assistants.js';
 import { registerChatRoutes } from './chats.js';
+import { registerEnvRoutes } from './env.js';
 import { registerThreadRoutes } from './threads.js';
 import { registerNoteRoutes } from './notes.js';
 import { registerReferenceRoutes } from './references.js';
@@ -56,6 +57,7 @@ export function buildApp(): FastifyInstance {
   registerAssistantRoutes(app);
   registerChatRoutes(app);
   registerThreadRoutes(app);
+  registerEnvRoutes(app);
   registerSnapshotRoutes(app);
   registerUi(app);
 

@@ -2,14 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { aiMessage, aiRun, aiThread, aiThreadAssistant, assistant } from '../db/schema.js';
+import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiTrace, assistant } from '../db/schema.js';
 import { loadStory, systemFor, systemTokens, turnsOf } from '../llm/context.js';
 import { kickPrompts, newRun, stopPrompt, turnTokens } from '../llm/jobs.js';
 import { partRefs } from '../llm/refs.js';
 import { getUserSetting } from '../settings/settings.js';
 import { checkId } from './access.js';
-import { AI_GENERAL_PROMPT, assistantAccess } from './assistants.js';
+import { AI_GENERAL_PROMPT, assistantAccess, readContext } from './assistants.js';
 import { authenticate } from './auth-routes.js';
+import { envOf } from './env.js';
+import { projectOwner } from './owner.js';
 import { HttpError, asBody, notFound, optString, reqString } from './http.js';
 import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, messagesOf, ready, runsOf, viewMessage, withinLimit } from './prompts.js';
 
@@ -47,7 +49,15 @@ export function registerChatRoutes(app: FastifyInstance): void {
   // The whole chat. While an answer is being written the browser asks for that message only.
   app.get('/api/assistants/:id/chat', auth, async (request) => withDb(async (db) => {
     const { a, edition } = await reach(db, me(request), idOf(request), (request.query as { edition?: string }).edition);
-    return withThreads(db, await load(db, a.projectId, (await chatOf(db, me(request), a.id))?.id), a.id, edition.id);
+    const t = await chatOf(db, me(request), a.id);
+    return { ...(await withThreads(db, await load(db, a.projectId, t?.id), a.id, edition.id)), reads: t?.context ?? null };
+  }));
+
+  // What the assistant reads in this chat, from its next prompt on.
+  app.patch('/api/assistants/:id/chat', write, async (request) => withDb(async (db) => {
+    const userId = me(request), { a } = await reach(db, userId, idOf(request), undefined), context = readContext(asBody(request.body).reads), now = new Date();
+    await db.insert(aiThread).values({ id: newUlid(), projectId: a.projectId, kind: 'private', userId, assistantId: a.id, context, createdAt: now, updatedAt: now }).onDuplicateKeyUpdate({ set: { context } });
+    return { reads: context };
   }));
 
   /** A message one may read: of one's own chat, or of a shared thread. */
@@ -64,6 +74,16 @@ export function registerChatRoutes(app: FastifyInstance): void {
     return { ...viewMessage(m, (await runsOf(db, [m.id])).get(m.id)), refs: await partRefs(db, t.projectId, [m.text]) };
   }));
 
+  /** For developing the prompts, never in the live app: what was sent for an answer and what came back. The owner's alone, as it holds their prompts. */
+  app.get('/api/ai-messages/:id/trace', auth, async (request) => withDb(async (db) => {
+    if (envOf(request) === 'live') throw notFound();
+    const { m, t } = await own(db, me(request), idOf(request));
+    if ((await projectOwner(db, t.projectId)) !== me(request)) throw new HttpError(403, 'owner_only', 'Only the project\'s owner sees what is sent: it holds their prompts.');
+    const run = (await runsOf(db, [m.id])).get(m.id), row = run && (await db.select().from(aiTrace).where(eq(aiTrace.runId, run.id)).limit(1))[0];
+    if (!run || !row) throw new HttpError(404, 'not_kept', 'This is no longer kept: it stays for two weeks.');
+    return { provider: run.provider, model: run.model, at: row.createdAt.toISOString(), request: JSON.parse(row.request ?? 'null'), response: JSON.parse(row.response ?? 'null') };
+  }));
+
   app.post('/api/assistants/:id/chat', write, async (request, reply) => {
     const userId = me(request), id = idOf(request), b = asBody(request.body);
     const text = reqString(b, 'text', TEXT_MAX);
@@ -71,10 +91,10 @@ export function registerChatRoutes(app: FastifyInstance): void {
       const { a, edition } = await reach(tx, userId, id, b.edition);
       const { model, price, payerId } = await ready(tx, a);
       await withinLimit(tx, payerId, [price.currency]);
-      const context = await contextFor(tx, a, b.context), focusCueId = await focusOf(tx, a.projectId, b.focusCueId);
+      const focusCueId = await focusOf(tx, a.projectId, b.focusCueId);
       const at = Date.now(), now = new Date(at);
       await tx.insert(aiThread).ignore().values({ id: newUlid(), projectId: a.projectId, kind: 'private', userId, assistantId: a.id, createdAt: now, updatedAt: now });
-      const thread = (await chatOf(tx, userId, a.id))!;
+      const thread = (await chatOf(tx, userId, a.id))!, context = await contextFor(tx, a.projectId, thread.context, b.context);
       await tx.select({ id: aiThread.id }).from(aiThread).where(eq(aiThread.id, thread.id)).for('update'); // one prompt at a time
       if (await busy(tx, thread.id)) throw new HttpError(409, 'thread_busy', `${a.nickname} is still answering.`);
       const promptId = newUlid(at), answerId = newUlid(at + 1);
@@ -82,7 +102,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
         { id: promptId, threadId: thread.id, kind: 'user', userId, text, focusCueId, state: 'done', createdAt: now, updatedAt: now },
         { id: answerId, threadId: thread.id, kind: 'assistant', assistantId: a.id, promptId, text: '', state: 'waiting', createdAt: new Date(at + 1), updatedAt: now },
       ]);
-      await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: answerId, assistantId: a.id, userId, payerId, editionId: edition.id, model, context }));
+      await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: answerId, assistantId: a.id, userId, payerId, editionId: edition.id, model, context, traced: envOf(request) !== 'live' }));
       return { answerId, threadId: thread.id, projectId: a.projectId };
     });
     kickPrompts(request.log);
@@ -102,7 +122,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
       await tx.select({ id: aiThread.id }).from(aiThread).where(eq(aiThread.id, t.id)).for('update');
       if (await busy(tx, t.id)) throw new HttpError(409, 'thread_busy', `${a.nickname} is still answering.`);
       await tx.update(aiMessage).set({ text: '', state: 'waiting', ending: null, error: null, updatedAt: new Date() }).where(eq(aiMessage.id, id));
-      await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: id, assistantId: a.id, userId, payerId, editionId: edition.id, model, context: last.context, after: m.asLead ? m.promptId : null }));
+      await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: id, assistantId: a.id, userId, payerId, editionId: edition.id, model, context: last.context, after: m.asLead ? m.promptId : null, traced: envOf(request) !== 'live' }));
       return { threadId: t.id, projectId: t.projectId, shared: t.kind === 'shared' };
     });
     kickPrompts(request.log);
@@ -137,7 +157,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
     const b = asBody(request.body), userId = me(request);
     const { a, edition } = await reach(db, userId, idOf(request), b.edition);
     const r = await ready(db, a);
-    const context = await contextFor(db, a, b.context), text = optString(b, 'text', TEXT_MAX) ?? '';
+    const context = await contextFor(db, a.projectId, (await chatOf(db, userId, a.id))?.context ?? null, b.context), text = optString(b, 'text', TEXT_MAX) ?? '';
     const story = await loadStory(db, edition);
     const system = systemFor(story, context, { nickname: a.nickname, prompt: a.prompt, general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '' });
     const thread = await chatOf(db, userId, a.id);

@@ -1,19 +1,19 @@
 // Right panel, Assistants (Bible, decision log 2026-12-25): the project's AI assistants, their settings for the owner, and
 // the private chat each person has with each of them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { choiceTokens, marksOf, toggle, type Choice, type TreeNode } from '../../src/shared/contextTree.ts';
-import { formatMoney, llmProviderName, type Price } from '../../src/shared/llm.ts';
+import type { Choice } from '../../src/shared/contextTree.ts';
+import { llmProviderName } from '../../src/shared/llm.ts';
 import { nextColour } from '../../src/shared/palette.ts';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { ModelView } from '../../src/server/models.ts';
 import type { Estimate, MessageView } from '../../src/server/prompts.ts';
 import type { ThreadLink } from '../../src/server/chats.ts';
-import type { ContextSizes } from '../../src/llm/context.ts';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
-import { FolderIcon, LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './icons.tsx';
+import { LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './icons.tsx';
+import { ContextPicker } from './ContextPicker.tsx';
 import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
-import { AnswerText, Dot, Foot, Loading, pending, silent, rangeText, spentOn, useReads, useTail, type OpenPart, type Refs } from './aiParts.tsx';
+import { AnswerText, Dot, Foot, Loading, pending, silent, rangeText, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs } from './aiParts.tsx';
 import { useAi, type ThreadSeed } from './aiThreads.tsx';
 import { UsageDialog } from './AiUsage.tsx';
 import { useOnline } from './offline/status.ts';
@@ -22,7 +22,6 @@ import { ColourPicker, Confirm, Dialog, MenuButton, Message, errorText, useIsMob
 
 interface Overview { owner: boolean; assistants: AssistantView[]; others?: { id: string; title: string }[]; models?: ModelView[]; prompts?: { general: string; project: string } }
 type View = { kind: 'list'; of?: string } | { kind: 'chat' | 'thread'; id: string };
-const tokens = (n: number) => (n < 1000 ? String(Math.round(n)) : n < 100_000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`);
 
 /** The last request from outside that was carried out; the panel comes and goes with its tab. */
 let handled = 0;
@@ -51,12 +50,12 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
     handled = wish.n;
     if ('threadId' in wish) setAt({ kind: 'thread', id: wish.threadId }); else setSeed(wish.seed);
   }, [wish]); // eslint-disable-line react-hooks/exhaustive-deps
-  const starting = seed && view && <NewThread projectId={projectId} story={story} seed={seed} assistants={view.assistants} onClose={() => setSeed(null)}
+  const starting = seed && view && <NewThread models={view.models ?? []} projectId={projectId} story={story} seed={seed} assistants={view.assistants} onClose={() => setSeed(null)}
     onMade={(p) => { setSeed(null); setAt({ kind: 'thread', id: p.thread.id }); ai.reload(); }} />;
   const chat = at.kind === 'chat' ? view?.assistants.find((a) => a.id === at.id) : undefined;
   const back = () => { setAt({ kind: 'list' }); void load(); ai.reload(); };
-  if (chat) return <><Chat key={chat.id} assistant={chat} projectId={projectId} story={story} onBack={back} onOpenPart={onOpenPart} />{starting}</>;
-  if (view && at.kind === 'thread') return <><ThreadPane key={at.id} id={at.id} projectId={projectId} meId={meId} story={story} assistants={view.assistants} onBack={back} onOpenPart={onOpenPart} onChat={(id) => setAt({ kind: 'chat', id })} />{starting}</>;
+  if (chat) return <><Chat key={chat.id} assistant={chat} owner={!!view?.owner} models={view?.models ?? []} projectId={projectId} story={story} onBack={back} onOpenPart={onOpenPart} />{starting}</>;
+  if (view && at.kind === 'thread') return <><ThreadPane owner={view.owner} models={view.models ?? []} key={at.id} id={at.id} projectId={projectId} meId={meId} story={story} assistants={view.assistants} onBack={back} onOpenPart={onOpenPart} onChat={(id) => setAt({ kind: 'chat', id })} />{starting}</>;
   const of = at.kind === 'list' ? view?.assistants.find((a) => a.id === at.of) : undefined;
   const threads = of ? ai.threads.filter((t) => t.assistantIds.includes(of.id)) : ai.threads;
   const countOf = (id: string) => ai.threads.filter((t) => t.assistantIds.includes(id)).length;
@@ -137,18 +136,16 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
   const [colour, setColour] = useState(assistant?.colour ?? nextColour(['#000000', '#FFFFFF', ...view.assistants.map((a) => a.colour)]));
   const [modelId, setModelId] = useState(assistant ? assistant.model?.id ?? '' : models[0]?.id ?? '');
   const [prompt, setPrompt] = useState(assistant?.prompt ?? '');
-  const [context, setContext] = useState<Choice>(assistant?.context ?? { script: true, parts: [], documents: [], notes: true });
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState('');
-  const price = models.find((m) => m.id === modelId)?.price ?? null;
   const known = models.some((m) => m.id === modelId);
   const save = async () => {
-    const body = { nickname: nickname.trim(), colour, modelId, prompt, context };
+    const body = { nickname: nickname.trim(), colour, modelId, prompt };
     try { onSaved(assistant ? await api('PATCH', `/api/assistants/${assistant.id}`, body) : await api('POST', `/api/projects/${projectId}/assistants`, body)); } catch (e) { setError(errorText(e)); }
   };
   // The copy gets what the dialog shows, and the original stays as it was saved.
   const duplicate = async () => {
-    const body = { nickname: copyName(assistant!.nickname, view.assistants.map((a) => a.nickname)), colour, modelId, prompt, context };
+    const body = { nickname: copyName(assistant!.nickname, view.assistants.map((a) => a.nickname)), colour, modelId, prompt };
     try { onCopied(await api('POST', `/api/projects/${projectId}/assistants`, body)); } catch (e) { setError(errorText(e)); }
   };
   return (
@@ -163,7 +160,6 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
         <div className="ai-edit-body">
         <div><div className="ai-label">Colour</div><ColourPicker value={colour} onChange={setColour} /></div>
         <label>Its prompt<textarea rows={6} maxLength={15000} value={prompt} placeholder="Who it is and what it is good for. For example: a strict line editor who prefers the smallest change." onChange={(e) => setPrompt(e.target.value)} /></label>
-        <ContextPicker projectId={projectId} value={context} onChange={setContext} price={price} own={prompt.length} />
         </div>
         <Message text={error} onClose={() => setError('')} />
         <div className="row end">{assistant && <div className="row ai-remove"><button type="button" className="danger solid" onClick={() => setRemoving(true)}>Remove</button><button type="button" disabled={!modelId} onClick={() => void duplicate()}>Duplicate</button></div>}
@@ -174,61 +170,11 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
     </Dialog>);
 }
 
-/** What the assistant reads before every prompt, with its size and price. */
-function ContextPicker({ projectId, value, onChange, price, own }: { projectId: string; value: Choice; onChange: (c: Choice) => void; price: Price | null; own: number }) {
-  const [sizes, setSizes] = useState<ContextSizes | null>(null);
-  const [error, setError] = useState('');
-  const [open, setOpen] = useState<string[]>([]);
-  useEffect(() => { void api<ContextSizes>('GET', `/api/projects/${projectId}/assistants/context${editionParam(projectId)}`).then(setSizes, (e) => setError(errorText(e))); }, [projectId]);
-  const marks = useMemo(() => marksOf(sizes?.chapters ?? [], value), [sizes, value]);
-  if (!sizes) return <div><div className="ai-label">What it reads</div><p className="muted small">{error || 'Measuring the script…'}</p></div>;
-  const total = sizes.base + own / 3.3 + choiceTokens(sizes.chapters, sizes.documents, value);
-  const cost = (n: number, rate: number | null) => formatMoney((n * (rate ?? price!.input)) / 1e6, price!.currency);
-  const flip = (id: string) => setOpen(open.includes(id) ? open.filter((x) => x !== id) : [...open, id]);
-  const caret = (id: string) => <button type="button" className="caret" aria-label={open.includes(id) ? 'Close' : 'Open'} aria-expanded={open.includes(id)} onClick={() => flip(id)}>{open.includes(id) ? '▾' : '▸'}</button>;
-  const folders = [...new Set(sizes.documents.map((d) => d.group))].map((name) => ({ name, key: `folder:${name}`, documents: sizes.documents.filter((d) => d.group === name) }));
-  const setDocuments = (ids: string[], on: boolean) => onChange({ ...value, documents: on ? [...new Set([...value.documents, ...ids])] : value.documents.filter((x) => !ids.includes(x)) });
-  const node = (n: TreeNode): ReactNode => {
-    const mark = marks.get(n.id), kids = n.segments ?? n.scenes ?? [];
-    return (
-      <li key={n.id}>
-        <div className="ai-node">
-          {kids.length ? caret(n.id) : <span className="caret" />}
-          <label><input type="checkbox" checked={mark === 'all'} ref={(el) => { if (el) el.indeterminate = mark === 'some'; }} onChange={() => onChange(toggle(sizes.chapters, value, n.id))} /><span>{n.name}</span></label>
-          <span className="muted small ai-num">{tokens(n.tokens)}</span>
-        </div>
-        {kids.length > 0 && open.includes(n.id) && <ul>{kids.map(node)}</ul>}
-      </li>);
-  };
-  return (
-    <div className="ai-context">
-      <div className="ai-label">What it reads before each prompt</div>
-      <div className="ai-size"><b>About {tokens(total)} tokens</b>{price && <span className="muted small"> · {cost(total, price.input)} per prompt, {cost(total, price.cached)} while the provider still has it in its cache</span>}</div>
-      <label className="ai-node top"><input type="checkbox" checked={value.script} onChange={(e) => onChange({ ...value, script: e.target.checked, parts: [] })} /><span>The whole script, as it grows</span><span className="muted small ai-num">{tokens(sizes.chapters.reduce((n, c) => n + c.tokens, 0))}</span></label>
-      <ul className="ai-tree">{sizes.chapters.map(node)}</ul>
-      {sizes.documents.length > 0 && <><div className="ai-label sub">Documents</div>
-        <ul className="ai-tree">{folders.map((f) => {
-          const picked = f.documents.filter((d) => value.documents.includes(d.id)).length, ids = f.documents.map((d) => d.id);
-          return (
-            <li key={f.key}>
-              <div className="ai-node">{caret(f.key)}
-                <label><input type="checkbox" checked={picked === ids.length} ref={(el) => { if (el) el.indeterminate = picked > 0 && picked < ids.length; }} onChange={() => setDocuments(ids, picked < ids.length)} /><FolderIcon /><span>{f.name}</span></label>
-                <span className="muted small ai-num">{tokens(f.documents.reduce((n, d) => n + d.tokens, 0))}</span></div>
-              {open.includes(f.key) && <ul>{f.documents.map((d) => (
-                <li key={d.id}><div className="ai-node"><span className="caret" /><label><input type="checkbox" checked={value.documents.includes(d.id)} onChange={(e) => setDocuments([d.id], e.target.checked)} /><span>{d.name}</span></label>
-                  <span className="muted small ai-num">{tokens(d.tokens)}</span></div></li>))}</ul>}
-            </li>);
-        })}</ul></>}
-      <label className="ai-node top flat"><input type="checkbox" checked={!!value.notes} onChange={(e) => onChange({ ...value, notes: e.target.checked })} /><span>The comments and tasks on what it reads</span></label>
-      <p className="muted small">Characters and the titles of all chapters and segments are always read.</p>
-    </div>);
-}
-
 // ---- the private chat ------------------------------------------------------------------------------
 
-interface ChatData { messages: MessageView[]; threads: ThreadLink[]; refs: Refs; answerId?: string }
+interface ChatData { messages: MessageView[]; threads: ThreadLink[]; refs: Refs; answerId?: string; /** What the assistant reads here; null until chosen. */ reads?: Choice | null }
 
-function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: AssistantView; projectId: string; story: Story; onBack: () => void; onOpenPart: OpenPart }) {
+function Chat({ assistant, owner, models, projectId, story, onBack, onOpenPart }: { assistant: AssistantView; owner: boolean; models: ModelView[]; projectId: string; story: Story; onBack: () => void; onOpenPart: OpenPart }) {
   const [data, setData] = useState<ChatData | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useLocalState(`rs.aiDraft.${assistant.id}`, '');
@@ -238,7 +184,8 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
   const [sending, setSending] = useState('');
   const [picked, setPicked] = useState<string[] | null>(null);
   const online = useOnline(), mobile = useIsMobile(), ai = useAi(), tail = useTail();
-  const { context, cueId, control } = useReads(story);
+  const own = data?.reads ?? null, { context, cueId, control } = useReads(story, !!own);
+  const [settings, setSettings] = useState<Choice | null>(null), first = useFirstReads(story);
   const contextKey = JSON.stringify(context ?? null);
   const url = `/api/assistants/${assistant.id}/chat`;
   const edition = () => ({ edition: new URLSearchParams(editionParam(projectId)).get('edition') ?? undefined });
@@ -269,11 +216,11 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
     let gone = false;
     const t = window.setTimeout(() => { void api<Estimate>('POST', `${url}/estimate`, { text: text.slice(0, 30000), context, ...edition() }).then((e) => { if (!gone) setEstimate(e); }, () => { if (!gone) setEstimate(null); }); }, 700);
     return () => { gone = true; window.clearTimeout(t); };
-  }, [text, contextKey, count, !!writing, online, !!data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [text, contextKey, count, !!writing, online, !!data, own]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => { tail.follow(); }, [data, sending]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const act = async (fn: () => Promise<ChatData>) => { try { tail.stick(); const next = await fn(); setData((d) => ({ ...next, threads: next.threads.length ? next.threads : d?.threads ?? [] })); return true; } catch (e) { setError(errorText(e)); return false; } };
+  const act = async (fn: () => Promise<ChatData>) => { try { tail.stick(); const next = await fn(); setData((d) => ({ ...next, reads: d?.reads, threads: next.threads.length ? next.threads : d?.threads ?? [] })); return true; } catch (e) { setError(errorText(e)); return false; } };
   const send = async () => {
     const t = text.trim();
     if (!t || sending || writing || !online || assistant.problem) return;
@@ -289,7 +236,7 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
         <button type="button" className="linklike" aria-label="Back to the assistants" onClick={onBack}>←</button>
         <Dot colour={assistant.colour} /><div className="ai-row-name"><b>{assistant.nickname}</b><span className="muted small">{assistant.model?.name ?? 'No model'} · only you read this chat</span></div>
         {spent && <span className="muted small ai-num" title="What this chat cost so far">{spent}</span>}
-        <MenuButton className="more show" title="Chat" items={[{ label: 'New thread from messages…', disabled: !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
+        <MenuButton className="more show" title="Chat" items={[{ label: 'Chat settings', disabled: !data, onClick: () => setSettings(own ?? first()) }, { label: 'New thread from messages…', disabled: !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
       </header>
       <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
         {data && !data.messages.length && !sending && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take messages to a thread.</p>}
@@ -303,7 +250,7 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
             <article key={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" /></div>}
               {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />}</div>}
-              {m.kind === 'assistant' && !picked && <Foot m={m} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
+              {m.kind === 'assistant' && !picked && <Foot m={m} name={assistant.nickname} owner={owner} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
             </article>);
         })}
         {sending && <><article className="ai-msg user mine"><div className="ai-bubble"><div className="ai-text said">{sending}</div></div></article><Loading name={assistant.nickname} colour={assistant.colour} /></>}
@@ -314,6 +261,7 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
         {assistant.problem ? <p className="ai-problem small">{assistant.problem}</p> : !online ? <p className="muted small">The assistants need a connection to the server.</p> : null}
         <textarea rows={3} maxLength={30000} value={sending ? '' : text} readOnly={!!sending} aria-label={`Message to ${assistant.nickname}`} placeholder={`Message to ${assistant.nickname}`} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+        <div className="ai-bar">
         <div className="ai-options small">
           {control}
           <label title="Tells the assistant which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> Current cue</label>
@@ -324,6 +272,11 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
           <button type="button" className="linklike small" title={`${assistant.nickname} stops reading what was said so far; you still can`} disabled={!!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic'} onClick={() => void act(() => api('POST', `${url}/topic`, {}))}>New topic</button>
           <button className="primary" disabled={!text.trim() || !!sending || !!writing || !online || !!assistant.problem}>Send</button>
         </div>
+        </div>
       </form>)}
+      {settings && <Dialog title="Chat settings" wide onClose={() => setSettings(null)}>
+        <form className="ai-form ai-edit" onSubmit={(e) => { e.preventDefault(); void api<{ reads: Choice }>('PATCH', url, { reads: settings }).then((r) => { setData((d) => d && { ...d, reads: r.reads }); setSettings(null); }, (x) => setError(errorText(x))); }}>
+          <div className="ai-edit-body"><ContextPicker projectId={projectId} value={settings} onChange={setSettings} prices={pricesOf(models, [assistant])} own={0} /></div>
+          <div className="row end"><button type="button" onClick={() => setSettings(null)}>Cancel</button><button className="primary">Save</button></div></form></Dialog>}
     </div>);
 }

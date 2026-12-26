@@ -7,7 +7,7 @@ import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
 import { CURRENCIES, costOf, formatMoney, type CostParts, type Currency, type Price } from '../shared/llm.js';
 import { checkId, projectOf } from './access.js';
-import { readiness, type AssistantRow } from './assistants.js';
+import { NO_CONTEXT, readiness, type AssistantRow } from './assistants.js';
 import { HttpError, asBody, badRequest, notFound } from './http.js';
 import { listModels, type ModelView } from './models.js';
 import { projectOwner } from './owner.js';
@@ -22,7 +22,9 @@ export interface MessageView {
   /** Taken from another talk, where it was written then and its cost is counted. */
   movedAt: string | null; removed: boolean;
   /** What the answer used and cost, once known. `guessed`: it was cut off, so this is an estimate. */
-  used: { model: string; input: number; cached: number; cacheWrite: number; output: number; currency: Currency; cost: number; parts: CostParts | null; guessed: boolean } | null;
+  used: { model: string; input: number; cached: number; cacheWrite: number; output: number; /** The part of `output` that was hidden reasoning; null when the provider does not say. */ reasoning: number | null; webSearches: number; provider: string; currency: Currency; cost: number; parts: CostParts | null; guessed: boolean } | null;
+  /** What was sent and received is kept (outside the live app). */
+  traced: boolean;
 }
 export const TEXT_MAX = 30_000;
 
@@ -30,7 +32,8 @@ export function viewMessage(m: MessageRow, r: RunRow | undefined): MessageView {
   return {
     id: m.id, kind: m.kind, text: m.text, focusCueId: m.focusCueId, state: m.state, ending: m.ending, error: m.error, at: m.createdAt.toISOString(),
     userId: m.userId, assistantId: m.assistantId, promptId: m.promptId, asLead: m.asLead, movedAt: m.movedAt?.toISOString() ?? null, removed: !!m.removedAt,
-    used: r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, cacheWrite: r.cacheWrite ?? 0, output: r.output ?? 0, currency: r.currency as Currency, cost: r.cost, parts: r.costParts, guessed: r.guessed } : null,
+    used: r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, cacheWrite: r.cacheWrite ?? 0, output: r.output ?? 0, reasoning: r.reasoning, webSearches: r.webSearches ?? 0, provider: r.provider, currency: r.currency as Currency, cost: r.cost, parts: r.costParts, guessed: r.guessed } : null,
+    traced: !!r?.traced,
   };
 }
 export const messagesOf = (q: Q, threadId: string) => q.select().from(aiMessage).where(eq(aiMessage.threadId, threadId)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));
@@ -52,16 +55,17 @@ export async function ready(q: Q, a: AssistantRow): Promise<Ready> {
   return { model, price: model.price as Price, payerId };
 }
 
-/** What this prompt reads: as the assistant is set up, or for once another part of the script. Its documents stay. */
-export async function contextFor(q: Q, a: AssistantRow, v: unknown): Promise<AssistantContext> {
-  if (v === undefined || v === null) return a.context;
+/** What this prompt reads: what is chosen for the talk (`own`), or for once another part of the script. The talk's documents stay. */
+export async function contextFor(q: Q, projectId: string, own: AssistantContext | null, v: unknown): Promise<AssistantContext> {
+  const base = own ?? NO_CONTEXT;
+  if (v === undefined || v === null) return base;
   const b = asBody(v);
-  if (b.kind === 'none') return { ...a.context, script: false, parts: [] };
-  if (b.kind === 'script') return { ...a.context, script: true, parts: [] };
+  if (b.kind === 'none') return { ...base, script: false, parts: [], index: undefined }; // only the titles: then with them
+  if (b.kind === 'script') return { ...base, script: true, parts: [] };
   if (b.kind !== 'chapter' && b.kind !== 'segment' && b.kind !== 'scene') throw badRequest('invalid_context');
   const id = checkId(b.id);
-  if ((await projectOf(q, b.kind, id)) !== a.projectId) throw notFound();
-  return { ...a.context, script: false, parts: [{ kind: b.kind, id }] };
+  if ((await projectOf(q, b.kind, id)) !== projectId) throw notFound();
+  return { ...base, script: false, parts: [{ kind: b.kind, id }] };
 }
 export async function focusOf(q: Q, projectId: string, v: unknown): Promise<string | null> {
   if (v === undefined || v === null) return null;

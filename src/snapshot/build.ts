@@ -146,7 +146,7 @@ export function buildProjectJson(rows: Rows): string {
     documents: documentFiles(rows).map(({ doc, path }) => ({ ...omit(doc, ['projectId']), path })),
     assets: [...(rows.assets as Obj[])].sort((a, b) => a.path.localeCompare(b.path)).map((a) => omit(a, ['projectId', 'claimedBy', 'claimedAt', 'attempts'])),
     ...(rows.ai && (rows.ai.assistants.length || rows.ai.threads.length) ? { ai: {
-      assistants: rows.ai.assistants.map((a) => omit(a, ['projectId'])),
+      assistants: rows.ai.assistants.map((a) => omit(a, ['projectId', 'context'])),
       threads: rows.ai.threads.map((t) => ({ ...omit(t, ['projectId']), messages: t.messages.map((m) => omit(m, ['threadId'])) })),
     } } : {}),
     ...(rows.voiceExclusions?.length ? { voiceExclusions: [...(rows.voiceExclusions as Obj[])].sort((a, b) => a.voiceId.localeCompare(b.voiceId)).map((x) => omit(x, ['projectId', 'createdByUserId'])) } : {}),

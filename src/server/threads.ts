@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, edition, note, user } from '../db/schema.js';
+import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, edition, note, user, type AssistantContext } from '../db/schema.js';
 import { loadStory, systemFor, systemTokens, type ThreadSaid } from '../llm/context.js';
 import { kickPrompts, newRun, turnTokens } from '../llm/jobs.js';
 import { partRefs } from '../llm/refs.js';
@@ -10,8 +10,9 @@ import { sharedPrompt } from '../llm/shared.js';
 import { getUserSetting } from '../settings/settings.js';
 import type { Currency } from '../shared/llm.js';
 import { checkId, editionOfPart, type Access } from './access.js';
-import { AI_GENERAL_PROMPT, assistantAccess, type AssistantRow } from './assistants.js';
+import { NO_CONTEXT, readContext, AI_GENERAL_PROMPT, assistantAccess, type AssistantRow } from './assistants.js';
 import { authenticate } from './auth-routes.js';
+import { envOf } from './env.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
 import { projectOwner } from './owner.js';
 import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, limitsOf, messagesOf, monthRange, ready, runsOf, setLimits, spentBy, viewMessage, withinLimit, type Estimate, type Limits, type MessageView } from './prompts.js';
@@ -25,6 +26,8 @@ import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, limitsOf, messagesOf, 
 type ThreadRow = typeof aiThread.$inferSelect;
 export interface ThreadView {
   id: string; title: string | null; prompt: string | null; leadId: string | null; assistantIds: string[]; cueIds: string[]; noteId: string | null;
+  /** What its assistants read unless a prompt says otherwise. */
+  reads: AssistantContext;
   origin: ThreadRow['origin']; startedBy: string | null; createdAt: string; updatedAt: string;
   /** The first words written, to know a thread without a name by. */
   opening: string; messages: number; unread: number; answering: boolean;
@@ -71,7 +74,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       const mine = all.filter((m) => m.t === t.id), src = t.fromThreadId ? sources.get(t.fromThreadId) : undefined, since = read.get(t.id);
       const done = (s: string) => s !== 'waiting' && s !== 'running';
       return {
-        id: t.id, title: t.title, prompt: t.prompt, leadId: t.leadId, assistantIds: team.filter((x) => x.t === t.id && !x.gone).map((x) => x.a), cueIds: cues.filter((c) => c.threadId === t.id).map((c) => c.cueId), noteId: t.noteId,
+        id: t.id, title: t.title, prompt: t.prompt, leadId: t.leadId, assistantIds: team.filter((x) => x.t === t.id && !x.gone).map((x) => x.a), cueIds: cues.filter((c) => c.threadId === t.id).map((c) => c.cueId), noteId: t.noteId, reads: t.context ?? NO_CONTEXT,
         origin: t.origin, startedBy: t.startedBy, createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString(),
         opening: (mine.find((m) => !m.removed && m.text.trim())?.text ?? '').replace(/\s+/g, ' ').trim(), messages: mine.length,
         unread: mine.filter((m) => m.u !== userId && !m.removed && done(m.state) && (!since || m.at > since)).length, answering: mine.some((m) => !done(m.state)),
@@ -110,13 +113,13 @@ export function registerThreadRoutes(app: FastifyInstance): void {
   }
 
   /** Writes a message and puts a prompt in the queue for each assistant it asks. */
-  async function send(tx: Tx, userId: string, t: ThreadRow, b: Record<string, unknown>): Promise<void> {
+  async function send(tx: Tx, userId: string, t: ThreadRow, b: Record<string, unknown>, traced: boolean): Promise<void> {
     const text = reqString(b, 'text', TEXT_MAX), asked = await team(tx, t.projectId, idList(b.to, MAX_TEAM));
     const focusCueId = await focusOf(tx, t.projectId, b.focusCueId);
     await tx.select({ id: aiThread.id }).from(aiThread).where(eq(aiThread.id, t.id)).for('update');
     if (asked.length && (await busy(tx, t.id))) throw new HttpError(409, 'thread_busy', 'The assistants are still answering here. A message to no assistant can be sent at any time.');
     const setups = [];
-    for (const a of asked) setups.push({ a, r: await ready(tx, a), context: await contextFor(tx, a, b.context) });
+    for (const a of asked) setups.push({ a, r: await ready(tx, a), context: await contextFor(tx, t.projectId, t.context, b.context) });
     if (setups[0]) await withinLimit(tx, setups[0].r.payerId, setups.map((s) => s.r.price.currency));
     // Later than everything that is there, whatever the clocks say.
     const last = (await tx.select({ at: aiMessage.createdAt }).from(aiMessage).where(eq(aiMessage.threadId, t.id)).orderBy(desc(aiMessage.createdAt)).limit(1))[0];
@@ -131,7 +134,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     for (const [i, { a, r, context }] of order.entries()) {
       const asLead = a.id === t.leadId && order.length > 1, id = newUlid(at + 1 + i);
       await tx.insert(aiMessage).values({ id, threadId: t.id, kind: 'assistant', assistantId: a.id, promptId, asLead, text: '', state: 'waiting', createdAt: new Date(at + 1 + i), updatedAt: new Date() });
-      await tx.insert(aiRun).values(newRun({ projectId: t.projectId, messageId: id, assistantId: a.id, userId, payerId: r.payerId, editionId: t.editionId!, model: r.model, context, after: asLead ? promptId : null }));
+      await tx.insert(aiRun).values(newRun({ projectId: t.projectId, messageId: id, assistantId: a.id, userId, payerId: r.payerId, editionId: t.editionId!, model: r.model, context, after: asLead ? promptId : null, traced }));
     }
     await tx.update(aiThread).set({ updatedAt: new Date() }).where(eq(aiThread.id, t.id));
   }
@@ -175,7 +178,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       const { row, copies, cues } = await begin(tx, userId, projectId, ed.id, b);
       if (!copies.length && !(typeof b.text === 'string' && b.text.trim())) throw badRequest('empty_thread');
       const now = new Date();
-      await tx.insert(aiThread).values({ id, projectId, kind: 'shared', editionId: ed.id, title: optString(b, 'title', 200)?.trim() || null, prompt: optString(b, 'prompt', 15_000)?.trim() || null, leadId, startedBy: userId, ...row, createdAt: now, updatedAt: now });
+      await tx.insert(aiThread).values({ id, projectId, kind: 'shared', editionId: ed.id, title: optString(b, 'title', 200)?.trim() || null, prompt: optString(b, 'prompt', 15_000)?.trim() || null, context: b.reads === undefined ? null : readContext(b.reads), leadId, startedBy: userId, ...row, createdAt: now, updatedAt: now });
       // Assistants whose messages come along take part.
       const wrote = [...new Set(copies.map((c) => c.assistantId).filter((x): x is string => !!x))];
       const present = wrote.length ? (await tx.select({ id: assistant.id }).from(assistant).where(and(inArray(assistant.id, wrote), isNull(assistant.removedAt)))).map((r) => r.id) : [];
@@ -186,7 +189,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       if (copies.length) await tx.insert(aiMessage).values(copies.map((c, i) => ({
         id: c.id ? ids.get(c.id)! : newUlid(start + i), threadId: id, kind: c.kind, userId: c.userId ?? null, assistantId: c.assistantId ?? null, promptId: (c.promptId && ids.get(c.promptId)) || null, asLead: c.asLead ?? false,
         text: c.text, focusCueId: c.focusCueId ?? null, state: c.state ?? 'done', ending: c.ending ?? null, movedAt: c.movedAt ?? null, createdAt: new Date(start + i), updatedAt: now })));
-      if (typeof b.text === 'string' && b.text.trim()) await send(tx, userId, (await tx.select().from(aiThread).where(eq(aiThread.id, id)).limit(1))[0]!, b);
+      if (typeof b.text === 'string' && b.text.trim()) await send(tx, userId, (await tx.select().from(aiThread).where(eq(aiThread.id, id)).limit(1))[0]!, b, envOf(request) !== 'live');
     });
     kickPrompts(request.log);
     return reply.code(201).send(await withDb((db) => page(db, userId, id)));
@@ -205,6 +208,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       const set: Partial<typeof aiThread.$inferInsert> = {};
       if ('title' in b) set.title = optString(b, 'title', 200)?.trim() || null;
       if ('prompt' in b) set.prompt = optString(b, 'prompt', 15_000)?.trim() || null;
+      if ('reads' in b) set.context = readContext(b.reads);
       let members = (await tx.select({ a: aiThreadAssistant.assistantId }).from(aiThreadAssistant).where(eq(aiThreadAssistant.threadId, id))).map((r) => r.a);
       if ('assistantIds' in b) {
         members = (await team(tx, t.projectId, idList(b.assistantIds, MAX_TEAM))).map((a) => a.id);
@@ -235,7 +239,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
 
   app.post('/api/ai-threads/:id/messages', write, async (request, reply) => {
     const id = idOf(request), userId = me(request), b = asBody(request.body);
-    await inTransaction(async (tx) => { const { t } = await reach(tx, userId, id); await send(tx, userId, t, b); });
+    await inTransaction(async (tx) => { const { t } = await reach(tx, userId, id); await send(tx, userId, t, b, envOf(request) !== 'live'); });
     kickPrompts(request.log);
     return reply.code(201).send(await withDb((db) => page(db, userId, id)));
   });
@@ -262,7 +266,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     if (!asked.length) return { each: [], totals: [] };
     const story = await loadStory(db, ed), each: ThreadEstimate['each'] = [];
     for (const a of asked) {
-      const r = await ready(db, a), shared = await sharedPrompt(db, story, t, a.id, await contextFor(db, a, b.context), draft);
+      const r = await ready(db, a), shared = await sharedPrompt(db, story, t, a.id, await contextFor(db, t.projectId, t.context, b.context), draft);
       const system = systemFor(story, shared.context, { nickname: a.nickname, prompt: a.prompt, place: shared.place, general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '' });
       // As if the message were already there, but without its text, which is counted apart.
       const next: ThreadSaid = { id: 'next', kind: 'user', assistantId: null, userId: null, promptId: null, asLead: false, text: '.', focus: null, removed: false };
@@ -282,7 +286,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     return inTransaction(async (tx) => {
       const { edition: ed } = await assistantAccess(tx, userId, projectId, b.edition);
       const members = (await team(tx, projectId, idList(b.assistantIds, MAX_TEAM))).map((a) => a.id), { copies, cues } = await begin(tx, userId, projectId, ed.id, b);
-      const t = { id: '', projectId, editionId: ed.id, title: null, prompt: optString(b, 'prompt', 15_000) || null, leadId: readLead(b.leadId, members) } as ThreadRow;
+      const t = { id: '', projectId, editionId: ed.id, title: null, prompt: optString(b, 'prompt', 15_000) || null, context: b.reads === undefined ? null : readContext(b.reads), leadId: readLead(b.leadId, members) } as ThreadRow;
       return estimate(tx, t, ed, b, { team: members, cues, said: copies.map((m) => ({ id: m.id, kind: m.kind, assistantId: m.assistantId ?? null, userId: m.userId ?? null, promptId: m.promptId ?? null, asLead: !!m.asLead, text: m.text, focus: m.focusCueId ?? null, removed: false })) });
     });
   });

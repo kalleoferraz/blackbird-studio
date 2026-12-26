@@ -35,8 +35,8 @@ before(async () => {
   book = (await p.call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `Thread ${run}`, language: 'pt-BR' })).body.id;
   await p.call('ann', 'PUT', `/api/projects/${book}/members/${p.ids.eva}`, { role: 'editor' });
   await p.call('ann', 'PUT', '/api/me/integrations/ai', { provider: 'anthropic', key: 'sk-test' });
-  quill = (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname: 'Quill', colour: '#7FA7C9', modelId, prompt: '', context: { script: true } })).body.id;
-  moss = (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname: 'Moss', colour: '#9EA663', modelId, prompt: '', context: { script: false } })).body.id;
+  quill = (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname: 'Quill', colour: '#7FA7C9', modelId, prompt: '' })).body.id;
+  moss = (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname: 'Moss', colour: '#9EA663', modelId, prompt: '' })).body.id;
   assert.ok(quill && moss);
   await p.call('ann', 'PUT', `/api/projects/${book}/members/${p.ids.rui}`, { role: 'reviewer' });
   await p.call('ann', 'PUT', `/api/projects/${book}/members/${p.ids.vic}`, { role: 'viewer' });
@@ -174,8 +174,9 @@ describe('shared threads', () => {
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.deepEqual(r.body.messages.map((m: any) => m.text), ['Rever o relógio.', 'Concordo.']);
     assert.deepEqual([r.body.thread.noteId, r.body.thread.cueIds], [n.id, [cue]]);
-    // Notes are read with the script when the assistant is set to.
-    await p.call('ann', 'PATCH', `/api/assistants/${moss}`, { context: { script: true, notes: true } });
+    // Notes are read with the script when the thread is set to.
+    assert.deepEqual(r.body.thread.reads, { script: false, parts: [], documents: [] });
+    assert.deepEqual((await p.call('eva', 'PATCH', `/api/ai-threads/${r.body.thread.id}`, { reads: { script: true, notes: true } })).body.thread.reads, { script: true, parts: [], documents: [], notes: true });
     asked = [];
     await p.call('eva', 'POST', `/api/ai-threads/${r.body.thread.id}/messages`, { text: 'Ideias?', to: [moss] });
     await promptsIdle();

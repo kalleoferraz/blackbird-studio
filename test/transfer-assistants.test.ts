@@ -38,12 +38,11 @@ before(async () => {
   const group = (await ok('ann', 'GET', `/api/projects/${book}/documents`)).groups[0];
   ids.doc = (await ok('ann', 'POST', `/api/document-groups/${group.id}/documents`, { title: 'Harbour' })).created;
   const base = { colour: '#7FA7C9', prompt: 'Prefer the smallest edit.' };
-  await ok('ann', 'POST', `/api/projects/${book}/assistants`, { ...base, nickname: 'Quill', modelId: models[0], context: { script: true, notes: true } });
-  await ok('ann', 'POST', `/api/projects/${book}/assistants`, { ...base, nickname: 'Moss', modelId: models[1], prompt: '',
-    context: { script: false, parts: [{ kind: 'scene', id: ids.scene }, { kind: 'chapter', id: chapter.id }, { kind: 'segment', id: newUlid() }], documents: [ids.doc, newUlid()] } });
+  await ok('ann', 'POST', `/api/projects/${book}/assistants`, { ...base, nickname: 'Quill', modelId: models[0] });
+  await ok('ann', 'POST', `/api/projects/${book}/assistants`, { ...base, nickname: 'Moss', modelId: models[1], prompt: '' });
   ids.cue = (await ok('ann', 'GET', `/api/segments/${chapter.segments[0].id}`)).scenes[0].cues[0]?.id
     ?? (await ok('ann', 'POST', `/api/scenes/${ids.scene}/cues`, { type: 'speech', textMd: 'The tide.' })).created;
-  const gone = (await ok('ann', 'POST', `/api/projects/${book}/assistants`, { ...base, nickname: 'Gone', modelId: models[0], context: { script: true } })).id;
+  const gone = (await ok('ann', 'POST', `/api/projects/${book}/assistants`, { ...base, nickname: 'Gone', modelId: models[0] })).id;
   // Talks, written as the app would have left them: a private chat each of ann and bea, and a shared thread made from ann's.
   await withDb(async (db) => {
     const bots = await db.select().from(assistant).where(eq(assistant.projectId, book)), id = (n: string) => bots.find((b) => b.nickname === n)!.id;
@@ -51,13 +50,14 @@ before(async () => {
     const talk = async (t: Partial<typeof aiThread.$inferInsert>, n: number) => { const x = newUlid(); await db.insert(aiThread).values({ id: x, projectId: book, kind: 'private', createdAt: at(n), updatedAt: at(n + 5), ...t }); return x; };
     const say = async (threadId: string, n: number, m: Partial<typeof aiMessage.$inferInsert>) => { const x = newUlid(); await db.insert(aiMessage).values({ id: x, threadId, kind: 'user', text: '', createdAt: at(n), updatedAt: at(n), ...m }); return x; };
     const paid = (messageId: string, n: number) => db.insert(aiRun).values({ id: newUlid(), projectId: book, messageId, assistantId: id('Quill'), userId: p.ids.ann!, payerId: p.ids.ann!, editionId: edition, modelId: models[0]!, provider: 'anthropic', model: 'm', context: { script: true, parts: [], documents: [] }, state: 'done', input: 100, output: 20, currency: 'USD', cost: 0.5, costParts: { input: 0.1, cacheRead: 0, cacheWrite: 0, output: 0.4, webSearch: 0 }, createdAt: at(n), finishedAt: at(n) });
-    const mine = await talk({ userId: p.ids.ann!, assistantId: id('Quill') }, 0);
+    const mine = await talk({ userId: p.ids.ann!, assistantId: id('Quill'), context: { script: true, parts: [], documents: [], notes: true, characters: false } }, 0);
     const q = await say(mine, 1, { userId: p.ids.ann!, text: 'Ann in private.', focusCueId: ids.cue });
     await paid(await say(mine, 2, { kind: 'assistant', assistantId: id('Quill'), promptId: q, text: `See [${ids.cue!.slice(-6)}] and [${ids.scene!.slice(-6)}], not [ZZZZZZ].` }), 2);
     await say(mine, 3, { kind: 'topic', userId: p.ids.ann! });
     const hers = await talk({ userId: p.ids.bea!, assistantId: id('Quill') }, 0);
     await say(hers, 1, { userId: p.ids.bea!, text: 'Bea in private.' });
-    const shared = await talk({ kind: 'shared', editionId: edition, title: 'The tide', prompt: 'Be brief.', leadId: id('Moss'), startedBy: p.ids.ann!, origin: 'private', fromThreadId: mine }, 10);
+    const shared = await talk({ kind: 'shared', editionId: edition, title: 'The tide', prompt: 'Be brief.', leadId: id('Moss'), startedBy: p.ids.ann!, origin: 'private', fromThreadId: mine,
+      context: { script: false, parts: [{ kind: 'scene', id: ids.scene! }, { kind: 'chapter', id: chapter.id }, { kind: 'segment', id: newUlid() }], documents: [ids.doc!, newUlid()] } }, 10);
     await db.insert(aiThreadAssistant).values(['Quill', 'Moss'].map((n) => ({ threadId: shared, assistantId: id(n) })));
     await db.insert(aiThreadCue).values({ threadId: shared, cueId: ids.cue! });
     const b = await say(shared, 11, { userId: p.ids.bea!, text: 'Bea asks.' });
@@ -81,8 +81,8 @@ describe('assistants in an exported project', () => {
     assert.equal(file.ai.prompt, '1950s harbour.');
     assert.deepEqual(file.ai.assistants.map((a: any) => a.nickname), ['Quill', 'Moss', 'Gone']);
     assert.equal(file.ai.assistants[2].removed, true);
-    assert.deepEqual(file.ai.assistants[0].reads, { script: true, notes: true, parts: [], documents: [] });
-    const { parts, documents } = file.ai.assistants[1].reads; // what no longer exists is left out
+    assert.deepEqual(file.ai.threads[0].reads, { script: true, notes: true, characters: false, parts: [], documents: [] });
+    const { parts, documents } = file.ai.threads[1].reads; // what no longer exists is left out
     assert.deepEqual(parts.map((x: any) => [x.kind, x.path.length]), [['scene', 3], ['chapter', 1]]);
     assert.equal(documents.length, 1);
     const text = JSON.stringify(file);
@@ -113,9 +113,10 @@ describe('assistants in an exported project', () => {
     assert.deepEqual(v.assistants.map((a: any) => [a.nickname, a.model.name, a.colour, a.prompt]), [['Quill', 'Model 0', '#7FA7C9', 'Prefer the smallest edit.'], ['Moss', 'Model 1', '#7FA7C9', '']]);
     assert.ok(v.assistants[0].problem, 'cy has no key yet');
     const story = await ok('cy', 'GET', `/api/projects/${copy}/story`), sg = story.chapters[0].segments.find((s: any) => s.title === 'Second');
-    assert.deepEqual(v.assistants[1].context.parts, [{ kind: 'scene', id: sg.scenes.find((s: any) => s.label === 'Dawn').id }, { kind: 'chapter', id: story.chapters[0].id }]);
+    const own = (await ok('cy', 'GET', `/api/projects/${copy}/ai-threads`)).threads[0].reads;
+    assert.deepEqual(own.parts, [{ kind: 'scene', id: sg.scenes.find((s: any) => s.label === 'Dawn').id }, { kind: 'chapter', id: story.chapters[0].id }]);
     const docs = (await ok('cy', 'GET', `/api/projects/${copy}/documents`)).groups.flatMap((g: any) => g.documents);
-    assert.deepEqual(v.assistants[1].context.documents, [docs.find((d: any) => d.title === 'Harbour').id]);
+    assert.deepEqual(own.documents, [docs.find((d: any) => d.title === 'Harbour').id]);
     // The talks: cy's now where they were the exporter's, without a name where they were someone else's.
     const quill = v.assistants[0].id, chat = await ok('cy', 'GET', `/api/assistants/${quill}/chat`);
     assert.deepEqual(chat.messages.map((m: any) => m.kind), ['user', 'assistant', 'topic']);
@@ -138,6 +139,10 @@ describe('assistants in an exported project', () => {
     const one = (await ok('cy', 'POST', '/api/projects/import', { file: other, repoFolder: `AI other ${run}` })).id; made.push(['cy', one]);
     const v = await ok('cy', 'GET', `/api/projects/${one}/assistants`);
     assert.equal(v.assistants[0].model, null); assert.match(v.assistants[0].problem, /chooses another/);
+    // A file of the day before had it on the assistant: its talks take it over.
+    const before = structuredClone(file); for (const t of before.ai.threads) delete t.reads; before.ai.assistants[1].reads = { script: true, notes: false, parts: [], documents: [] };
+    const three = (await ok('cy', 'POST', '/api/projects/import', { file: before, repoFolder: `AI before ${run}` })).id; made.push(['cy', three]);
+    assert.equal((await ok('cy', 'GET', `/api/projects/${three}/ai-threads`)).threads[0].reads.script, true);
     const old = structuredClone(file); delete old.ai;
     const two = (await ok('cy', 'POST', '/api/projects/import', { file: old, repoFolder: `AI old ${run}` })).id; made.push(['cy', two]);
     assert.equal((await ok('cy', 'GET', `/api/projects/${two}/assistants`)).assistants.length, 0);
@@ -145,7 +150,7 @@ describe('assistants in an exported project', () => {
       const f = structuredClone(file); spoil(f);
       assert.equal((await p.call('cy', 'POST', '/api/projects/import', { file: f, repoFolder: `AI spoilt ${run}` })).status, 400);
     }
-    const bad = structuredClone(file); bad.ai.assistants[1].reads.parts[0].path = [98, 0, 0];
+    const bad = structuredClone(file); bad.ai.threads[1].reads.parts[0].path = [98, 0, 0];
     assert.equal((await p.call('cy', 'POST', '/api/projects/import', { file: bad, repoFolder: `AI bad ${run}` })).status, 400);
   });
 

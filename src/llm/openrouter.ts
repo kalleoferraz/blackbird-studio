@@ -25,17 +25,16 @@ export class OpenRouter implements LlmClient {
 
   async ask(r: AskRequest): Promise<Answer> {
     const marked = r.system.filter((p) => p.cache).slice(-MARKS);
-    const res = await call(HERE, `${this.url}/chat/completions`, {
-      headers: this.headers(), signal: r.signal,
-      json: {
-        model: r.model, max_tokens: r.maxOutput, stream: true, provider: { data_collection: 'deny' }, cache_control: { type: 'ephemeral' },
-        messages: [
-          { role: 'system', content: r.system.filter((p) => p.text).map((p) => ({ type: 'text', text: p.text, ...(marked.includes(p) ? { cache_control: { type: 'ephemeral' } } : {}) })) },
-          ...r.turns.flatMap(messages),
-        ],
-        ...(r.tools?.length ? { tools: r.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })) } : {}),
-      },
-    });
+    const body = {
+      model: r.model, max_tokens: r.maxOutput, stream: true, provider: { data_collection: 'deny' }, cache_control: { type: 'ephemeral' },
+      messages: [
+        { role: 'system', content: r.system.filter((p) => p.text).map((p) => ({ type: 'text', text: p.text, ...(marked.includes(p) ? { cache_control: { type: 'ephemeral' } } : {}) })) },
+        ...r.turns.flatMap(messages),
+      ],
+      ...(r.tools?.length ? { tools: r.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })) } : {}),
+    };
+    r.onSent?.(body);
+    const res = await call(HERE, `${this.url}/chat/completions`, { headers: this.headers(), signal: r.signal, json: body });
     let text = '', finish: string | null = null, u: Record<string, any> | null = null;
     const calls: { id: string; name: string; args: string }[] = [];
     const reasoning: Item[] = [];
@@ -63,6 +62,7 @@ export class OpenRouter implements LlmClient {
     }
     if (!finish) throw cutOff(HERE);
     const made = calls.filter(Boolean);
+    const message = { role: 'assistant', content: text || null, ...(made.length ? { tool_calls: made.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) } : {}), ...(reasoning.length ? { reasoning_details: reasoning } : {}) };
     const cached = count0(u?.prompt_tokens_details?.cached_tokens), cacheWrite = count0(u?.prompt_tokens_details?.cache_write_tokens);
     return {
       text, calls: made.map((c) => ({ id: c.id, name: c.name, args: parseArgs(c.args) })),
@@ -73,7 +73,7 @@ export class OpenRouter implements LlmClient {
       },
       // With the account's own provider key, `cost` is only OpenRouter's fee and the provider charges the rest.
       ...(typeof u?.cost === 'number' ? { charged: { currency: 'USD' as const, amount: u.cost + (u.is_byok ? count0(u.cost_details?.upstream_inference_cost) : 0) } } : {}),
-      raw: { provider: HERE, content: { role: 'assistant', content: text || null, ...(made.length ? { tool_calls: made.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) } : {}), ...(reasoning.length ? { reasoning_details: reasoning } : {}) } },
+      raw: { provider: HERE, content: message }, received: { choices: [{ message, finish_reason: finish }], usage: u },
     };
   }
 }

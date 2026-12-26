@@ -32,7 +32,7 @@ async function aiRows(q: Q, projectId: string, ownerId: string | null): Promise<
     const messages = await messagesOf(q, t.id), runs = await runsOf(q, messages.filter((m) => m.kind === 'assistant').map((m) => m.id));
     for (const m of messages) wrote.add(m.assistantId);
     out.push({ ...t, assistantIds: team.filter((x) => x.threadId === t.id).map((x) => x.assistantId).sort(), cueIds: cues.filter((x) => x.threadId === t.id).map((x) => x.cueId).sort(),
-      messages: messages.map((m) => { const r = runs.get(m.id); return { ...m, ...(r ? { run: { provider: r.provider, model: r.model, input: r.input, cached: r.cached, cacheWrite: r.cacheWrite, output: r.output, currency: r.currency, cost: r.cost, costParts: r.costParts, guessed: r.guessed } } : {}) }; }) });
+      messages: messages.map((m) => { const r = runs.get(m.id); return { ...m, ...(r ? { run: { provider: r.provider, model: r.model, input: r.input, cached: r.cached, cacheWrite: r.cacheWrite, output: r.output, reasoning: r.reasoning, webSearches: r.webSearches, currency: r.currency, cost: r.cost, costParts: r.costParts, guessed: r.guessed } } : {}) }; }) });
   }
   const bots = await q.select({ a: assistant, provider: llmModel.provider, model: llmModel.model }).from(assistant).leftJoin(llmModel, eq(llmModel.id, assistant.modelId)).where(eq(assistant.projectId, projectId)).orderBy(asc(assistant.createdAt), asc(assistant.id));
   return { assistants: bots.filter(({ a }) => !a.removedAt || wrote.has(a.id)).map(({ a, provider, model }) => ({ ...a, model: provider && model ? { provider, model } : null })), threads: out };

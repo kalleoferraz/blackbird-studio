@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, notExists, or, sql } from 'drizzle-orm';
 import { inTransaction, withDb } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { aiMessage, aiRun, aiThread, assistant, llmModel } from '../db/schema.js';
+import { aiMessage, aiRun, aiThread, aiTrace, assistant, llmModel } from '../db/schema.js';
 import { AI_GENERAL_PROMPT } from '../server/assistants.js';
 import { resolveEdition } from '../server/editions.js';
 import { HttpError } from '../server/http.js';
@@ -110,6 +110,7 @@ export const turnTokens = (turns: Turn[]): number => turns.reduce((n, t) => n + 
 
 async function answer(run: Run, stop: AbortController, log?: Log): Promise<void> {
   let text = '', written = '', prepared: Awaited<ReturnType<typeof prepare>> | null = null, asked = false;
+  let sent: unknown, received: unknown;
   let beat: NodeJS.Timeout | null = null, beating = false;
   try {
     prepared = await prepare(run);
@@ -130,20 +131,33 @@ async function answer(run: Run, stop: AbortController, log?: Log): Promise<void>
     asked = true;
     const a = await llmClient(run.provider as LlmProviderId, p.key).ask({
       model: run.model, system: p.system, turns: p.turns, maxOutput: Math.min(MAX_OUTPUT, p.model.maxOutput ?? MAX_OUTPUT),
-      cacheKey: `${run.projectId}`, signal: stop.signal, onText: (piece) => { text += piece; },
+      cacheKey: `${run.projectId}`, signal: stop.signal, onText: (piece) => { text += piece; }, onSent: (body) => { sent = body; },
     });
+    received = a.received ?? { text: a.text, usage: a.usage };
+    if (run.traced) await keep(run.id, sent, received);
     const usage = chargedUsage(run.provider, p.price, a.usage);
     const cost = a.charged ? { currency: a.charged.currency, cost: a.charged.amount, costParts: shareOut(a.charged.amount, costParts(p.price, usage)) } : { currency: p.price.currency, cost: costOf(p.price, usage), costParts: costParts(p.price, usage) };
     await finish(run, 'done', a.text, { ...usage, ...cost, guessed: false }, a.stop === 'length' || a.stop === 'refused' ? a.stop : null, null);
   } catch (e) {
     const stopped = stop.signal.aborted;
     if (!stopped && !(e instanceof HttpError)) log?.error({ err: e, run: run.id }, 'A prompt failed');
+    if (run.traced && sent && !received) await keep(run.id, sent, { incomplete: stopped ? 'stopped' : e instanceof Error ? e.message : String(e), text });
     // What was cut off after it began is charged by the provider, which no longer tells how much.
     const began = asked && prepared && (stopped || text.length > 0);
     const guess: Usage | null = began ? { input: Math.round(prepared!.rough * await correction(run.modelId).catch(() => 1)), cached: 0, cacheWrite: 0, output: roughTokens(text), reasoning: null, webSearches: 0 } : null;
     await finish(run, stopped ? 'stopped' : 'failed', text, guess && { ...guess, currency: prepared!.price.currency, cost: costOf(prepared!.price, guess), costParts: costParts(prepared!.price, guess), guessed: true }, null,
       stopped ? null : e instanceof HttpError ? e.message : 'Something went wrong on the server.').catch((err) => log?.error({ err, run: run.id }, 'An answer could not be saved'));
   } finally { if (beat) clearInterval(beat); }
+}
+
+const TRACE_DAYS = 14;
+/** Best effort: an answer never fails because its record could not be kept. */
+async function keep(runId: string, request: unknown, response: unknown): Promise<void> {
+  await withDb(async (db) => {
+    const values = { request: JSON.stringify(request ?? null), response: JSON.stringify(response ?? null) };
+    await db.insert(aiTrace).values({ runId, ...values, createdAt: new Date() }).onDuplicateKeyUpdate({ set: values });
+    await db.delete(aiTrace).where(lt(aiTrace.createdAt, new Date(Date.now() - TRACE_DAYS * 86_400_000)));
+  }).catch(() => undefined);
 }
 
 async function finish(run: Run, state: EndState, text: string, used: (Usage & { currency: string; cost: number; costParts: CostParts | null; guessed: boolean }) | null, ending: string | null, error: string | null): Promise<void> {
@@ -196,6 +210,6 @@ export async function startPrompts(log?: Log): Promise<void> {
 }
 
 /** Puts a prompt in the queue for a message that waits. The caller checks access and readiness. */
-export function newRun(o: { projectId: string; messageId: string; assistantId: string; userId: string; payerId: string; editionId: string; model: Pick<typeof llmModel.$inferSelect, 'id' | 'provider' | 'model'>; context: Run['context']; after?: string | null }): typeof aiRun.$inferInsert {
-  return { id: newUlid(), projectId: o.projectId, messageId: o.messageId, assistantId: o.assistantId, userId: o.userId, payerId: o.payerId, editionId: o.editionId, modelId: o.model.id, provider: o.model.provider, model: o.model.model, context: o.context, after: o.after ?? null, state: 'waiting', createdAt: new Date() };
+export function newRun(o: { projectId: string; messageId: string; assistantId: string; userId: string; payerId: string; editionId: string; model: Pick<typeof llmModel.$inferSelect, 'id' | 'provider' | 'model'>; context: Run['context']; after?: string | null; traced: boolean }): typeof aiRun.$inferInsert {
+  return { id: newUlid(), projectId: o.projectId, messageId: o.messageId, assistantId: o.assistantId, userId: o.userId, payerId: o.payerId, editionId: o.editionId, modelId: o.model.id, provider: o.model.provider, model: o.model.model, context: o.context, after: o.after ?? null, traced: o.traced, state: 'waiting', createdAt: new Date() };
 }

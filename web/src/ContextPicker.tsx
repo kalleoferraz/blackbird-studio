@@ -1,0 +1,69 @@
+// The tree in which one chooses what is read in a thread or a private chat (Bible, decision log 2026-12-26).
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { choiceTokens, marksOf, toggle, type Choice, type TreeNode } from '../../src/shared/contextTree.ts';
+import { formatMoney, type Price } from '../../src/shared/llm.ts';
+import type { ContextSizes } from '../../src/llm/context.ts';
+import { api } from './api.ts';
+import { editionParam } from './edition.ts';
+import { FolderIcon } from './icons.tsx';
+import { errorText } from './ui.tsx';
+
+const tokens = (n: number) => (n < 1000 ? String(Math.round(n)) : n < 100_000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`);
+
+/** Choosing what the assistants of a talk read, with its size and price. */
+export function ContextPicker({ projectId, value, onChange, prices, own }: {
+  projectId: string; value: Choice; onChange: (c: Choice) => void;
+  /** Those of the models that will read it, when known (only the owner has them). */ prices: Price[];
+  /** The length of the prompts that come on top. */ own: number;
+}) {
+  const [sizes, setSizes] = useState<ContextSizes | null>(null);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState<string[]>([]);
+  useEffect(() => { void api<ContextSizes>('GET', `/api/projects/${projectId}/assistants/context${editionParam(projectId)}`).then(setSizes, (e) => setError(errorText(e))); }, [projectId]);
+  const marks = useMemo(() => marksOf(sizes?.chapters ?? [], value), [sizes, value]);
+  if (!sizes) return <div><div className="ai-label">What is read</div><p className="muted small">{error || 'Measuring the script…'}</p></div>;
+  const notes = choiceTokens(sizes.chapters, [], { ...value, notes: true }) - choiceTokens(sizes.chapters, [], { ...value, notes: false });
+  const total = sizes.base + own / 3.3 + choiceTokens(sizes.chapters, sizes.documents, value) + (value.characters === false ? 0 : sizes.characters) + (value.index === false ? 0 : sizes.index);
+  const meta = (name: string, size: number, on: boolean, set: (on: boolean) => Partial<Choice>, title: string) => <label className="ai-node top" title={title}><input type="checkbox" checked={on} onChange={(e) => onChange({ ...value, ...set(e.target.checked) })} /><span>{name}</span><span className="muted small ai-num">{tokens(size)}</span></label>;
+  const cost = (n: number, rate: (p: Price) => number | null) => formatMoney(prices.reduce((sum, p) => sum + (n * (rate(p) ?? p.input)) / 1e6, 0), prices[0]!.currency);
+  const flip = (id: string) => setOpen(open.includes(id) ? open.filter((x) => x !== id) : [...open, id]);
+  const caret = (id: string) => <button type="button" className="caret" aria-label={open.includes(id) ? 'Close' : 'Open'} aria-expanded={open.includes(id)} onClick={() => flip(id)}>{open.includes(id) ? '▾' : '▸'}</button>;
+  const folders = [...new Set(sizes.documents.map((d) => d.group))].map((name) => ({ name, key: `folder:${name}`, documents: sizes.documents.filter((d) => d.group === name) }));
+  const setDocuments = (ids: string[], on: boolean) => onChange({ ...value, documents: on ? [...new Set([...value.documents, ...ids])] : value.documents.filter((x) => !ids.includes(x)) });
+  const node = (n: TreeNode): ReactNode => {
+    const mark = marks.get(n.id), kids = n.segments ?? n.scenes ?? [];
+    return (
+      <li key={n.id}>
+        <div className="ai-node">
+          {kids.length ? caret(n.id) : <span className="caret" />}
+          <label><input type="checkbox" checked={mark === 'all'} ref={(el) => { if (el) el.indeterminate = mark === 'some'; }} onChange={() => onChange(toggle(sizes.chapters, value, n.id))} /><span>{n.name}</span></label>
+          <span className="muted small ai-num">{tokens(n.tokens)}</span>
+        </div>
+        {kids.length > 0 && open.includes(n.id) && <ul>{kids.map(node)}</ul>}
+      </li>);
+  };
+  return (
+    <div className="ai-context">
+      <div className="ai-label">What is read before each question</div>
+      <div className="ai-size"><b>About {tokens(total)} tokens</b>{prices.length > 0 && <span className="muted small"> · {cost(total, (p) => p.cacheWrite)} per question{prices.length > 1 && ` to all ${prices.length}`}, {cost(total, (p) => p.cached)} while the provider still has it in its cache</span>}</div>
+      <label className="ai-node top"><input type="checkbox" checked={value.script} onChange={(e) => onChange({ ...value, script: e.target.checked, parts: [] })} /><span>The whole script, as it grows</span><span className="muted small ai-num">{tokens(sizes.chapters.reduce((n, c) => n + c.tokens, 0))}</span></label>
+      <ul className="ai-tree">{sizes.chapters.map(node)}</ul>
+      {sizes.documents.length > 0 && <><div className="ai-label sub">Documents</div>
+        <ul className="ai-tree">{folders.map((f) => {
+          const picked = f.documents.filter((d) => value.documents.includes(d.id)).length, ids = f.documents.map((d) => d.id);
+          return (
+            <li key={f.key}>
+              <div className="ai-node">{caret(f.key)}
+                <label><input type="checkbox" checked={picked === ids.length} ref={(el) => { if (el) el.indeterminate = picked > 0 && picked < ids.length; }} onChange={() => setDocuments(ids, picked < ids.length)} /><FolderIcon /><span>{f.name}</span></label>
+                <span className="muted small ai-num">{tokens(f.documents.reduce((n, d) => n + d.tokens, 0))}</span></div>
+              {open.includes(f.key) && <ul>{f.documents.map((d) => (
+                <li key={d.id}><div className="ai-node"><span className="caret" /><label><input type="checkbox" checked={value.documents.includes(d.id)} onChange={(e) => setDocuments([d.id], e.target.checked)} /><span>{d.name}</span></label>
+                  <span className="muted small ai-num">{tokens(d.tokens)}</span></div></li>))}</ul>}
+            </li>);
+        })}</ul></>}
+      <div className="ai-label sub">Meta information</div>
+      {meta("The characters' profiles", sizes.characters, value.characters !== false, (on) => ({ characters: on ? undefined : false }), 'Names and descriptions. The names in the script itself stay.')}
+      {meta("Script's index", sizes.index, value.index !== false, (on) => ({ index: on ? undefined : false }), 'The titles of all chapters and segments, also of those not read')}
+      {meta('Include notes', notes, !!value.notes, (on) => ({ notes: on }), 'The comments and tasks on what is read')}
+    </div>);
+}

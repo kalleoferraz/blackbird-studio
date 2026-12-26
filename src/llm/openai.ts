@@ -40,10 +40,9 @@ export class OpenAi implements LlmClient {
   }
 
   async ask(r: AskRequest): Promise<Answer> {
-    const res = await call(HERE, `${this.url}/v1/responses`, {
-      headers: this.headers(), signal: r.signal,
-      json: { ...this.body(r, true), max_output_tokens: r.maxOutput, stream: true, store: false, include: ['reasoning.encrypted_content'], ...(r.cacheKey ? { prompt_cache_key: r.cacheKey.slice(0, 64) } : {}) },
-    });
+    const body = { ...this.body(r, true), max_output_tokens: r.maxOutput, stream: true, store: false, include: ['reasoning.encrypted_content'], ...(r.cacheKey ? { prompt_cache_key: r.cacheKey.slice(0, 64) } : {}) };
+    r.onSent?.(body);
+    const res = await call(HERE, `${this.url}/v1/responses`, { headers: this.headers(), signal: r.signal, json: body });
     let last: Item | null = null;
     for await (const e of events(HERE, res, r.signal)) {
       if (e.type === 'response.output_text.delta') r.onText?.(e.delta);
@@ -66,7 +65,7 @@ export class OpenAi implements LlmClient {
         input: Math.max(0, count0(u.input_tokens) - cached - cacheWrite), cached, cacheWrite, output: count0(u.output_tokens),
         reasoning: u.output_tokens_details?.reasoning_tokens ?? null, webSearches: output.filter((o) => o.type === 'web_search_call').length,
       },
-      raw: { provider: HERE, content: output },
+      raw: { provider: HERE, content: output }, received: last,
     };
   }
 }

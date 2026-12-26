@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { IntegrationsDialog } from './Integrations.tsx';
+import { envInfo } from './env.ts';
 import type { Me } from './types.ts';
 import { MenuButton, type MenuItem } from './ui.tsx';
 
@@ -8,7 +9,15 @@ export const accountItems = (onAccount: () => void, onLogout: () => void, onInte
   { label: 'Account settings', onClick: onAccount },
   ...(onIntegrations ? [{ label: 'Integrations', onClick: onIntegrations }] : []),
   { label: 'Sign out', onClick: onLogout },
+  ...envItem(),
 ];
+
+/** Outside the live app: where this is and which commit it runs, by its end. A click copies the whole hash. */
+function envItem(): MenuItem[] {
+  const { env, commit } = envInfo();
+  if (env === 'live') return [];
+  return ['sep', { label: `${env === 'local' ? 'Local' : 'Preview'} ${commit ? commit.slice(-7) : ''}`.trim(), hint: commit ? 'copy' : 'commit unknown', disabled: !commit, onClick: () => { if (commit) void navigator.clipboard?.writeText(commit); } }];
+}
 
 /** The signed-in person's name, with a menu: account settings (password), integrations and sign out. */
 export function AccountMenu({ me, onAccount, onLogout }: { me: Me; onAccount: () => void; onLogout: () => void }) {

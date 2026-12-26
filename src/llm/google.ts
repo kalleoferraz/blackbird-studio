@@ -36,7 +36,9 @@ export class Google implements LlmClient {
   }
 
   async ask(r: AskRequest): Promise<Answer> {
-    const res = await call(HERE, `${this.path(r.model, 'streamGenerateContent')}?alt=sse`, { headers: this.headers(), signal: r.signal, json: { ...this.body(r), generationConfig: { maxOutputTokens: r.maxOutput } } });
+    const body = { ...this.body(r), generationConfig: { maxOutputTokens: r.maxOutput } };
+    r.onSent?.({ model: r.model, ...body }); // the model goes in the address
+    const res = await call(HERE, `${this.path(r.model, 'streamGenerateContent')}?alt=sse`, { headers: this.headers(), signal: r.signal, json: body });
     const parts: Part[] = [];
     let u: Record<string, any> = {}, finish: string | null = null, blocked = false, searches = 0;
     for await (const e of events(HERE, res, r.signal)) {
@@ -65,7 +67,7 @@ export class Google implements LlmClient {
         input: Math.max(0, count0(u.promptTokenCount) - cached) + count0(u.toolUsePromptTokenCount), cached, cacheWrite: 0,
         output: count0(u.candidatesTokenCount) + count0(u.thoughtsTokenCount), reasoning: u.thoughtsTokenCount ?? null, webSearches: searches,
       },
-      raw: { provider: HERE, content: parts },
+      raw: { provider: HERE, content: parts }, received: { candidates: [{ content: { role: 'model', parts }, finishReason: finish }], usageMetadata: u },
     };
   }
 }

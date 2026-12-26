@@ -41,7 +41,7 @@ after(async () => {
   await app.close();
 });
 
-const quill = () => ({ nickname: 'Quill', colour: '#7FA7C9', modelId, prompt: 'Prefer the smallest edit.', context: { script: true } });
+const quill = () => ({ nickname: 'Quill', colour: '#7FA7C9', modelId, prompt: 'Prefer the smallest edit.' });
 
 describe('setting up assistants', () => {
   let id = '';
@@ -77,7 +77,7 @@ describe('setting up assistants', () => {
     const other = await project('Other');
     assert.deepEqual((await p.call('ann', 'GET', `/api/projects/${other}/assistants`)).body.prompts, { general: 'Never explain the plot.', project: '' });
     const c = await p.call('ann', 'POST', `/api/projects/${other}/assistants/copy`, { fromProjectId: book });
-    assert.deepEqual(c.body.assistants.map((a: any) => [a.nickname, a.prompt, a.context.script]), [['Quill', 'Prefer the smallest edit.', true]]);
+    assert.deepEqual(c.body.assistants.map((a: any) => [a.nickname, a.prompt]), [['Quill', 'Prefer the smallest edit.']]);
     assert.equal((await p.call('ann', 'POST', `/api/projects/${other}/assistants/copy`, { fromProjectId: book })).body.assistants.length, 1, 'not twice');
   });
 
@@ -93,9 +93,8 @@ describe('setting up assistants', () => {
   });
 
   it('edits and removes', async () => {
-    const r = await p.call('ann', 'PATCH', `/api/assistants/${id}`, { nickname: 'Quill II', context: { script: false, parts: [], documents: [] } });
+    const r = await p.call('ann', 'PATCH', `/api/assistants/${id}`, { nickname: 'Quill II' });
     assert.equal(r.body.assistants[0].nickname, 'Quill II');
-    assert.equal((await p.call('ann', 'PATCH', `/api/assistants/${id}`, { context: { parts: [{ kind: 'cue', id }] } })).status, 400);
     assert.equal((await p.call('ann', 'DELETE', `/api/assistants/${id}`)).body.assistants.length, 0);
     assert.equal((await p.call('ann', 'PATCH', `/api/assistants/${id}`, { nickname: 'x' })).status, 404);
   });
@@ -164,11 +163,22 @@ describe('what an assistant reads', () => {
     assert.deepEqual(starts, ['60', '80', '80']);
   });
 
+  it('leaves out the characters\' profiles and the index when told to', async () => {
+    const story = await withDb(async (db) => loadStory(db, await resolveEdition(db, book, undefined)));
+    const text = (more: object) => systemFor(story, { script: false, parts: [], documents: [], ...more }, { nickname: 'Q', prompt: '', general: '' }).map((x) => x.text).join('\n');
+    const title = story.chapters[0]!.segments[0]!.title, scene = story.chapters[0]!.segments[0]!.scenes[0]!.id;
+    assert.ok(text({}).includes('# Characters') && text({}).includes(title));
+    assert.ok(!text({ characters: false }).includes('# Characters'));
+    assert.ok(!text({ index: false }).includes(title) && text({ index: false }).includes('which is not included'));
+    assert.ok(text({ index: false, parts: [{ kind: 'scene', id: scene }] }).includes(title), 'the titles above what is read stay');
+  });
+
   it('tells the size of everything there is to read', async () => {
     const r = await p.call('rui', 'GET', `/api/projects/${book}/assistants/context`);
     assert.equal(r.status, 200);
     const ch = r.body.chapters[0];
     assert.ok(r.body.base > 100);
+    assert.ok(r.body.characters > 0 && r.body.index > 0);
     assert.equal(ch.tokens, ch.segments[0].scenes[0].tokens + ch.segments[0].scenes[1].tokens);
     assert.equal(r.body.documents[0].name, 'Porto');
     assert.equal((await p.call('leo', 'GET', `/api/projects/${book}/assistants/context`)).status, 403);

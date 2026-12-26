@@ -38,7 +38,7 @@ before(async () => {
   book = (await p.call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `Chat ${run}`, language: 'pt-BR' })).body.id;
   await p.call('ann', 'PUT', `/api/projects/${book}/members/${p.ids.eva}`, { role: 'editor' });
   await p.call('ann', 'PUT', '/api/me/integrations/ai', { provider: 'anthropic', key: 'sk-test' });
-  quill = (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname: 'Quill', colour: '#7FA7C9', modelId, prompt: '', context: { script: true } })).body.id;
+  quill = (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname: 'Quill', colour: '#7FA7C9', modelId, prompt: '' })).body.id;
   assert.ok(quill);
   setLlmFactory(() => ({ check: async () => {}, count: async () => null, ask: async (r) => { asked.push(r); const a = await reply(r); return { text: '', calls: [], stop: 'end', usage, raw: { provider: 'anthropic', content: null }, ...a } as Answer; } }));
 });
@@ -53,6 +53,25 @@ after(async () => {
 });
 
 describe('private chats', () => {
+  it('keeps what was sent and received for the owner, never in the live app', async () => {
+    const live = { host: 'studio.example.com' }, last = async (who: string) => (await chat(who)).at(-1)!;
+    reply = async (r) => { r.onSent?.({ system: 'Regras' }); return { text: 'Sim.', received: { text: 'Sim.' } } as any; };
+    await say('ann', 'Um'); await promptsIdle();
+    const m = await last('ann'), url = `/api/ai-messages/${m.id}/trace`, t = await p.call('ann', 'GET', url);
+    assert.equal(m.traced, true);
+    assert.deepEqual([t.body.request, t.body.response], [{ system: 'Regras' }, { text: 'Sim.' }]);
+    assert.equal((await p.call('ann', 'GET', url, undefined, live)).status, 404);
+    assert.equal((await p.call('eva', 'GET', url)).status, 404, 'another person\'s chat');
+    await say('eva', 'Dois'); await promptsIdle();
+    assert.equal((await p.call('eva', 'GET', `/api/ai-messages/${(await last('eva')).id}/trace`)).body.error, 'owner_only');
+    await p.call('ann', 'POST', `/api/assistants/${quill}/chat`, { text: 'Três' }, live); await promptsIdle();
+    assert.equal((await last('ann')).traced, false, 'nothing is kept in the live app');
+    await withDb(async (db) => { await db.delete(aiThread).where(eq(aiThread.assistantId, quill)); await db.delete(aiRun).where(eq(aiRun.model, `ch-${run}`)); });
+    const env = async (host: string) => (await p.call('ann', 'GET', '/api/env', undefined, { host })).body;
+    assert.deepEqual([(await env('localhost:3000')).env, (await env('192.168.1.20:3000')).env, (await env('x.preview.c35.airoapp.ai')).env], ['local', 'local', 'preview']);
+    assert.deepEqual(await env('x.c35.airoapp.ai'), { env: 'live' });
+  });
+
   it('answers, remembers the talk and records the cost', async () => {
     const r = await say('eva', 'Oi');
     assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -112,6 +131,21 @@ describe('private chats', () => {
     await say('eva', 'Outra coisa');
     await promptsIdle();
     assert.deepEqual(asked[0]!.turns, [{ role: 'user', text: 'Outra coisa' }]);
+  });
+
+  it('reads what is chosen for this chat, by its own person', async () => {
+    const url = `/api/assistants/${quill}/chat`, system = () => asked[0]!.system.map((x) => x.text).join('\n'), reads = async (who: string) => (await p.call(who, 'GET', url)).body.reads;
+    assert.equal((await p.call('eva', 'PATCH', url, { reads: { parts: [{ kind: 'cue', id: newUlid() }] } })).status, 400);
+    assert.equal((await p.call('vic', 'PATCH', url, { reads: { script: true } })).status, 404);
+    assert.equal(await reads('ann'), null, 'nothing chosen');
+    assert.equal((await p.call('ann', 'PATCH', url, { reads: { script: true, notes: true } })).status, 200, 'also before the first message');
+    assert.deepEqual([await reads('ann'), await reads('eva')], [{ script: true, parts: [], documents: [], notes: true }, null]);
+    asked = []; await say('ann', 'Oi'); await promptsIdle();
+    const whole = system();
+    await p.call('ann', 'PATCH', url, { reads: { script: false } });
+    asked = []; await say('ann', 'Oi'); await promptsIdle();
+    assert.ok(system().length < whole.length, 'less is read');
+    assert.equal((await chat('ann')).length, 4, 'the talk stays');
   });
 
   it('reads another part of the script for one prompt', async () => {

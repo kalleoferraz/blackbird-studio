@@ -30,7 +30,7 @@ export interface AssistantView {
   /** Why it cannot answer now; null when it can. */
   problem: string | null;
   /** Only for the project's owner. */
-  prompt?: string; context?: AssistantContext;
+  prompt?: string;
 }
 
 /** The project's owner, or a 403: only they set the assistants up. */
@@ -63,11 +63,14 @@ export async function assistantsOf(q: Q, projectId: string, forOwner: boolean): 
   const all = await listModels(q), usable = await projectModels(q, projectId);
   return rows.map((a) => {
     const { model, problem } = readiness(a, usable, all);
-    return { id: a.id, nickname: a.nickname, colour: a.colour, model: model && { id: model.id, name: model.name, provider: model.provider }, problem, ...(forOwner ? { prompt: a.prompt, context: a.context } : {}) };
+    return { id: a.id, nickname: a.nickname, colour: a.colour, model: model && { id: model.id, name: model.name, provider: model.provider }, problem, ...(forOwner ? { prompt: a.prompt } : {}) };
   });
 }
 
-function readContext(v: unknown): AssistantContext {
+/** What the talks of assistants read when nothing was chosen: the characters' profiles and the script's index. */
+export const NO_CONTEXT: AssistantContext = { script: false, parts: [], documents: [] };
+/** What a talk reads, as the browser sends it. */
+export function readContext(v: unknown): AssistantContext {
   const b = asBody(v);
   const list = (x: unknown) => { if (x !== undefined && (!Array.isArray(x) || x.length > 2000)) throw badRequest('invalid_context'); return (x ?? []) as unknown[]; };
   const parts = list(b.parts).map((p) => {
@@ -76,7 +79,7 @@ function readContext(v: unknown): AssistantContext {
     return { kind, id } as AssistantContext['parts'][number];
   });
   const documents = list(b.documents).map((d) => checkId(d));
-  return { script: b.script === true, parts: b.script === true ? [] : parts, documents, ...(b.notes === true ? { notes: true } : {}) };
+  return { script: b.script === true, parts: b.script === true ? [] : parts, documents, ...(b.notes === true ? { notes: true } : {}), ...(b.characters === false ? { characters: false } : {}), ...(b.index === false ? { index: false } : {}) };
 }
 
 export function registerAssistantRoutes(app: FastifyInstance): void {
@@ -126,18 +129,17 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
 
   app.post('/api/projects/:id/assistants', write, async (request, reply) => {
     const projectId = idOf(request), b = asBody(request.body);
-    const nickname = reqString(b, 'nickname', 60), colour = readColour(b.colour), prompt = optString(b, 'prompt', PROMPT_MAX) ?? '', context = readContext(b.context);
+    const nickname = reqString(b, 'nickname', 60), colour = readColour(b.colour), prompt = optString(b, 'prompt', PROMPT_MAX) ?? '';
     const now = new Date(), id = newUlid();
     await inTransaction(async (tx) => {
       await ownerOnly(tx, me(request), projectId);
       await nicknameFree(tx, projectId, nickname);
-      await tx.insert(assistant).values({ id, projectId, nickname, colour, modelId: await readModel(tx, projectId, b.modelId), prompt, context, createdAt: now, updatedAt: now });
+      await tx.insert(assistant).values({ id, projectId, nickname, colour, modelId: await readModel(tx, projectId, b.modelId), prompt, context: NO_CONTEXT, createdAt: now, updatedAt: now });
     });
     return reply.code(201).send({ id, ...(await overview(me(request), projectId)) });
   });
 
-  // Takes over the assistants of another project of the same owner, whose nicknames are not there yet. What they read there
-  // (chapters, documents) belongs to that project; only "the whole script" comes along.
+  // Takes over the assistants of another project of the same owner, whose nicknames are not there yet.
   app.post('/api/projects/:id/assistants/copy', write, async (request) => {
     const projectId = idOf(request), from = checkId(asBody(request.body).fromProjectId);
     await inTransaction(async (tx) => {
@@ -147,7 +149,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
       const have = new Set((await tx.select({ n: assistant.nickname }).from(assistant).where(and(eq(assistant.projectId, projectId), isNull(assistant.removedAt)))).map((r) => r.n.toLowerCase()));
       const at = Date.now();
       const rows = theirs.filter((a) => !have.has(a.nickname.toLowerCase())).map((a, i) => ({ id: newUlid(), projectId, nickname: a.nickname, colour: a.colour, modelId: a.modelId, prompt: a.prompt,
-        context: { script: a.context.script, parts: [], documents: [], ...(a.context.notes ? { notes: true } : {}) }, createdAt: new Date(at + i), updatedAt: new Date(at) }));
+        context: NO_CONTEXT, createdAt: new Date(at + i), updatedAt: new Date(at) }));
       if (rows.length) await tx.insert(assistant).values(rows);
     });
     return overview(me(request), projectId);
@@ -180,7 +182,6 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
       if ('colour' in b) set.colour = readColour(b.colour);
       if ('modelId' in b && b.modelId !== row.modelId) set.modelId = await readModel(tx, row.projectId, b.modelId);
       if ('prompt' in b) set.prompt = optString(b, 'prompt', PROMPT_MAX) ?? '';
-      if ('context' in b) set.context = readContext(b.context);
       await tx.update(assistant).set(set).where(eq(assistant.id, id));
       return row.projectId;
     });

@@ -754,7 +754,7 @@ export const llmPrice = mysqlTable(
 );
 
 /** What an assistant always reads: the whole script (of the edition it is asked in) or parts of one, and documents. IDs that are gone are passed over. */
-export interface AssistantContext { script: boolean; parts: { kind: 'chapter' | 'segment' | 'scene'; id: string }[]; documents: string[]; /** The comments and tasks on what is read. */ notes?: boolean }
+export interface AssistantContext { script: boolean; parts: { kind: 'chapter' | 'segment' | 'scene'; id: string }[]; documents: string[]; /** The comments and tasks on what is read. */ notes?: boolean; /** false: without the characters' profiles. */ characters?: false; /** false: without the titles of the parts not read. */ index?: false }
 
 /** An AI assistant of a media project, set up by its owner. A removed one stays for what it wrote in shared threads. */
 export const assistant = mysqlTable(
@@ -766,7 +766,7 @@ export const assistant = mysqlTable(
     colour: asciiChar('colour', { length: 7 }).notNull(), // #rrggbb
     modelId: ulid('model_id').references(() => llmModel.id, { onDelete: 'set null' }), // null: the admin removed it; another is to be chosen
     prompt: text('prompt').notNull(),
-    context: json('context').$type<AssistantContext>().notNull(),
+    context: json('context').$type<AssistantContext>().notNull(), // no longer read (2026-12-26): a talk says what is read, see ai_thread.context
     removedAt: ts('removed_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -789,6 +789,7 @@ export const aiThread = mysqlTable(
     editionId: ulid('edition_id').references(() => edition.id, { onDelete: 'cascade' }),
     title: varchar('title', { length: 200 }), // null: shown by its first message
     prompt: text('prompt'), // for this thread, to all its assistants
+    context: json('context').$type<AssistantContext>(), // what its assistants read; null: not chosen yet (only the titles)
     leadId: ulid('lead_id').references(() => assistant.id, { onDelete: 'set null' }), // null: the people lead
     startedBy: ulid('started_by').references(() => user.id, { onDelete: 'set null' }),
     origin: mysqlEnum('origin', ['brainstorm', 'cues', 'private', 'thread', 'note']),
@@ -861,6 +862,7 @@ export const aiRun = mysqlTable(
     context: json('context').$type<AssistantContext>().notNull(),
     after: ulid('after_prompt_id'), // the lead: waits until every other answer to this message has ended
     state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('waiting'),
+    traced: boolean('traced').notNull().default(false), // asked outside the live app: what goes and comes is kept for a while (ai_trace)
     roughInput: int('rough_input', { unsigned: true }), // our own estimate, to correct the next ones by
     input: int('input', { unsigned: true }),
     cached: int('cached', { unsigned: true }),
@@ -879,6 +881,14 @@ export const aiRun = mysqlTable(
   },
   (t) => [index('ai_run_state_idx').on(t.state, t.createdAt), index('ai_run_payer_idx').on(t.payerId, t.createdAt), index('ai_run_message_idx').on(t.messageId), index('ai_run_model_idx').on(t.modelId, t.createdAt)],
 );
+
+/** For whoever develops the prompts: what was sent for a run and what came back, as JSON. Never for the live app; kept for two weeks. */
+export const aiTrace = mysqlTable('ai_trace', {
+  runId: ulid('run_id').primaryKey().references(() => aiRun.id, { onDelete: 'cascade' }),
+  request: mediumtext('request'),
+  response: mediumtext('response'),
+  createdAt: createdAt(),
+}, (t) => [index('ai_trace_created_idx').on(t.createdAt)]);
 
 // ---- generated takes: how each one was made (Bible, decision log 2026-11-20) -------------
 

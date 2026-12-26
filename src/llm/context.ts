@@ -100,18 +100,23 @@ export function chosenScenes(story: Story, c: Pick<AssistantContext, 'script' | 
 }
 
 /** The script with the chosen scenes in full; of the others only the titles, so that the assistant knows the whole shape. */
-export function scriptText(story: Story, chosen: Set<string>, notes = false): string {
+export function scriptText(story: Story, chosen: Set<string>, notes = false, index = true): string {
   const names = new Map(story.characters.map((c) => [c.id, c.name]));
   const out: string[] = [];
+  let left = 0;
   for (const ch of story.chapters) {
+    // Without the index, only what is read, below its own titles.
+    if (!index && !ch.segments.some((sg) => sg.scenes.some((s) => chosen.has(s.id)))) { left++; continue; }
     out.push([`## Chapter ${ch.index}: ${ch.title} [${story.refs.get(ch.id)}]`, ...notesOn(story, ch.id, notes)].join('\n'));
     for (const sg of ch.segments) {
       const full = sg.scenes.filter((s) => chosen.has(s.id));
+      if (!index && !full.length) { left++; continue; }
       out.push([`### Segment ${ch.index}.${sg.position}: ${sg.title} [${story.refs.get(sg.id)}]${full.length ? '' : ' (text not included)'}`, ...notesOn(story, sg.id, notes)].join('\n'));
       for (const s of full) out.push(sceneText(story, s, names, notes));
       if (full.length && full.length < sg.scenes.length) out.push(`(${sg.scenes.length - full.length} other scene${sg.scenes.length - full.length === 1 ? '' : 's'} of this segment not included)`);
     }
   }
+  if (left) out.push('(There is more of the script, which is not included.)');
   return out.join('\n\n');
 }
 
@@ -125,10 +130,10 @@ Answer in the language you are written to in, and write any text meant for the s
 function projectText(story: Story, c: AssistantContext): string {
   const ed = story.edition, out = [`# The project\n"${ed.title}"${ed.subtitle ? `, ${ed.subtitle}` : ''}: ${KIND[story.type] ?? 'a media project'}, script in ${ed.language}${ed.isOriginal ? '' : ' (this edition is made from another one)'}.`];
   if (story.projectPrompt.trim()) out.push(`# About this project, from its owner\n${story.projectPrompt.trim()}`);
-  if (story.characters.length) out.push(`# Characters\n${story.characters.map((x) => `- ${x.name}${x.description?.trim() ? `: ${x.description.trim().replace(/\s*\n\s*/g, ' ')}` : ''}`).join('\n')}`);
+  if (c.characters !== false && story.characters.length) out.push(`# Characters\n${story.characters.map((x) => `- ${x.name}${x.description?.trim() ? `: ${x.description.trim().replace(/\s*\n\s*/g, ' ')}` : ''}`).join('\n')}`);
   const docs = story.documents.filter((d) => c.documents.includes(d.id));
   if (docs.length) out.push(`# Documents\n${docs.map((d) => `<document title="${d.title.replace(/"/g, "'")}" group="${d.group.replace(/"/g, "'")}">\n${d.text.trim()}\n</document>`).join('\n')}`);
-  out.push(`# The script\n${scriptText(story, chosenScenes(story, c), !!c.notes) || '(empty)'}`);
+  out.push(`# The script\n${scriptText(story, chosenScenes(story, c), !!c.notes, c.index !== false) || '(empty)'}`);
   return out.join('\n\n');
 }
 
@@ -205,18 +210,21 @@ export function threadTurns(said: ThreadSaid[], me: string, promptId: string, as
 /** `notes`: what the notes on it add. */
 export interface SizeNode { id: string; name: string; tokens: number; notes: number }
 export interface ContextSizes {
-  /** What is always read: rules, prompts, characters and the outline. */
+  /** What is always read: the rules and prompts. */
   base: number;
+  /** The characters' profiles, and the titles of all chapters and segments. */
+  characters: number; index: number;
   chapters: (SizeNode & { segments: (SizeNode & { scenes: SizeNode[] })[] })[];
   documents: { id: string; name: string; tokens: number; group: string }[];
 }
 export function sizesOf(story: Story, general: string): ContextSizes {
   const names = new Map(story.characters.map((c) => [c.id, c.name]));
-  const none: AssistantContext = { script: false, parts: [], documents: [] };
+  const size = (more: Partial<AssistantContext>) => systemTokens(systemFor(story, { script: false, parts: [], documents: [], ...more }, { nickname: '', prompt: '', general }));
+  const base = size({ characters: false, index: false });
   const noted = (id: string) => (story.notes.get(id) ?? []).reduce((n, t) => n + roughTokens(t), 0), noteSum = (l: { notes: number }[]) => l.reduce((n, x) => n + x.notes, 0);
   const sum = (l: { tokens: number }[]) => l.reduce((n, x) => n + x.tokens, 0);
   return {
-    base: systemTokens(systemFor(story, none, { nickname: '', prompt: '', general })),
+    base, characters: size({ index: false }) - base, index: Math.max(0, size({ characters: false }) - base),
     chapters: story.chapters.map((c) => {
       const segments = c.segments.map((s) => {
         const scenes = s.scenes.map((x) => ({ id: x.id, name: x.label || `Scene ${x.position}`, tokens: roughTokens(sceneText(story, x, names, false)), notes: noted(x.id) + x.cues.reduce((n, q) => n + noted(q.id), 0) }));

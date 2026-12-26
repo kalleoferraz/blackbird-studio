@@ -38,15 +38,14 @@ export class Anthropic implements LlmClient {
   }
 
   async ask(r: AskRequest): Promise<Answer> {
-    const res = await call(HERE, `${this.url}/v1/messages`, {
-      headers: this.headers(), signal: r.signal,
-      json: { ...this.body(r), max_tokens: r.maxOutput, stream: true, cache_control: { type: 'ephemeral' } },
-    });
+    const body = { ...this.body(r), max_tokens: r.maxOutput, stream: true, cache_control: { type: 'ephemeral' } };
+    r.onSent?.(body);
+    const res = await call(HERE, `${this.url}/v1/messages`, { headers: this.headers(), signal: r.signal, json: body });
     const blocks: Block[] = [];
     const json: string[] = [];
-    let usage: Record<string, any> = {}, stop: string | null = null, done = false;
+    let head: Record<string, any> = {}, usage: Record<string, any> = {}, stop: string | null = null, done = false;
     for await (const e of events(HERE, res, r.signal)) {
-      if (e.type === 'message_start') usage = { ...e.message?.usage };
+      if (e.type === 'message_start') { head = { ...e.message }; usage = { ...e.message?.usage }; }
       else if (e.type === 'content_block_start') { blocks[e.index] = { ...e.content_block }; json[e.index] = ''; }
       else if (e.type === 'content_block_delta') {
         const b = blocks[e.index], d = e.delta;
@@ -73,7 +72,7 @@ export class Anthropic implements LlmClient {
         input: count0(usage.input_tokens), cached: count0(usage.cache_read_input_tokens), cacheWrite: count0(usage.cache_creation_input_tokens), output: count0(usage.output_tokens),
         reasoning: null, webSearches: count0(usage.server_tool_use?.web_search_requests),
       },
-      raw: { provider: HERE, content },
+      raw: { provider: HERE, content }, received: { ...head, content, stop_reason: stop, usage },
     };
   }
 }
