@@ -1,5 +1,6 @@
 // Pieces shared by the private chat and the shared threads: balloons' text and footers, what a prompt reads, amounts.
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CURRENCIES, formatMoney, formatSum, type Currency } from '../../src/shared/llm.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { PartRef } from '../../src/llm/refs.ts';
@@ -37,16 +38,27 @@ export function AnswerText({ m, refs, onOpenPart }: { m: MessageView; refs: Refs
   return <PartLinks.Provider value={link}><div className="ai-text">{renderMd(m.text)}</div></PartLinks.Provider>;
 }
 
-/** What an answer cost and what for; how many tokens each part was stands in the tooltip. */
+/** What an answer cost. Pointing at it (or tapping it) opens a balloon with what the amount is made of. */
 function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
-  const c = u.parts, n = (x: number) => x.toLocaleString(), money = (x: number) => formatMoney(x, u.currency), of = (x: number | undefined) => (x === undefined ? '' : `, ${money(x)}`);
-  const lines = [u.model, `Read from the cache: ${n(u.cached)} tokens${of(c?.cacheRead)}`, `Written to the cache: ${n(u.cacheWrite)} tokens${of(c?.cacheWrite)}`,
-    `Other input: ${n(u.input - u.cached - u.cacheWrite)} tokens${of(c?.input)}`, `Output: ${n(u.output)} tokens${of(c?.output)}`, ...(u.guessed ? ['Estimated: the answer was cut off'] : [])];
-  return (
-    <span className="ai-cost" title={lines.join('\n')}>
-      {c && [['Cache', c.cacheRead + c.cacheWrite] as const, ['Input', c.input] as const, ['Output', c.output] as const, ...(c.webSearch > 0 ? [['Search', c.webSearch] as const] : [])].map(([k, v]) => <span key={k}>{k} {money(v)}</span>)}
-      <b>{u.guessed ? 'about ' : ''}{money(u.cost)}</b>
-    </span>);
+  const [at, setAt] = useState<{ right: number; bottom: number } | null>(null);
+  const c = u.parts, money = (x: number) => formatMoney(x, u.currency), shut = () => setAt(null);
+  const show = (e: { currentTarget: HTMLElement }) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ right: Math.max(8, window.innerWidth - r.right - 4), bottom: window.innerHeight - r.top + 6 }); };
+  const rows: [string, number | null, number | undefined][] = [['Cache, read', u.cached, c?.cacheRead], ['Cache, written', u.cacheWrite, c?.cacheWrite], ['Input', u.input - u.cached - u.cacheWrite, c?.input], ['Output', u.output, c?.output],
+    ...(c && c.webSearch > 0 ? [['Web search', null, c.webSearch] as [string, null, number]] : [])];
+  // Scrolling the talk would leave the balloon behind.
+  useEffect(() => { if (!at) return; window.addEventListener('scroll', shut, true); return () => window.removeEventListener('scroll', shut, true); }, [at]);
+  return <>
+    <button type="button" className="ai-cost ai-num" aria-label={`Cost ${money(u.cost)}: ${rows.map(([k, n, v]) => `${k} ${v === undefined ? `${n} tokens` : money(v)}`).join(', ')}`}
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(e); }} onPointerLeave={shut} onFocus={show} onBlur={shut} onClick={show}>{u.guessed ? 'about ' : ''}{money(u.cost)}</button>
+    {at && createPortal(<div className="ai-cost-pop" role="tooltip" style={at}>
+      <div className="muted">{u.model}</div>
+      <table><tbody>
+        {rows.map(([k, n, v]) => <tr key={k}><th>{k}:</th><td className="muted">{n === null ? '' : `${n.toLocaleString('en-US')} tokens`}</td><td>{v === undefined ? '' : money(v)}</td></tr>)}
+        <tr className="total"><th>Total:</th><td /><td>{money(u.cost)}</td></tr>
+      </tbody></table>
+      {u.guessed && <div className="muted">Estimated: the answer was cut off.</div>}
+    </div>, document.body)}
+  </>;
 }
 
 export function Foot({ m, onStop, onRetry }: { m: MessageView; onStop?: () => void; onRetry?: () => void }) {
