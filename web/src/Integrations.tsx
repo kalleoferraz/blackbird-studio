@@ -5,6 +5,7 @@ import { api } from './api.ts';
 import { ago, formatDateTime } from './format.ts';
 import { Dialog, errorText, Message, PasswordInput } from './ui.tsx';
 import { refreshVoiceStatus } from './voiceStatus.ts';
+import { VOICE_PRICED, VOICE_PRICES_FROM, type VoicePrices as Prices } from '../../src/shared/voice-cost.ts';
 import type { OutputFormat } from '../../src/shared/voice.ts';
 import type { ProviderView } from '../../src/llm/settings.ts';
 import { LLM_PROVIDERS, formatRate } from '../../src/shared/llm.ts';
@@ -89,6 +90,7 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
           </>}
           {projectId && <ProjectVoiceSettings projectId={projectId} onSaved={() => void load()} />}
         </section>
+        {mine && e?.configured && <VoicePrices project={!!projectId} />}
       </div>
       <div className="integrations one" role="tabpanel" id="integ-ai" aria-labelledby="integ-tab-ai" hidden={tab !== 'ai'}>
         {mine ? <AiProviders project={!!projectId} /> : info && (
@@ -182,6 +184,30 @@ function VoiceAccount({ project, onSaved }: { project: boolean; onSaved: () => v
       </div>
       {shown}
     </form>);
+}
+
+/** What ElevenLabs charges, for the estimates beside the Generate buttons. */
+function VoicePrices({ project }: { project: boolean }) {
+  const [typed, setTyped] = useState<Record<string, string> | null>(null);
+  const { busy, run, shown } = useAccountForm();
+  const show = (r: { prices: Prices }) => setTyped(Object.fromEntries(VOICE_PRICED.map((p) => [p.key, p.key in r.prices ? String(r.prices[p.key]) : ''])));
+  const save = async () => { show(await api('PUT', '/api/me/integrations/voices/prices', { prices: Object.fromEntries(VOICE_PRICED.map((p) => [p.key, Number(typed![p.key])])) })); return { ok: true, text: 'Saved.' }; };
+  useEffect(() => { void run(async () => show(await api('GET', '/api/me/integrations/voices/prices'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const wrong = !typed || VOICE_PRICED.some((p) => !(typed[p.key]?.trim() && Number(typed[p.key]) >= 0));
+  const group = (unit: string, title: string) => (
+    <div><h4>{title}</h4>{VOICE_PRICED.filter((p) => p.unit === unit).map((p) => (
+      <label key={p.key}><span>{p.name}</span><span className="muted">$</span>
+        <input type="number" min={0} step="any" inputMode="decimal" value={typed?.[p.key] ?? ''} disabled={busy || !typed} onChange={(e) => setTyped({ ...typed, [p.key]: e.target.value })} /></label>))}</div>);
+  return (
+    <section className="integ-panel voice-prices">
+      <h3>Prices for the estimates</h3>
+      <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(save); }}>
+        <p className="muted small">In US dollars, shown by the coin beside each Generate button in {project ? 'this project and every other you own' : 'the projects you own'}. Look them up at <Link href={VOICE_PRICES_FROM}>ElevenLabs' API prices</Link>. Credits are not set here: they are measured on the takes already made.</p>
+        <div className="voice-price-groups">{group('1,000 characters', 'Speech, per 1,000 characters')}{group('minute', 'Per minute')}</div>
+        <div className="row"><button className="primary" disabled={busy || wrong}>Save</button></div>
+        {shown}
+      </form>
+    </section>);
 }
 
 interface AiInfo { providers: ProviderView[]; canStoreKey: boolean }

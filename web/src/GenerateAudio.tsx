@@ -38,12 +38,12 @@ function TextOrTakeDialog({ cue, characters, preset, onContent, onClose }: {
   const takes = cue.clips.filter((k) => k.status === 'ready');
   const costs = useVoiceCosts(), cost = () => {
     if (!costs) return null;
-    if (mode === 'take') { const ms = takes.find((k) => k.id === source)?.assetDurationMs; return ms ? voiceCost('voice_change', 'eleven_multilingual_sts_v2', [['The take', ms / 1000]], costs.rates) : null; }
+    if (mode === 'take') { const ms = takes.find((k) => k.id === source)?.assetDurationMs; return ms ? voiceCost('voice_change', 'eleven_multilingual_sts_v2', [['The take', ms / 1000]], costs) : null; }
     const text = spokenText(cue.text);
     if (!text) return null;
-    if (speech) { const tags = audioTags(ch?.voiceDirection, direction); return voiceCost('speech', costs.model, [["The cue's text", text.length], ['Directions', tags ? tags.length + 1 : 0]], costs.rates); }
+    if (speech) { const tags = audioTags(ch?.voiceDirection, direction); return voiceCost('speech', costs.model, [["The cue's text", text.length], ['Directions', tags ? tags.length + 1 : 0]], costs); }
     const [lo, hi] = cue.type === 'sfx' ? [SFX_MIN_MS, SFX_MAX_MS] : [MUSIC_MIN_MS, MUSIC_MAX_MS], ms = Math.min(hi, Math.max(lo, cue.lengthMs));
-    return voiceCost(cue.type === 'sfx' ? 'sfx' : 'music', cue.type === 'sfx' ? 'eleven_text_to_sound_v3' : 'music_v2_5', [['Length', (cue.lengthAuto ? lo : ms) / 1000, (cue.lengthAuto ? hi : ms) / 1000]], costs.rates);
+    return voiceCost(cue.type === 'sfx' ? 'sfx' : 'music', cue.type === 'sfx' ? 'eleven_text_to_sound_v3' : 'music_v2_5', [['Length', (cue.lengthAuto ? lo : ms) / 1000, (cue.lengthAuto ? hi : ms) / 1000]], costs);
   };
   const go = async () => {
     setBusy(true); setError('');
@@ -160,7 +160,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
     onClose();
   });
   const auto = s.durationMs === null;
-  const cost = costs && voiceCost('sfx', s.model, [[`${count} variation${count === 1 ? '' : 's'}`, count * (s.durationMs ?? SFX_MIN_MS) / 1000, count * (s.durationMs ?? SFX_MAX_MS) / 1000]], costs.rates);
+  const cost = costs && voiceCost('sfx', s.model, [[`${count} variation${count === 1 ? '' : 's'}`, count * (s.durationMs ?? SFX_MIN_MS) / 1000, count * (s.durationMs ?? SFX_MAX_MS) / 1000]], costs);
   const valid = s.prompt.trim().length > 0 && s.prompt.length <= PROMPT_MAX;
   return (
     <Dialog title="Generate a sound effect" wide onClose={() => { if (!busy) onClose(); }}>

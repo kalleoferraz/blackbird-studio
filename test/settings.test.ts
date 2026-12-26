@@ -5,7 +5,9 @@ import { buildApp } from '../src/server/app.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { withDb } from '../src/db/client.js';
 import { createUser } from '../src/auth/accounts.js';
-import { eq } from 'drizzle-orm';
+import { readFileSync } from 'node:fs';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { FIRST_VOICE_PRICES } from '../src/shared/voice-cost.js';
 import { connect } from '../src/db/connection.js';
 import { user, userSetting } from '../src/db/schema.js';
 import { moveIntegrationsToUser } from '../src/db/migrate.js';
@@ -120,6 +122,33 @@ describe("each person's own integrations", () => {
     const p = (await call('bob', 'POST', '/api/projects', { type: 'audiobook', title: `Voice ${run}`, language: 'en-US' })).body.id;
     await assert.rejects(elevenLabs(ids.bob!, p), (e: any) => e.code === 'voice_not_configured');
     await call('bob', 'DELETE', `/api/projects/${p}`, { confirmTitle: `Voice ${run}` });
+  });
+
+  it('enters the prices with an account\'s first key, and keeps them as changed, for the projects of their owner', async () => {
+    const of = async (who: string) => (await call(who, 'GET', `${VOICE}/prices`)).body.prices, put = (prices: object) => call('ann', 'PUT', `${VOICE}/prices`, { prices });
+    await call('ann', 'PUT', VOICE, { key: 'sk_ann' });
+    assert.deepEqual([await of('ann'), await of('bob')], [FIRST_VOICE_PRICES, {}]);
+    const mine = { ...FIRST_VOICE_PRICES, eleven_v4: 0.05 };
+    assert.deepEqual((await put({ ...mine, other: 3 })).body.prices, mine);
+    for (const sfx of [-1, 'x', 5000, undefined]) assert.equal((await put({ ...mine, sfx })).status, 400);
+    await call('ann', 'PUT', VOICE, { key: 'sk_ann2' });
+    assert.deepEqual(await of('ann'), mine, 'another key leaves them');
+    const made = await call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `Prices ${run}`, language: 'en-US' }), project = made.body.id;
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.deepEqual((await call('ann', 'GET', `/api/projects/${project}/voices/costs`)).body, { model: 'eleven_v4', rates: {}, prices: mine });
+    assert.equal((await call('bob', 'GET', `/api/projects/${project}/voices/costs`)).status, 404);
+    await call('ann', 'DELETE', `/api/projects/${project}`, { confirmTitle: `Prices ${run}` });
+  });
+
+  it('the migration gives prices to accounts with a key and fills in what is missing, once and for all', async () => {
+    const sqls = readFileSync('drizzle/0050_voice_prices.sql', 'utf8').split('--> statement-breakpoint');
+    await withDb(async (db) => {
+      await db.delete(userSetting).where(and(inArray(userSetting.userId, Object.values(ids)), eq(userSetting.key, 'ELEVENLABS_PRICES')));
+      await db.insert(userSetting).values({ userId: ids.bob!, key: 'ELEVENLABS_PRICES', value: '{"music":9}', updatedAt: new Date() });
+      for (let n = 0; n < 2; n++) for (const x of sqls) await db.execute(sql.raw(x));
+    });
+    assert.deepEqual((await call('ann', 'GET', `${VOICE}/prices`)).body.prices, FIRST_VOICE_PRICES);
+    assert.deepEqual((await call('bob', 'GET', `${VOICE}/prices`)).body.prices, { ...FIRST_VOICE_PRICES, music: 9 });
   });
 
   it('does not fall back to the server\'s environment', async () => {

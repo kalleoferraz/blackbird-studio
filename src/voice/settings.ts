@@ -1,8 +1,10 @@
 import { eq } from 'drizzle-orm';
-import { withDb } from '../db/client.js';
+import { withDb, type Q } from '../db/client.js';
 import { project } from '../db/schema.js';
 import { projectOwner } from '../server/owner.js';
-import { decryptSecret, getUserSetting } from '../settings/settings.js';
+import { badRequest } from '../server/http.js';
+import { FIRST_VOICE_PRICES, VOICE_PRICED, type VoicePrices } from '../shared/voice-cost.js';
+import { decryptSecret, getUserSetting, putUserSetting } from '../settings/settings.js';
 import { DEFAULT_API_URL, DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL, isOutputFormat } from '../shared/voice.js';
 
 /**
@@ -42,6 +44,24 @@ export const voiceOffReason = (c: VoiceConfig, mine = true): string => (!mine
   : c.keyUnreadable
   ? 'Your saved ElevenLabs API key can no longer be read; enter it again in the menu, under Integrations.'
   : 'You have not set an ElevenLabs API key yet: add yours in the menu, under Integrations.');
+
+/** What this person's ElevenLabs account charges, for the estimates: a JSON object, one price per key of VOICE_PRICED. */
+const ELEVENLABS_PRICES = 'ELEVENLABS_PRICES';
+export async function voicePrices(userId: string): Promise<VoicePrices> {
+  try { return JSON.parse((await withDb((db) => getUserSetting(db, userId, ELEVENLABS_PRICES))) ?? '{}') as VoicePrices; } catch { return {}; }
+}
+/** With the first key of an account its prices are entered too, when there are none. */
+export async function enterFirstPrices(q: Q, userId: string): Promise<void> {
+  if ((await getUserSetting(q, userId, ELEVENLABS_PRICES)) === null) await putUserSetting(q, userId, ELEVENLABS_PRICES, JSON.stringify(FIRST_VOICE_PRICES));
+}
+export async function setVoicePrices(userId: string, v: Record<string, unknown>): Promise<void> {
+  const prices = Object.fromEntries(VOICE_PRICED.map((p) => {
+    const n = v[p.key];
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1000) throw badRequest('invalid_price', `${p.name}: enter a price in dollars.`);
+    return [p.key, n];
+  }));
+  await withDb((db) => putUserSetting(db, userId, ELEVENLABS_PRICES, JSON.stringify(prices)));
+}
 
 export interface ProjectVoiceSettings {
   /** What generation uses: the project's choice, or the default. */

@@ -5,8 +5,9 @@ import { inTransaction, withDb } from '../db/client.js';
 import { touchProject } from '../db/touch.js';
 import { asset, character, characterEdition, characterVoice, clip, cue, generation, membership, project, voiceExclusion } from '../db/schema.js';
 import { audioTags, spokenText } from '../voice/generate.js';
-import { projectVoiceSettings } from '../voice/settings.js';
-import { rateKey, type VoiceRates } from '../shared/voice-cost.js';
+import { voicePrices, projectVoiceSettings } from '../voice/settings.js';
+import { projectOwner } from './owner.js';
+import { rateKey, type VoicePrices, type VoiceRates } from '../shared/voice-cost.js';
 import { ACCOUNT_FILTERS, DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL, OUTPUT_FORMATS, PUBLIC_FILTERS, SPEECH_MODELS, isOutputFormat, type FilterDef } from '../shared/voice.js';
 import { blobStore } from '../storage/blob-store.js';
 import { voiceSamplesFolder } from '../library/managed.js';
@@ -501,9 +502,10 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
   });
 
   /** For the estimate of a generation: the speech model, and what the project's latest takes really cost in credits. */
-  app.get('/api/projects/:id/voices/costs', auth, async (request): Promise<{ model: string; rates: VoiceRates }> => {
+  app.get('/api/projects/:id/voices/costs', auth, async (request): Promise<{ model: string; rates: VoiceRates; prices: VoicePrices }> => {
     const projectId = checkId((request.params as { id: string }).id);
     await withDb((db) => accessTo(db, request.account!.id, projectId));
+    const owner = await withDb((db) => projectOwner(db, projectId)); // whose account pays
     const rows = await withDb((db) => db.select({ kind: generation.kind, model: generation.model, sent: generation.textSent, credits: generation.characterCost, info: asset.mediaInfo })
       .from(generation).innerJoin(clip, eq(clip.id, generation.clipId)).innerJoin(asset, eq(asset.id, clip.assetId))
       .where(and(eq(generation.projectId, projectId), isNotNull(generation.characterCost))).orderBy(desc(generation.createdAt)).limit(400));
@@ -514,7 +516,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
       const key = rateKey(r.kind, r.model), x = sums.get(key) ?? { credits: 0, amount: 0, takes: 0 };
       if (x.takes < 50) sums.set(key, { credits: x.credits + r.credits, amount: x.amount + amount, takes: x.takes + 1 }); // a plan may have changed since the older ones
     }
-    return { model: (await projectVoiceSettings(projectId)).model, rates: Object.fromEntries([...sums].map(([k, x]) => [k, { credits: x.credits / x.amount, takes: x.takes }])) };
+    return { model: (await projectVoiceSettings(projectId)).model, prices: owner ? await voicePrices(owner) : {}, rates: Object.fromEntries([...sums].map(([k, x]) => [k, { credits: x.credits / x.amount, takes: x.takes }])) };
   });
 
   /** `model` and `outputFormat`: a value, or null for the default. Authors only. */

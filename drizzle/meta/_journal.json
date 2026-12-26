@@ -351,6 +351,13 @@
       "when": 1798288448100,
       "tag": "0049_user_developer",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "5",
+      "when": 1798294668508,
+      "tag": "0050_voice_prices",
+      "breakpoints": true
     }
   ]
 }

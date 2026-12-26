@@ -8,7 +8,7 @@ import { parseVoiceSettings, voiceName } from '../src/voice/character-voice.js';
 import { ElevenLabs } from '../src/voice/elevenlabs.js';
 import { firstSeconds, parseVoiceFilters } from '../src/server/voices.js';
 import { ACCOUNT_FILTERS, PUBLIC_FILTERS } from '../src/shared/voice.js';
-import { voiceCost } from '../src/shared/voice-cost.js';
+import { FIRST_VOICE_PRICES, voiceCost } from '../src/shared/voice-cost.js';
 import { parseSfxSettings } from '../src/voice/sfx.js';
 import { parseWav } from '../src/audio/wav.js';
 import { HttpError } from '../src/server/http.js';
@@ -37,12 +37,15 @@ describe('voice text', () => {
 
 describe('what a generation costs', () => {
   it('adds up by characters or seconds, with credits only where takes have shown them', () => {
-    const rates = { 'speech:eleven_v4': { credits: 0.5, takes: 3 } };
+    const rates = { rates: { 'speech:eleven_v4': { credits: 0.5, takes: 3 } }, prices: FIRST_VOICE_PRICES };
     const a = voiceCost('speech', 'eleven_v4', [['3 cues', 900], ['Directions', 100], ['Nothing', 0]], rates);
-    assert.deepEqual([a.rows.length, a.total.map((x) => x.toFixed(4)), a.credits, a.takes], [2, ['0.0800', '0.0800'], [500, 500], 3]);
-    assert.equal(voiceCost('speech', 'eleven_v4_turbo', [['x', 1000]], rates).total[0].toFixed(4), '0.0400');
+    assert.deepEqual([a.rows.length, a.total!.map((x) => x.toFixed(4)), a.credits, a.takes], [2, ['0.0800', '0.0800'], [500, 500], 3]);
+    assert.equal(voiceCost('speech', 'eleven_v4_turbo', [['x', 1000]], rates).total![0].toFixed(4), '0.0400');
     assert.equal(voiceCost('speech', 'eleven_v4_turbo', [['x', 1000]], rates).credits, null);
-    assert.deepEqual(voiceCost('music', 'music_v2_5', [['Length', 60, 120]], {}).total.map((x) => x.toFixed(3)), ['0.150', '0.300']);
+    assert.deepEqual(voiceCost('music', 'music_v2_5', [['Length', 60, 120]], { rates: {}, prices: FIRST_VOICE_PRICES }).total!.map((x) => x.toFixed(3)), ['0.150', '0.300']);
+    const own = voiceCost('sfx', 'eleven_text_to_sound_v3', [['Length', 60]], { rates: {}, prices: { sfx: 0.2 } });
+    assert.deepEqual(own.total, [0.2, 0.2]);
+    assert.equal(voiceCost('speech', 'eleven_v9', [['x', 10]], rates).total, null, 'no price is made up');
   });
 });
 

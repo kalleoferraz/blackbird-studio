@@ -78,7 +78,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   const chosen = shown.filter((c) => picked.has(c.cueId));
   const chars = chosen.reduce((s, c) => s + c.chars, 0);
   const tags = audioTags(direction); // spoken before each cue, and charged with it
-  const cost = costs && voiceCost('speech', costs.model, [[`${chosen.length} cue${chosen.length === 1 ? '' : 's'}`, chars], ['Directions', tags ? chosen.length * (tags.length + 1) : 0]], costs.rates);
+  const cost = costs && voiceCost('speech', costs.model, [[`${chosen.length} cue${chosen.length === 1 ? '' : 's'}`, chars], ['Directions', tags ? chosen.length * (tags.length + 1) : 0]], costs);
   const done = Object.values(states).filter((x) => x.s === 'done').length;
   const failed = Object.values(states).filter((x) => x.s === 'failed').length;
   const total = Object.keys(states).length;

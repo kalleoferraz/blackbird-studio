@@ -8,7 +8,7 @@ import { llmKey, llmKeyName, providersOf, setModelOff } from '../llm/settings.js
 import { isLlmProvider } from '../shared/llm.js';
 import { GitHubVersionStore, REPO_PATTERN } from '../snapshot/version-store.js';
 import { ElevenLabs } from '../voice/elevenlabs.js';
-import { ELEVENLABS_API_KEY, ELEVENLABS_API_URL, projectVoiceConfig, voiceConfig, voiceOffReason } from '../voice/settings.js';
+import { ELEVENLABS_API_KEY, ELEVENLABS_API_URL, projectVoiceConfig, voiceConfig, voiceOffReason, enterFirstPrices, setVoicePrices, voicePrices } from '../voice/settings.js';
 import { accessTo, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody } from './http.js';
@@ -95,9 +95,16 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
     await withDb(async (db) => {
       if (url !== undefined) await putUserSetting(db, me, ELEVENLABS_API_URL, url || null);
       if (b.clearKey === true) await putUserSetting(db, me, ELEVENLABS_API_KEY, null);
-      else if (key) await putUserSetting(db, me, ELEVENLABS_API_KEY, encryptSecret(key));
+      else if (key) { await putUserSetting(db, me, ELEVENLABS_API_KEY, encryptSecret(key)); await enterFirstPrices(db, me); }
     });
     return voiceView(me);
+  });
+
+  // What this person pays ElevenLabs, for the estimates in the projects they own.
+  app.get('/api/me/integrations/voices/prices', auth, async (request) => ({ prices: await voicePrices(request.account!.id) }));
+  app.put('/api/me/integrations/voices/prices', write, async (request) => {
+    await setVoicePrices(request.account!.id, asBody(asBody(request.body).prices));
+    return { prices: await voicePrices(request.account!.id) };
   });
 
   // Reads the plan with the saved settings, or with the values in the body (not saved yet) for a test.
