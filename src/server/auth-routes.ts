@@ -26,6 +26,13 @@ const byEmail = new FailureLimiter(8, WINDOW_MS); // one account cannot be guess
 const byAddress = new FailureLimiter(40, WINDOW_MS); // one address cannot try many accounts
 const byUser = new FailureLimiter(8, WINDOW_MS); // wrong "current password" on the change form
 
+/** Who is signed in, for the routes that also answer to nobody. */
+export async function signedIn(request: FastifyRequest): Promise<Account | null> {
+  const session = sessionConfigured() ? readSession(request.headers.cookie) : null;
+  const row = session && (await withDb((db) => findUserById(db, session.userId)));
+  return row && !row.disabledAt && session.stamp === passwordStamp(row.passwordHash) ? toAccount(row) : null;
+}
+
 type Guard = (request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply | undefined>;
 
 /**
@@ -36,14 +43,10 @@ type Guard = (request: FastifyRequest, reply: FastifyReply) => Promise<FastifyRe
 export function authenticate(options: { allowPasswordChange?: boolean } = {}): Guard {
   return async (request, reply) => {
     if (!sessionConfigured()) return reply.code(503).send({ error: 'auth_not_configured' });
-    const session = readSession(request.headers.cookie);
-    if (!session) return reply.code(401).send({ error: 'unauthenticated' });
-    const row = await withDb((db) => findUserById(db, session.userId));
-    if (!row || row.disabledAt || session.stamp !== passwordStamp(row.passwordHash)) {
-      return reply.code(401).send({ error: 'unauthenticated' });
-    }
-    request.account = toAccount(row);
-    if (row.mustChangePassword && !options.allowPasswordChange) {
+    const account = await signedIn(request);
+    if (!account) return reply.code(401).send({ error: 'unauthenticated' });
+    request.account = account;
+    if (account.mustChangePassword && !options.allowPasswordChange) {
       return reply.code(403).send({ error: 'password_change_required' });
     }
     return undefined;

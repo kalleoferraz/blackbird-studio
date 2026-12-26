@@ -11,11 +11,10 @@ import { getUserSetting } from '../settings/settings.js';
 import { checkId } from './access.js';
 import { AI_GENERAL_PROMPT, assistantAccess, readContext } from './assistants.js';
 import { authenticate } from './auth-routes.js';
-import { envOf } from './env.js';
 import { projectOwner } from './owner.js';
 import { HttpError, asBody, notFound, optString, reqString } from './http.js';
 import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, messagesOf, ready, runsOf, viewMessage, withinLimit, textsIn } from './prompts.js';
-import { traceView } from './trace.js';
+import { keepsTrace, mayTrace, traceView } from './trace.js';
 
 /** The private chats between a person and an assistant (Bible, decision log 2026-12-25). Only that person reads them. */
 
@@ -37,11 +36,12 @@ export function registerChatRoutes(app: FastifyInstance): void {
   const chatOf = async (q: Q, userId: string, assistantId: string) =>
     (await q.select().from(aiThread).where(and(eq(aiThread.userId, userId), eq(aiThread.assistantId, assistantId), eq(aiThread.kind, 'private'))).limit(1))[0];
 
-  const load = async (q: Q, projectId: string, threadId: string | undefined) => {
+  const load = async (q: Q, userId: string, projectId: string, threadId: string | undefined) => {
+    const trace = await mayTrace(q, userId, projectId);
     const messages = threadId ? await messagesOf(q, threadId) : [];
     const runs = await runsOf(q, messages.filter((m) => m.kind === 'assistant').map((m) => m.id));
     // The shared threads this assistant takes part in, and those made from this chat, stand in it as links.
-    return { messages: messages.map((m) => viewMessage(m, runs.get(m.id))), threads: [] as ThreadLink[], refs: await partRefs(q, projectId, messages.flatMap(textsIn)) };
+    return { messages: messages.map((m) => viewMessage(m, runs.get(m.id), trace)), threads: [] as ThreadLink[], refs: await partRefs(q, projectId, messages.flatMap(textsIn)) };
   };
 
   const withThreads = async <T extends { threads: ThreadLink[] }>(q: Q, view: T, assistantId: string, editionId: string): Promise<T> => ({
@@ -52,7 +52,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
   app.get('/api/assistants/:id/chat', auth, async (request) => withDb(async (db) => {
     const { a, edition } = await reach(db, me(request), idOf(request), (request.query as { edition?: string }).edition);
     const t = await chatOf(db, me(request), a.id);
-    return { ...(await withThreads(db, await load(db, a.projectId, t?.id), a.id, edition.id)), reads: t?.context ?? null };
+    return { ...(await withThreads(db, await load(db, me(request), a.projectId, t?.id), a.id, edition.id)), reads: t?.context ?? null };
   }));
 
   // What the assistant reads in this chat, from its next prompt on.
@@ -73,14 +73,13 @@ export function registerChatRoutes(app: FastifyInstance): void {
   }
   app.get('/api/ai-messages/:id', auth, async (request) => withDb(async (db) => {
     const { m, t } = await own(db, me(request), idOf(request));
-    return { ...viewMessage(m, (await runsOf(db, [m.id])).get(m.id)), refs: await partRefs(db, t.projectId, textsIn(m)) };
+    return { ...viewMessage(m, (await runsOf(db, [m.id])).get(m.id), await mayTrace(db, me(request), t.projectId)), refs: await partRefs(db, t.projectId, textsIn(m)) };
   }));
 
-  /** For developing the prompts, never in the live app: what was sent for an answer and what came back. The owner's alone, as it holds their prompts. */
+  /** For developing the prompts: what was sent for an answer and what came back. */
   app.get('/api/ai-messages/:id/trace', auth, async (request) => withDb(async (db) => {
-    if (envOf(request) === 'live') throw notFound();
     const { m, t } = await own(db, me(request), idOf(request));
-    if ((await projectOwner(db, t.projectId)) !== me(request)) throw new HttpError(403, 'owner_only', 'Only the project\'s owner sees what is sent: it holds their prompts.');
+    if (!(await mayTrace(db, me(request), t.projectId))) throw new HttpError(403, 'developer_only', 'Only a developer sees what is sent, in their own projects.');
     const run = (await runsOf(db, [m.id])).get(m.id);
     if (!run) throw notFound();
     return traceView(db, run);
@@ -104,11 +103,11 @@ export function registerChatRoutes(app: FastifyInstance): void {
         { id: promptId, threadId: thread.id, kind: 'user', userId, text, focusCueId, state: 'done', createdAt: now, updatedAt: now },
         { id: answerId, threadId: thread.id, kind: 'assistant', assistantId: a.id, promptId, text: '', state: 'waiting', createdAt: new Date(at + 1), updatedAt: now },
       ]);
-      await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: answerId, assistantId: a.id, userId, payerId, editionId: edition.id, model, context, traced: envOf(request) !== 'live' }));
+      await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: answerId, assistantId: a.id, userId, payerId, editionId: edition.id, model, context, traced: await keepsTrace(tx, payerId, userId) }));
       return { answerId, threadId: thread.id, projectId: a.projectId };
     });
     kickPrompts(request.log);
-    return reply.code(201).send({ answerId: result.answerId, ...(await withDb((db) => load(db, result.projectId, result.threadId))) });
+    return reply.code(201).send({ answerId: result.answerId, ...(await withDb((db) => load(db, userId, result.projectId, result.threadId))) });
   });
 
   // Asks again for an answer that failed, was stopped or was cut off.
@@ -124,11 +123,11 @@ export function registerChatRoutes(app: FastifyInstance): void {
       await tx.select({ id: aiThread.id }).from(aiThread).where(eq(aiThread.id, t.id)).for('update');
       if (await busy(tx, t.id)) throw new HttpError(409, 'thread_busy', `${a.nickname} is still answering.`);
       await tx.update(aiMessage).set({ text: '', suggestions: null, state: 'waiting', ending: null, error: null, updatedAt: new Date() }).where(eq(aiMessage.id, id));
-      await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: id, assistantId: a.id, userId, payerId, editionId: edition.id, model, context: last.context, after: m.asLead ? m.promptId : null, traced: envOf(request) !== 'live' }));
+      await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: id, assistantId: a.id, userId, payerId, editionId: edition.id, model, context: last.context, after: m.asLead ? m.promptId : null, traced: await keepsTrace(tx, payerId, t.kind === 'private' ? userId : undefined) }));
       return { threadId: t.id, projectId: t.projectId, shared: t.kind === 'shared' };
     });
     kickPrompts(request.log);
-    return shared ? {} : withDb((db) => load(db, projectId, threadId));
+    return shared ? {} : withDb((db) => load(db, userId, projectId, threadId));
   });
 
   app.post('/api/ai-messages/:id/stop', auth, async (request) => {
@@ -151,7 +150,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
     if (await busy(db, thread.id)) throw new HttpError(409, 'thread_busy', `${a.nickname} is still answering.`);
     const last = (await db.select().from(aiMessage).where(eq(aiMessage.threadId, thread.id)).orderBy(desc(aiMessage.createdAt), desc(aiMessage.id)).limit(1))[0];
     if (last && last.kind !== 'topic') await db.insert(aiMessage).values({ id: newUlid(), threadId: thread.id, kind: 'topic', userId: me(request), text: '', state: 'done', createdAt: new Date(), updatedAt: new Date() });
-    return load(db, a.projectId, thread.id);
+    return load(db, me(request), a.projectId, thread.id);
   }));
 
   /** What a prompt will about cost, before it is sent. */

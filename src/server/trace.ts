@@ -1,12 +1,19 @@
 import { and, desc, eq, gte, isNotNull, ne } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
-import { aiRun, aiTrace } from '../db/schema.js';
+import { aiRun, aiTrace, user } from '../db/schema.js';
 import { roughTokens } from '../llm/context.js';
 import { correction } from '../llm/jobs.js';
 import { chargedUsage, costOf, type Currency, type Price, type Usage } from '../shared/llm.js';
 import { HttpError } from './http.js';
+import { projectOwner } from './owner.js';
 import { listModels } from './models.js';
 import type { RunRow } from './prompts.js';
+
+const isDeveloper = async (q: Q, userId: string): Promise<boolean> => !!(await q.select({ d: user.developer }).from(user).where(eq(user.id, userId)).limit(1))[0]?.d;
+/** Who may see what was sent for an answer: a developer, in their own projects, as it holds the owner's prompts. The same in every environment. */
+export const mayTrace = async (q: Q, userId: string, projectId: string): Promise<boolean> => (await projectOwner(q, projectId)) === userId && isDeveloper(q, userId);
+/** Whether it is kept at all: only where there is someone to see it. `asker`: whose private chat it is, which nobody else reads. */
+export const keepsTrace = async (q: Q, ownerId: string, asker: string = ownerId): Promise<boolean> => asker === ownerId && isDeveloper(q, ownerId);
 
 /** What was sent for an answer and what came back, with what the providers' caches should have made of it. For developing the prompts. */
 export interface TraceView {
@@ -21,8 +28,10 @@ export interface TraceView {
   first: InputGuess | null; second: InputGuess | null;
   /** This request, by what had been sent shortly before it; and what the provider then reported. */
   expected: InputGuess | null; reported: InputGuess | null;
-  output: { tokens: number; reasoning: number | null; cost: number | null; /** Counted by the provider, not guessed. */ counted: boolean };
+  /** Estimated from the text one sees; reported by the provider, hidden reasoning included. */
+  output: { estimated: OutputCost; reported: OutputCost | null };
 }
+export interface OutputCost { tokens: number; /** How much of it was hidden reasoning; null when not told. */ reasoning: number | null; cost: number | null }
 export interface InputGuess { read: number; written: number; fresh: number; cost: number }
 
 type Body = Record<string, any>;
@@ -32,6 +41,14 @@ function textsOf(b: Body): string[] {
   if (b.input) return [...words(b.input[0]?.content), ...words(b.input[1]?.content)]; // OpenAI
   if (Array.isArray(b.system)) return [...words(b.system), ...words(b.messages?.[0]?.content)]; // Claude
   return [...words(b.messages?.[0]?.content), ...words(b.messages?.[1]?.content)]; // OpenRouter
+}
+/** The words of an answer, without its hidden reasoning. */
+function answerOf(b: Body | null): string {
+  if (!b) return '';
+  if (Array.isArray(b.candidates)) return (b.candidates[0]?.content?.parts ?? []).filter((x: any) => !x?.thought).map((x: any) => x?.text ?? '').join(''); // Gemini
+  if (Array.isArray(b.output)) return b.output.filter((x: any) => x?.type === 'message').flatMap((x: any) => words(x.content)).join(''); // OpenAI
+  if (Array.isArray(b.content)) return b.content.filter((x: any) => x?.type === 'text').map((x: any) => x.text ?? '').join(''); // Claude
+  return String(b.choices?.[0]?.message?.content ?? b.text ?? ''); // OpenRouter, or one that was cut off
 }
 /** How long a beginning stays in the cache, in minutes; Gemini and OpenRouter do not promise a time. */
 const KEPT_MIN: Record<string, number> = { anthropic: 5, openai: 30, google: 5, openrouter: 5 };
@@ -67,11 +84,14 @@ export async function traceView(q: Q, run: RunRow): Promise<TraceView> {
       read = Math.max(read, sum(parts.slice(0, same)));
     }
   }
-  const out = counted ? run.output! : roughTokens(String(row.response ?? ''));
+  const response = JSON.parse(row.response ?? 'null') as Body | null, seen = roughTokens(answerOf(response));
+  const outCost = (n: number) => price && (n * (price.long && price.longFrom !== null && kept + fresh > price.longFrom ? price.long.output : price.output)) / 1e6;
   const { system: _s, messages: _m, input: _i, contents: _c, systemInstruction: _x, ...settings } = request ?? {};
   return {
-    provider: run.provider, model: run.model, at: row.createdAt.toISOString(), request, response: JSON.parse(row.response ?? 'null'), parts, settings, tokens: { kept, fresh }, currency: price?.currency ?? null,
+    provider: run.provider, model: run.model, at: row.createdAt.toISOString(), request, response, parts, settings, tokens: { kept, fresh }, currency: price?.currency ?? null,
     first: guess(0, kept, fresh), second: guess(kept, 0, fresh), expected: parts && guess(read, kept - read, fresh), reported: counted ? guess(run.cached ?? 0, run.cacheWrite ?? 0, run.input ?? 0) : null,
-    output: { tokens: out, reasoning: run.reasoning, cost: price && (out * (price.long && price.longFrom !== null && kept + fresh > price.longFrom ? price.long.output : price.output)) / 1e6, counted },
+    output: { estimated: { tokens: seen, reasoning: null, cost: outCost(seen) },
+      // Answers from before 2026-12-26 did not note Claude's reasoning; what came back has it.
+      reported: counted ? { tokens: run.output!, reasoning: run.reasoning ?? response?.usage?.output_tokens_details?.thinking_tokens ?? null, cost: run.costParts?.output ?? outCost(run.output!) } : null },
   };
 }

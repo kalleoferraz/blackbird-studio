@@ -87,6 +87,18 @@ export function registerAdminRoutes(app: FastifyInstance): void {
     return { ok: true };
   });
 
+  app.post('/api/admin/users/:id/developer', { preHandler: adminOnly, bodyLimit: 1024 }, async (request, reply) => {
+    const { id } = request.params as { id: string }, developer = (request.body as { developer?: unknown } | null)?.developer;
+    if (!ULID_PATTERN.test(id)) return reply.code(400).send({ error: 'invalid_id' });
+    if (typeof developer !== 'boolean') return reply.code(400).send({ error: 'invalid_developer' });
+    const found = await withDb(async (db) => {
+      if (!(await findUserById(db, id))) return false;
+      await db.update(user).set({ developer, updatedAt: new Date() }).where(eq(user.id, id));
+      return true;
+    });
+    return found ? { ok: true } : reply.code(404).send({ error: 'not_found' });
+  });
+
   app.post('/api/admin/users/:id/disabled', { preHandler: adminOnly, bodyLimit: 1024 }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const disabled = (request.body as { disabled?: unknown } | null)?.disabled;

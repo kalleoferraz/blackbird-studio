@@ -26,17 +26,17 @@ export interface MessageView {
   movedAt: string | null; removed: boolean;
   /** What the answer used and cost, once known. `guessed`: it was cut off, so this is an estimate. */
   used: { model: string; input: number; cached: number; cacheWrite: number; output: number; /** The part of `output` that was hidden reasoning; null when the provider does not say. */ reasoning: number | null; webSearches: number; provider: string; currency: Currency; cost: number; parts: CostParts | null; guessed: boolean } | null;
-  /** What was sent and received is kept (outside the live app). */
+  /** What was sent and received is kept, and this reader may see it. */
   traced: boolean;
 }
 export const TEXT_MAX = 30_000;
 
-export function viewMessage(m: MessageRow, r: RunRow | undefined): MessageView {
+export function viewMessage(m: MessageRow, r: RunRow | undefined, trace: boolean): MessageView {
   return {
     id: m.id, kind: m.kind, text: m.text, suggestions: m.suggestions ?? [], focusCueId: m.focusCueId, state: m.state, ending: m.ending, error: m.error, at: m.createdAt.toISOString(),
     userId: m.userId, assistantId: m.assistantId, promptId: m.promptId, asLead: m.asLead, movedAt: m.movedAt?.toISOString() ?? null, removed: !!m.removedAt,
     used: r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, cacheWrite: r.cacheWrite ?? 0, output: r.output ?? 0, reasoning: r.reasoning, webSearches: r.webSearches ?? 0, provider: r.provider, currency: r.currency as Currency, cost: r.cost, parts: r.costParts, guessed: r.guessed } : null,
-    traced: !!r?.traced,
+    traced: trace && !!r?.traced,
   };
 }
 export const messagesOf = (q: Q, threadId: string) => q.select().from(aiMessage).where(eq(aiMessage.threadId, threadId)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));

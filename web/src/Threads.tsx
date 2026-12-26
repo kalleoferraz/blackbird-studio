@@ -96,8 +96,8 @@ function useEstimate(url: string, body: object, on: boolean): { text: string; ea
 
 // ---- a thread -------------------------------------------------------------------------------------
 
-export function ThreadPane({ id, owner, models, projectId, meId, story, assistants, onBack, onOpenPart, onChat }: {
-  id: string; owner: boolean; models: ModelView[]; projectId: string; meId: string; story: Story; assistants: AssistantView[]; onBack: () => void; onOpenPart: OpenPart; onChat: (assistantId: string) => void;
+export function ThreadPane({ id, models, projectId, meId, story, assistants, onBack, onOpenPart, onChat }: {
+  id: string; models: ModelView[]; projectId: string; meId: string; story: Story; assistants: AssistantView[]; onBack: () => void; onOpenPart: OpenPart; onChat: (assistantId: string) => void;
 }) {
   const ai = useAi();
   const [page, setPage] = useState<Page | null>(null);
@@ -196,7 +196,7 @@ export function ThreadPane({ id, owner, models, projectId, meId, story, assistan
                 {!picked && !pending(m) && canRemove(m) && <MenuButton className="more show" title="Message" items={[{ label: 'Remove…', danger: true, onClick: () => setRemoving(m) }]}>⋯</MenuButton>}</div>
               {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />}</div>}
               {!picked && <Suggestions m={m} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}
-              {m.kind === 'assistant' && !picked && <Foot m={m} name={who} owner={owner} onStop={stop}
+              {m.kind === 'assistant' && !picked && <Foot m={m} name={who} onStop={stop}
                 onRetry={answering || bot?.removed ? undefined : () => void act(async () => { await api('POST', `/api/ai-messages/${m.id}/retry`, {}); return api('GET', url); }, true)} />}
             </article>);
         })}

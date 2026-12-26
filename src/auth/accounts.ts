@@ -15,6 +15,8 @@ export interface Account {
   email: string;
   displayName: string;
   isAdmin: boolean;
+  /** Sees what is for developing the app: the commit, and what goes to and comes from the AI providers. */
+  developer: boolean;
   mustChangePassword: boolean;
 }
 
@@ -45,6 +47,7 @@ export function toAccount(row: UserRow): Account {
     email: row.email,
     displayName: row.displayName,
     isAdmin: isAdminEmail(row.email),
+    developer: row.developer,
     mustChangePassword: row.mustChangePassword,
   };
 }
@@ -96,6 +99,7 @@ export async function createUser(
     displayName: input.displayName,
     disabledAt: null,
     mustChangePassword: input.mustChangePassword,
+    developer: false,
     lastLoginAt: null,
     lastEditAt: null,
     createdAt: now,
@@ -142,6 +146,7 @@ export interface UserListEntry {
   email: string;
   displayName: string;
   isAdmin: boolean;
+  developer: boolean;
   disabled: boolean;
   mustChangePassword: boolean;
   createdAt: string;
@@ -160,6 +165,7 @@ export async function listUsers(db: Db): Promise<UserListEntry[]> {
     email: row.email,
     displayName: row.displayName,
     isAdmin: isAdminEmail(row.email),
+    developer: row.developer,
     disabled: row.disabledAt !== null,
     mustChangePassword: row.mustChangePassword,
     createdAt: row.createdAt.toISOString(),

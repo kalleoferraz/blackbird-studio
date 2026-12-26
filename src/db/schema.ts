@@ -85,6 +85,7 @@ export const user = mysqlTable(
     displayName: varchar('display_name', { length: 100 }).notNull(),
     disabledAt: ts('disabled_at'), // set: the user cannot log in and every session cookie stops working
     mustChangePassword: boolean('must_change_password').notNull().default(false), // set after a temporary password
+  developer: boolean('developer').notNull().default(false), // set by the admin: sees what is for developing the app, in the live app too
   lastLoginAt: ts('last_login_at'),
   lastEditAt: ts('last_edit_at'), // set by the touch helper for the acting user
     createdAt: createdAt(),
@@ -866,7 +867,7 @@ export const aiRun = mysqlTable(
     follows: ulid('follows_run_id'), // asked together with this one, on the same model: waits until its answer begins, then reads what it left in the cache
     begunAt: ts('begun_at'), // the provider began to answer
     state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('waiting'),
-    traced: boolean('traced').notNull().default(false), // asked outside the live app: what goes and comes is kept for a while (ai_trace)
+    traced: boolean('traced').notNull().default(false), // the owner is a developer: what goes and comes is kept for a while (ai_trace)
     roughInput: int('rough_input', { unsigned: true }), // our own estimate, to correct the next ones by
     input: int('input', { unsigned: true }),
     cached: int('cached', { unsigned: true }),
@@ -886,7 +887,7 @@ export const aiRun = mysqlTable(
   (t) => [index('ai_run_state_idx').on(t.state, t.createdAt), index('ai_run_payer_idx').on(t.payerId, t.createdAt), index('ai_run_message_idx').on(t.messageId), index('ai_run_model_idx').on(t.modelId, t.createdAt)],
 );
 
-/** For whoever develops the prompts: what was sent for a run and what came back, as JSON. Never for the live app; kept for two weeks. */
+/** For whoever develops the prompts: what was sent for a run and what came back, as JSON. Only in developers' projects; kept for two weeks. */
 export const aiTrace = mysqlTable('ai_trace', {
   runId: ulid('run_id').primaryKey().references(() => aiRun.id, { onDelete: 'cascade' }),
   request: mediumtext('request'),

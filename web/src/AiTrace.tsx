@@ -1,12 +1,22 @@
 // What was sent for an answer and what came back, for developing the prompts (not in the live app; the project's owner alone).
-import { useEffect, useState, type ReactNode } from 'react';
-import type { InputGuess, TraceView } from '../../src/server/trace.ts';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { InputGuess, OutputCost, TraceView } from '../../src/server/trace.ts';
 import { formatMoney } from '../../src/shared/llm.ts';
 import { api } from './api.ts';
 import { formatDateTime } from './format.ts';
 import { Dialog, Message, errorText } from './ui.tsx';
 
 export type Side = 'request' | 'response';
+
+/** Data that came as text, such as the JSON of an answer, as the data it is. One that was cut off stays text. */
+function opened(v: unknown): unknown {
+  if (typeof v === 'string') {
+    if (!/^\s*[{[]/.test(v)) return v;
+    try { const x = JSON.parse(v) as unknown; return x && typeof x === 'object' ? opened(x) : v; } catch { return v; }
+  }
+  if (Array.isArray(v)) return v.map(opened);
+  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, opened(x)])) : v;
+}
 
 /** Data as names and values, with every text as it reads: its line breaks as line breaks. */
 function Value({ v }: { v: unknown }): ReactNode {
@@ -40,7 +50,11 @@ function InputJson({ t, text }: { t: TraceView; text: string }) {
 }
 function Sums({ t, side }: { t: TraceView; side: Side }) {
   const money = (x: number | null) => (x === null || !t.currency ? 'no price' : formatMoney(x, t.currency));
-  if (side === 'response') return <table className="trace-sums"><tbody><tr><th>Estimated output cost</th><td>{t.output.counted ? '' : 'about '}{count(t.output.tokens)}{t.output.reasoning ? `, ${t.output.reasoning.toLocaleString('en-US')} of them hidden reasoning` : ''}</td><td>{money(t.output.cost)}</td></tr></tbody></table>;
+  if (side === 'response') {
+    const line = (name: string, o: OutputCost, note = '') => <tr><th>{name}</th><td>{count(o.tokens)}{note}</td><td>{money(o.cost)}</td></tr>, r = t.output.reported;
+    return <table className="trace-sums"><tbody>{line('Estimated output cost', t.output.estimated, ', visible text only')}
+      {r && line('Reported output cost', r, r.reasoning === null ? ', with any hidden reasoning' : `, ${r.reasoning.toLocaleString('en-US')} of them hidden reasoning`)}</tbody></table>;
+  }
   const row = (name: string, g: InputGuess | null) => g && <tr><th>{name}</th><td>{g.written.toLocaleString('en-US')}</td><td>{g.read.toLocaleString('en-US')}</td><td>{g.fresh.toLocaleString('en-US')}</td><td>{money(g.cost)}</td></tr>;
   if (!t.parts) return null;
   return <table className="trace-sums"><thead><tr><th>Estimated input cost</th><td>Cache, written</td><td>Cache, read</td><td>Not cached</td><td>Cost</td></tr></thead>
@@ -53,7 +67,8 @@ export function TraceDialog({ messageId, name, side, onSide, onClose }: { messag
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   useEffect(() => { void api<TraceView>('GET', `/api/ai-messages/${messageId}/trace`).then(setT, (e) => setError(errorText(e))); }, [messageId]);
-  const text = t ? JSON.stringify(t[side], null, 2) : '';
+  // What was sent is shown as it was sent.
+  const answer = useMemo(() => opened(t?.response), [t]), text = t ? JSON.stringify(side === 'response' ? answer : t.request, null, 2) : '';
   const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch (e) { setError(errorText(e)); } };
   const pick = (on: boolean, label: string, click: () => void) => <button key={label} type="button" className={'ai-chip' + (on ? ' on' : '')} aria-pressed={on} onClick={click}>{label}</button>;
   return (
@@ -63,7 +78,7 @@ export function TraceDialog({ messageId, name, side, onSide, onClose }: { messag
       <div className="trace-body" key={`${side}${json}`}>
         <Message text={error} onClose={() => { if (t) setError(''); else onClose(); }} />
         {!t && !error && <p className="muted">Loading…</p>}
-        {t && (side === 'request' ? json ? <InputJson t={t} text={text} /> : <Input t={t} /> : json ? <pre className="trace-json">{text}</pre> : <Value v={t.response} />)}
+        {t && (side === 'request' ? json ? <InputJson t={t} text={text} /> : <Input t={t} /> : json ? <pre className="trace-json">{text}</pre> : <Value v={answer} />)}
       </div>
       {t && <Sums t={t} side={side} />}
       <div className="row end"><span className="muted small grow">{t && `${t.model} · ${formatDateTime(t.at)} · kept for two weeks`}</span>

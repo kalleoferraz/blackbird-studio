@@ -7,7 +7,7 @@ import { buildApp } from '../src/server/app.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { withDb } from '../src/db/client.js';
 import { newUlid } from '../src/db/ids.js';
-import { aiMessage, aiRun, aiThread, llmModel, llmPrice } from '../src/db/schema.js';
+import { aiMessage, aiRun, aiThread, llmModel, llmPrice, user } from '../src/db/schema.js';
 import { setLlmFactory } from '../src/llm/index.js';
 import { interruptLost, kickPrompts, promptsIdle } from '../src/llm/jobs.js';
 import type { Answer, AskRequest } from '../src/llm/types.js';
@@ -54,23 +54,34 @@ after(async () => {
 
 const talk = (r: AskRequest) => r.turns.map((t) => (t.role === 'tool' ? '' : t.text)).join('\n');
 describe('private chats', () => {
-  it('keeps what was sent and received for the owner, never in the live app', async () => {
+  it('keeps what was sent and received for a developer alone, in their own project, wherever the app runs', async () => {
     const live = { host: 'studio.example.com' }, last = async (who: string) => (await chat(who)).at(-1)!;
+    const developer = (who: string, on: boolean) => withDb((db) => db.update(user).set({ developer: on }).where(eq(user.id, p.ids[who]!)));
+    const trace = (who: string, id: string) => p.call(who, 'GET', `/api/ai-messages/${id}/trace`, undefined, live);
     reply = async (r) => { r.onSent?.({ system: 'Regras' }); return { text: 'Sim.', received: { text: 'Sim.' } } as any; };
-    await say('ann', 'Um'); await promptsIdle();
-    const m = await last('ann'), url = `/api/ai-messages/${m.id}/trace`, t = await p.call('ann', 'GET', url);
+    await say('ann', 'Zero'); await promptsIdle();
+    const none = await last('ann');
+    assert.equal(none.traced, false);
+    assert.equal((await trace('ann', none.id)).body.error, 'developer_only');
+    await developer('ann', true); await developer('eva', true);
+    await p.call('ann', 'POST', `/api/assistants/${quill}/chat`, { text: 'Um' }, live); await promptsIdle();
+    const m = await last('ann'), t = await trace('ann', m.id);
     assert.equal(m.traced, true);
     assert.deepEqual([t.body.request, t.body.response], [{ system: 'Regras' }, { text: 'Sim.' }]);
-    assert.equal((await p.call('ann', 'GET', url, undefined, live)).status, 404);
-    assert.equal((await p.call('eva', 'GET', url)).status, 404, 'another person\'s chat');
+    assert.equal((await trace('eva', m.id)).status, 404, 'another person\'s chat');
+    // A developer in someone else's project sees nothing, and their private chat is not kept for the owner.
     await say('eva', 'Dois'); await promptsIdle();
-    assert.equal((await p.call('eva', 'GET', `/api/ai-messages/${(await last('eva')).id}/trace`)).body.error, 'owner_only');
-    await p.call('ann', 'POST', `/api/assistants/${quill}/chat`, { text: 'Três' }, live); await promptsIdle();
-    assert.equal((await last('ann')).traced, false, 'nothing is kept in the live app');
+    const hers = await last('eva');
+    assert.deepEqual([hers.traced, (await trace('eva', hers.id)).body.error], [false, 'developer_only']);
+    assert.equal((await withDb((db) => db.select({ t: aiRun.traced }).from(aiRun).where(eq(aiRun.messageId, hers.id))))[0]!.t, false);
+    const env = async (host: string, who = 'ann') => (await p.call(who, 'GET', '/api/env', undefined, { host })).body;
+    assert.ok('commit' in await env('x.c35.airoapp.ai'), 'a developer sees the commit in the live app');
+    await developer('ann', false); await developer('eva', false);
+    assert.equal((await last('ann')).traced, false, 'no longer a developer');
     await withDb(async (db) => { await db.delete(aiThread).where(eq(aiThread.assistantId, quill)); await db.delete(aiRun).where(eq(aiRun.model, `ch-${run}`)); });
-    const env = async (host: string) => (await p.call('ann', 'GET', '/api/env', undefined, { host })).body;
     assert.deepEqual([(await env('localhost:3000')).env, (await env('192.168.1.20:3000')).env, (await env('x.preview.c35.airoapp.ai')).env], ['local', 'local', 'preview']);
-    assert.deepEqual(await env('x.c35.airoapp.ai'), { env: 'live' });
+    assert.ok('commit' in await env('localhost:3000', 'nobody'));
+    assert.deepEqual([await env('x.c35.airoapp.ai'), await env('x.c35.airoapp.ai', 'nobody')], [{ env: 'live' }, { env: 'live' }]);
   });
 
   it('answers, remembers the talk and records the cost', async () => {

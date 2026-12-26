@@ -7,7 +7,7 @@ import { buildApp } from '../src/server/app.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { withDb } from '../src/db/client.js';
 import { newUlid } from '../src/db/ids.js';
-import { aiRun, llmModel, llmPrice } from '../src/db/schema.js';
+import { aiRun, llmModel, llmPrice, user } from '../src/db/schema.js';
 import { setLlmFactory } from '../src/llm/index.js';
 import { promptsIdle } from '../src/llm/jobs.js';
 import { partialText, readAnswer } from '../src/llm/reply.js';
@@ -44,6 +44,7 @@ before(async () => {
   p = await people(app, ['ann', 'rui', 'tom'], `su${run}`);
   const now = new Date();
   await withDb(async (db) => {
+    await db.update(user).set({ developer: true }).where(eq(user.id, p.ids.ann!));
     await db.insert(llmModel).values({ id: modelId, provider: 'anthropic', model: `su-${run}`, name: 'Test', contextTokens: 100_000, maxOutput: 8000, enabled: true, createdAt: now, updatedAt: now });
     await db.insert(llmPrice).values({ id: newUlid(), modelId, validFrom: new Date(now.getTime() - 1000), currency: 'USD', input: 4, cached: 0.2, cacheWrite: 5, output: 20 });
   });
@@ -155,7 +156,7 @@ describe('suggestions', () => {
     assert.ok(Math.abs(t.tokens.kept + t.tokens.fresh - 4000) < 20, 'scaled to what was reported');
     assert.ok(t.first.written === t.tokens.kept && t.second.read === t.tokens.kept && t.second.cost < t.first.cost);
     assert.ok(t.expected.read > 0 && t.expected.written > 0 && t.expected.read + t.expected.written === t.tokens.kept, JSON.stringify(t.expected));
-    assert.deepEqual([t.reported.written, t.output.tokens, t.output.cost], [3000, 100, 0.002]);
+    assert.deepEqual([t.reported.written, t.output.reported.tokens, t.output.reported.cost], [3000, 100, 0.002]);
     assert.ok(!('messages' in t.settings) && t.settings.max_tokens);
   });
 });

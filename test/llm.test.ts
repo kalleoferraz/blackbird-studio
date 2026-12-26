@@ -53,7 +53,7 @@ describe('Claude', () => {
     { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'é.' } },
     { type: 'content_block_stop', index: 1 },
   ];
-  const end = (stop_reason: string) => [{ type: 'message_delta', delta: { stop_reason }, usage: { output_tokens: 42 } }, { type: 'message_stop' }];
+  const end = (stop_reason: string) => [{ type: 'message_delta', delta: { stop_reason }, usage: { output_tokens: 42, output_tokens_details: { thinking_tokens: 7 } } }, { type: 'message_stop' }];
 
   it('marks the stable parts for the cache and reads text and tokens as they arrive', async () => {
     next.events = [...answer, ...end('end_turn')];
@@ -69,7 +69,7 @@ describe('Claude', () => {
     assert.equal(a.text, 'Não é.');
     assert.deepEqual(pieces, ['Não ', 'é.']);
     assert.equal(a.stop, 'end');
-    assert.deepEqual(a.usage, { input: 10, cached: 200, cacheWrite: 30, output: 42, reasoning: null, webSearches: 0 });
+    assert.deepEqual(a.usage, { input: 10, cached: 200, cacheWrite: 30, output: 42, reasoning: 7, webSearches: 0 });
   });
 
   it('reads tool calls and gives the turn back unchanged with their results', async () => {

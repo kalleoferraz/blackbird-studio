@@ -8,7 +8,6 @@ import type { Choice } from '../../src/shared/contextTree.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { PartRef } from '../../src/llm/refs.ts';
 import { TraceDialog, type Side } from './AiTrace.tsx';
-import { useEnv } from './env.ts';
 import { PartLinks, renderMd } from './md.tsx';
 import { useNav, useStoreValue } from './playback.ts';
 import type { Story } from './types.ts';
@@ -69,21 +68,19 @@ function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
   </>;
 }
 
-export function Foot({ m, name, owner, onStop, onRetry }: { m: MessageView; name: string; owner: boolean; onStop?: () => void; onRetry?: () => void }) {
+export function Foot({ m, name, onStop, onRetry }: { m: MessageView; name: string; onStop?: () => void; onRetry?: () => void }) {
   const [stopping, setStopping] = useState(false);
   const [side, setSide] = useState<Side | null>(null);
-  // For developing the prompts: what went to the provider and what came back. Never in the live app.
-  const { env } = useEnv(), traced = m.traced && owner && env !== 'live';
   if (pending(m)) return onStop ? <div className="ai-foot small muted"><button type="button" className="linklike" disabled={stopping} onClick={() => { setStopping(true); onStop(); }}>{stopping ? 'Stopping…' : 'Stop'}</button></div> : null;
   const why = m.state === 'failed' ? m.error ?? 'It failed.' : m.state === 'stopped' ? 'Stopped.' : m.state === 'interrupted' ? 'The server stopped while this was being answered.'
     : m.ending === 'length' ? 'Cut off: it reached the longest answer allowed.' : m.ending === 'refused' ? 'The provider declined to go on.' : '';
   const u = m.used;
-  if (!why && !u && !traced) return null;
+  if (!why && !u && !m.traced) return null;
   return (
     <div className="ai-foot small muted">
       {why && <span className={m.state === 'done' || m.state === 'stopped' ? '' : 'ai-problem'}>{why}</span>}
       {m.state !== 'done' && !m.movedAt && onRetry && <button type="button" className="linklike" onClick={onRetry}>Try again</button>}
-      {traced && <span className="ai-raw"><button type="button" className="linklike" onClick={() => setSide('request')}>Input</button><button type="button" className="linklike" onClick={() => setSide('response')}>Output</button></span>}
+      {m.traced && <span className="ai-raw"><button type="button" className="linklike" onClick={() => setSide('request')}>Input</button><button type="button" className="linklike" onClick={() => setSide('response')}>Output</button></span>}
       {u && <Cost u={u} />}
       {side && <TraceDialog messageId={m.id} name={name} side={side} onSide={setSide} onClose={() => setSide(null)} />}
     </div>);

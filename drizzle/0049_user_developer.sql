@@ -1,0 +1,1 @@
+ALTER TABLE `user` ADD `developer` boolean DEFAULT false NOT NULL;

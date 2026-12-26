@@ -5,7 +5,7 @@ import { AdminModels } from './AdminModels.tsx';
 import { Brand } from './Brand.tsx';
 import { Confirm, Dialog, errorText, MenuButton, Message } from './ui.tsx';
 
-interface AdminUser { id: string; email: string; displayName: string; isAdmin: boolean; disabled: boolean; mustChangePassword: boolean; memberships: { projectId: string; title: string; role: string }[] }
+interface AdminUser { id: string; email: string; displayName: string; isAdmin: boolean; developer: boolean; disabled: boolean; mustChangePassword: boolean; memberships: { projectId: string; title: string; role: string }[] }
 interface AdminTeam { id: string; name: string; members: { id: string; email: string; displayName: string }[] }
 
 export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
@@ -97,7 +97,7 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
           ]}>{filter.status === 'enabled' ? <EnableIcon /> : <DisableIcon />}</MenuButton>
         </h2>
         <table className="table accounts-table">
-          <thead><tr><th className="check-col"><input type="checkbox" aria-label="Select all" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={() => setSelected(allPicked ? new Set() : new Set(listed.map((u) => u.id)))} /></th><th>Name</th><th>Email</th><th>Teams</th>
+          <thead><tr><th className="check-col"><input type="checkbox" aria-label="Select all" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={() => setSelected(allPicked ? new Set() : new Set(listed.map((u) => u.id)))} /></th><th>Name</th><th>Email</th><th>Teams</th><th className="acc-dev">Developer</th>
             <th className="actions"><div className="row end bulk-tools">
               <button className="small-btn" disabled={batchBusy || !picked.length} title="Clear the selection" onClick={() => setSelected(new Set())}>Clear</button>
               <button className="icon-btn" disabled={batchBusy || !picked.length} title="Reset passwords of the selected" aria-label="Reset passwords of the selected" onClick={() => setBatch('reset')}><KeyIcon /></button>
@@ -111,6 +111,7 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
               <td className="acc-name"><input className="cell-input" size={1} aria-label="Name" autoFocus value={editing.displayName} maxLength={100} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} onKeyDown={editKeys} /></td>
               <td className="acc-email"><input className="cell-input" size={1} aria-label="Email" type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} onKeyDown={editKeys} /></td>
               <td className="acc-teams">{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
+              <td className="acc-dev"><label title="Sees the commit and what goes to and comes from the AI providers, in the live app too"><input type="checkbox" aria-label={`${u.displayName} is a developer`} checked={u.developer} onChange={(e) => { const developer = e.target.checked; void act(async () => { await api('POST', `/api/admin/users/${u.id}/developer`, { developer }); })(); }} /><span>Developer</span></label></td>
               <td className="actions"><div className="row end">
                 <button className="icon-btn" title="Save" aria-label="Save" disabled={!editing.displayName.trim() || !editing.email.trim()} onClick={saveEdit}><SaveIcon /></button>
                 <button className="icon-btn" title="Cancel" aria-label="Cancel" onClick={() => setEditing(null)}><CancelIcon /></button>
@@ -122,6 +123,7 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
               <td className="acc-name">{u.displayName}{u.mustChangePassword && <span className="temp-pass" title="Temporary password: must be changed at the next sign-in" aria-label="Temporary password"><TempPassIcon /></span>}</td>
               <td className="acc-email">{u.email}</td>
               <td className="acc-teams">{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
+              <td className="acc-dev"><label title="Sees the commit and what goes to and comes from the AI providers, in the live app too"><input type="checkbox" aria-label={`${u.displayName} is a developer`} checked={u.developer} onChange={(e) => { const developer = e.target.checked; void act(async () => { await api('POST', `/api/admin/users/${u.id}/developer`, { developer }); })(); }} /><span>Developer</span></label></td>
               <td className="actions"><div className="row end">
                 <button className="icon-btn" title="Edit name and email" aria-label="Edit name and email" onClick={() => { setMessage(''); setEditing({ id: u.id, displayName: u.displayName, email: u.email }); }}><EditIcon /></button>
                 <button className="icon-btn" title="Reset password" aria-label="Reset password" onClick={() => void runOn('reset', [u])}><KeyIcon /></button>

@@ -55,8 +55,8 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
     onMade={(p) => { setSeed(null); setAt({ kind: 'thread', id: p.thread.id }); ai.reload(); }} />;
   const chat = at.kind === 'chat' ? view?.assistants.find((a) => a.id === at.id) : undefined;
   const back = () => { setAt({ kind: 'list' }); void load(); ai.reload(); };
-  if (chat) return <><Chat key={chat.id} assistant={chat} owner={!!view?.owner} models={view?.models ?? []} projectId={projectId} story={story} onBack={back} onOpenPart={onOpenPart} />{starting}</>;
-  if (view && at.kind === 'thread') return <><ThreadPane owner={view.owner} models={view.models ?? []} key={at.id} id={at.id} projectId={projectId} meId={meId} story={story} assistants={view.assistants} onBack={back} onOpenPart={onOpenPart} onChat={(id) => setAt({ kind: 'chat', id })} />{starting}</>;
+  if (chat) return <><Chat key={chat.id} assistant={chat} models={view?.models ?? []} projectId={projectId} story={story} onBack={back} onOpenPart={onOpenPart} />{starting}</>;
+  if (view && at.kind === 'thread') return <><ThreadPane models={view.models ?? []} key={at.id} id={at.id} projectId={projectId} meId={meId} story={story} assistants={view.assistants} onBack={back} onOpenPart={onOpenPart} onChat={(id) => setAt({ kind: 'chat', id })} />{starting}</>;
   const of = at.kind === 'list' ? view?.assistants.find((a) => a.id === at.of) : undefined;
   const threads = of ? ai.threads.filter((t) => t.assistantIds.includes(of.id)) : ai.threads;
   const countOf = (id: string) => ai.threads.filter((t) => t.assistantIds.includes(id)).length;
@@ -175,7 +175,7 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
 
 interface ChatData { messages: MessageView[]; threads: ThreadLink[]; refs: Refs; answerId?: string; /** What the assistant reads here; null until chosen. */ reads?: Choice | null }
 
-function Chat({ assistant, owner, models, projectId, story, onBack, onOpenPart }: { assistant: AssistantView; owner: boolean; models: ModelView[]; projectId: string; story: Story; onBack: () => void; onOpenPart: OpenPart }) {
+function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { assistant: AssistantView; models: ModelView[]; projectId: string; story: Story; onBack: () => void; onOpenPart: OpenPart }) {
   const [data, setData] = useState<ChatData | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useLocalState(`rs.aiDraft.${assistant.id}`, '');
@@ -252,7 +252,7 @@ function Chat({ assistant, owner, models, projectId, story, onBack, onOpenPart }
               {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" /></div>}
               {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />}</div>}
               {!picked && <Suggestions m={m} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: `${n} suggestion${n === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} />}
-              {m.kind === 'assistant' && !picked && <Foot m={m} name={assistant.nickname} owner={owner} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
+              {m.kind === 'assistant' && !picked && <Foot m={m} name={assistant.nickname} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
             </article>);
         })}
         {sending && <><article className="ai-msg user mine"><div className="ai-bubble"><div className="ai-text said">{sending}</div></div></article><Loading name={assistant.nickname} colour={assistant.colour} /></>}

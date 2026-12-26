@@ -1,3 +1,4 @@
+import { loadEnv } from './env.ts';
 import { refreshVoiceStatus } from './voiceStatus.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, setUnauthorizedHandler } from './api.ts';
@@ -42,6 +43,8 @@ export function App() {
     try { const m = await api<Me>('GET', '/api/me'); await claimFor(m.user.id); setMe(m); } catch { setMe(null); }
   }, []);
   useEffect(() => { setUnauthorizedHandler(() => setMe(null)); void load(); }, [load]);
+  const userId = me?.user.id;
+  useEffect(() => { void loadEnv(); }, [userId]);
   const shownHash = useRef(location.hash);
   useEffect(() => {
     const h = () => {

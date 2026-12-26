@@ -2,7 +2,7 @@ import type { Review } from '../../src/shared/review.ts';
 import type { CoverCrop } from '../../src/shared/cover.ts';
 import type { Permission, Role } from '../../src/shared/permissions.ts';
 export interface Me {
-  user: { id: string; email: string; displayName: string; isAdmin: boolean; mustChangePassword: boolean };
+  user: { id: string; email: string; displayName: string; isAdmin: boolean; developer: boolean; mustChangePassword: boolean };
 }
 
 export interface ProjectCard {

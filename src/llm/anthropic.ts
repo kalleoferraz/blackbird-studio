@@ -71,7 +71,7 @@ export class Anthropic implements LlmClient {
       stop: stop === 'refusal' ? 'refused' : stop === 'max_tokens' || stop === 'model_context_window_exceeded' ? 'length' : calls.length ? 'tools' : 'end',
       usage: {
         input: count0(usage.input_tokens), cached: count0(usage.cache_read_input_tokens), cacheWrite: count0(usage.cache_creation_input_tokens), output: count0(usage.output_tokens),
-        reasoning: null, webSearches: count0(usage.server_tool_use?.web_search_requests),
+        reasoning: usage.output_tokens_details?.thinking_tokens ?? null, webSearches: count0(usage.server_tool_use?.web_search_requests),
       },
       raw: { provider: HERE, content }, received: { ...head, content, stop_reason: stop, usage },
     };
