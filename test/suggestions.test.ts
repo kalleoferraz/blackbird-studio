@@ -110,6 +110,14 @@ describe('suggestions', () => {
     assert.equal((await p.call('tom', 'GET', `/api/projects/${book}/ai-threads/mention?cue=${cue}`)).status, 404);
     await p.call('ann', 'DELETE', `/api/ai-threads/${about}`); await p.call('ann', 'DELETE', `/api/cues/${other}?forever=1`);
   });
+  it('are made without the cues removed from the script', async () => {
+    const other = (await p.call('ann', 'POST', `/api/scenes/${scene}/cues`, { type: 'speech', text: 'Zanzibar.', afterCueId: cue })).body.created;
+    const read = async () => { asked = []; says(); await ask(); return JSON.stringify([asked[0]!.system, asked[0]!.turns]).includes('Zanzibar'); };
+    assert.equal(await read(), true);
+    await p.call('ann', 'DELETE', `/api/cues/${other}`);
+    assert.equal(await read(), false);
+    await p.call('ann', 'DELETE', `/api/segments/${segment}/removed-cues/${other}`);
+  });
   it('are refused when the part changed since, and stay open', async () => {
     says({ action: 'edit', part: 'cue', code: code(cue), property: 'text', value: 'Outra.' });
     const m = await ask();
@@ -191,5 +199,24 @@ describe('suggestions', () => {
     assert.ok(t.expected.read > 0 && t.expected.written > 0 && t.expected.read + t.expected.written === t.tokens.kept, JSON.stringify(t.expected));
     assert.deepEqual([t.reported.written, t.output.reported.tokens, t.output.reported.cost], [3000, 100, 0.002]);
     assert.ok(!('messages' in t.settings) && t.settings.max_tokens);
+  });
+  it('leave a trace on the cues they add, change or remove', async () => {
+    const changes = async () => (await p.call('ann', 'GET', `/api/projects/${book}/ai-threads`)).body.changes as any[];
+    const of = async (id: string) => { const c = (await changes()).find((x) => id.endsWith(x.code)); return c && [c.kind, c.whole, c.messageId, c.no]; };
+    assert.deepEqual((await of(cue))?.slice(0, 2), ['edit', false]);
+    says({ action: 'add', part: 'cue', value: 'Mar.', type: 'sfx', place: 'after', beside: code(cue) });
+    const m = await ask(), no = m.suggestions[0].no;
+    const made = (await decide('ann', m.id, no)).body.suggestion.created.slice(1, -1), added = (await p.call('ann', 'GET', `/api/segments/${segment}`)).body.scenes[0].cues.find((c: any) => c.id.endsWith(made)).id;
+    assert.deepEqual(await of(added), ['add', true, m.id, no]);
+    // Copied into another thread, it still counts where it was decided.
+    const copy = (await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { messageIds: [m.id], assistantIds: [quill], reads: { script: true, parts: [], documents: [] } })).body.thread.id;
+    assert.deepEqual(await of(added), ['add', true, m.id, no]);
+    await p.call('ann', 'DELETE', `/api/ai-threads/${copy}`);
+    says({ action: 'remove', part: 'cue', code: code(added) });
+    const r = await ask();
+    assert.equal((await decide('ann', r.id, r.suggestions[0].no)).status, 200);
+    assert.deepEqual(await of(added), ['remove', true, r.id, r.suggestions[0].no]);
+    assert.match((await p.call('ann', 'GET', `/api/ai-threads/${thread}`)).body.refs[made].name, /^SFX: Mar/);
+    await p.call('ann', 'DELETE', `/api/segments/${segment}/removed-cues/${added}`);
   });
 });

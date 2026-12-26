@@ -13,7 +13,7 @@ import { errorText } from './ui.tsx';
 
 const PART: Record<string, string> = { chapter: 'chapter', segment: 'segment', scene: 'scene', cue: 'cue', note: 'note', comment: 'comment', task: 'task', speech: 'cue', sfx: 'sound cue', music: 'music cue' };
 const KIND: Record<string, string> = { speech: 'Speech', sfx: 'SFX', music: 'Music' };
-const NO = <span className="ai-no-x" aria-hidden="true">×</span>;
+const NO = <span className="ai-no-x" aria-hidden="true">{'✖\uFE0E'}</span>;
 export const openOnes = (m: Pick<MessageView, 'suggestions'>) => m.suggestions.filter((s) => s.state === 'open');
 
 /** Instead of the buttons while something is being rejected: why, for everyone in the thread. Enter or the arrow rejects, also without a reason; × goes back to the buttons, for one rejected before (`was`) by taking the rejection back. */
@@ -30,7 +30,7 @@ function RejectRow({ what, was, busy, online, onReject, onBack, onClose }: { wha
 }
 
 export function Suggestions({ m, aim, refs, can, people, onOpenPart, onDone, onTake }: {
-  m: MessageView; /** The code of a part: opens the list and marks what is suggested about it. */ aim?: string; refs: Refs; can?: Record<Needs, boolean>; people?: Record<string, string>; onOpenPart: OpenPart; /** After a decision: reads the talk again. */ onDone?: () => Promise<unknown>; /** In a private chat: takes one, or all, to a thread. */ onTake?: (no?: number) => void;
+  m: MessageView; /** The code of a part, or a suggestion's number: opens the list and marks what is suggested about it. */ aim?: string | number; refs: Refs; can?: Record<Needs, boolean>; people?: Record<string, string>; onOpenPart: OpenPart; /** After a decision: reads the talk again. */ onDone?: () => Promise<unknown>; /** In a private chat: takes one, or all, to a thread. */ onTake?: (no?: number) => void;
 }) {
   const ai = useAi(), online = useOnline();
   const [busy, setBusy] = useState<number | 'all' | null>(null);
@@ -38,7 +38,7 @@ export function Suggestions({ m, aim, refs, can, people, onOpenPart, onDone, onT
   const [opened, setOpened] = useState(false);
   const [error, setError] = useState<{ no: number; text: string } | null>(null);
   const nav = useNav();
-  const about = (s: Suggestion) => !!aim && [s.link, s.beside, s.created ?? ''].some((x) => x.endsWith(`${aim}]`));
+  const about = (s: Suggestion) => aim !== undefined && (typeof aim === 'number' ? s.no === aim : [s.link, s.beside, s.created ?? ''].some((x) => x.endsWith(`${aim}]`)));
   useLayoutEffect(() => { if (m.suggestions.some(about)) setOpened(true); }, [aim]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The script goes to the cue a suggestion is about, unless it is there. */
   const focus = (s: Suggestion) => {
@@ -72,6 +72,7 @@ export function Suggestions({ m, aim, refs, can, people, onOpenPart, onDone, onT
     try { for (const s of list) { at = s.no; await api('POST', `/api/ai-messages/${m.id}/suggestions/${s.no}/${what}`, what === 'reject' ? { reason } : {}, group); } } catch (e) { setError({ no: at, text: errorText(e) }); }
     if (what === 'accept') ai.changed();
     await onDone?.();
+    ai.reload();
     setRejecting(null);
     setBusy(null);
   };

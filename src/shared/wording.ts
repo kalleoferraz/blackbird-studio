@@ -13,8 +13,8 @@ export function grouped<V extends Worded>(list: V[]): { shown: V; others: V[] }[
   return out.map((g) => { const shown = g.find((v) => v.current) ?? g[0]!; return { shown, others: g.filter((v) => v !== shown) }; });
 }
 
-/** `text` in pieces, marking the words that `other` does not have there. Where it only lacks something, the words around the gap are marked. A long unchanged beginning is shortened. */
-export function wordDiff(text: string, other: string): { text: string; changed: boolean }[] {
+/** `text` in pieces, marking the words that `other` does not have there. Where it only lacks something, the words around the gap are marked. A long unchanged beginning is shortened, unless it is `whole`. */
+export function wordDiff(text: string, other: string, whole = false): { text: string; changed: boolean }[] {
   const words = (s: string) => s.match(/[^\s]+/g) ?? [], a = words(text), b = words(other), marked = new Set<number>(), gaps = new Set<number>();
   if (a.length * b.length > 1_000_000) return [{ text, changed: false }];
   // The longest words in common, in order.
@@ -30,6 +30,6 @@ export function wordDiff(text: string, other: string): { text: string; changed: 
     const last = out.at(-1), space = !piece.trim(), changed = space ? !!last?.changed && marked.has(n) : marked.has(n++);
     if (last && last.changed === changed) last.text += piece; else out.push({ text: piece, changed });
   }
-  if (out.length > 1 && !out[0]!.changed && out[0]!.text.length > 45) out[0]!.text = `…${out[0]!.text.slice(-40).replace(/^\S*\s/, '')}`;
+  if (!whole && out.length > 1 && !out[0]!.changed && out[0]!.text.length > 45) out[0]!.text = `…${out[0]!.text.slice(-40).replace(/^\S*\s/, '')}`;
   return out;
 }

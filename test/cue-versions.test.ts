@@ -66,6 +66,9 @@ describe('versions of a cue', () => {
     assert.deepEqual(await texts(), before.filter((t: string) => t !== 'It poured.'));
     const list = (await p.call('eve', 'GET', `/api/segments/${segment}/removed-cues`)).body.cues;
     assert.deepEqual(list.map((c: any) => [c.cueId, c.text, c.versions, c.sceneId]), [[cue, 'It poured.', 2, scene]]);
+    const gone = (await p.call('eve', 'GET', `/api/segments/${segment}/removed-cues/${cue}/versions`)).body.versions;
+    assert.deepEqual(gone.map((v: any) => [v.text, v.current]), [['It poured.', true], ['It rained.', false]]);
+    assert.equal((await p.call('ann', 'GET', `/api/segments/${segment}/removed-cues/${next}/versions`)).status, 404);
     const r = await p.call('ann', 'POST', `/api/scenes/${scene}/removed-cues/${cue}/restore`, {});
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(await texts(), before);

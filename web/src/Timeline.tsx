@@ -875,7 +875,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
       {askTranscribe && capture && <Confirm title="Transcribe audio" confirmLabel="Transcribe" message="Transcribe the speech in the uploaded audio into the cue’s text?"
         onConfirm={() => { capture.transcribe(askTranscribe); }} onClose={() => setAskTranscribe(null)} />}
-      {deleting && <RemoveCuesDialog n={deleting.length} onRemove={(forever) => deleteCues(deleting, forever)} onClose={() => setDeleting(null)} />}
+      {deleting && <RemoveCuesDialog n={deleting.length} cueId={deleting.length === 1 ? deleting[0] : undefined} onRemove={(forever) => deleteCues(deleting, forever)} onClose={() => setDeleting(null)} />}
       {compressing && analysis && <CompressRegionDialog region={compressing} analysis={analysis} lanes={content.lanes} onClose={() => setCompressing(null)} onApply={applyCompression} />}
       {ducking && <DuckDialog lane={ducking} content={content} sceneId={scene.id} run={runDuck} onClose={() => setDucking(null)} />}
       {balance && <BalanceDialog scope={balance.scope} run={runBalance} automate={runAutomate} onClose={() => setBalance(null)} />}

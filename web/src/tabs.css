@@ -28,11 +28,12 @@
 .vt:not(:has(.vt-x)) .vt-pick { padding-right: 12px; }
 .vt-x:hover { background: var(--line); color: var(--text); }
 .vt-quill { flex: none; width: 18px; height: 18px; fill: currentColor; }
-.vt-quill .vt-shaft { fill: none; stroke: currentColor; stroke-width: 30; stroke-linecap: round; }
 .vt-page { flex: none; width: 17px; height: 17px; fill: currentColor; }
 .vt-pick > .vt-quill { margin-right: 7px; }
 /* One quill is yellow (.yolk): the script view that is playing, or else the one in use. */
-.vt.yolk .vt-pick > .vt-quill, .vt.on .vt-page { color: var(--primary); }
+/* Its colours: the feather yolk, the written line white; gray everywhere else. */
+.vt.yolk .vt-pick > .vt-quill .vt-feather, .panel-strip > button.on .vt-feather { fill: var(--primary); } .vt.yolk .vt-pick > .vt-quill .vt-line, .panel-strip > button.on .vt-line { fill: #fff; }
+.vt.on .vt-page { color: var(--primary); }
 .vt-add { flex: none; display: flex; align-items: center; justify-content: center; gap: 2px; width: 46px; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); font-size: 1.05rem; }
 .vt-add:hover:not(:disabled) { color: var(--text); }
 .vt-add:disabled { opacity: .35; cursor: default; }

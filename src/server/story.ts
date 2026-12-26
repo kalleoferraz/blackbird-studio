@@ -1218,6 +1218,15 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => { await accessToEntity(db, userId(request), 'segment', id, { need: 'script.edit' }); return { cues: await removedIn(db, id) }; });
   });
+  app.get('/api/segments/:id/removed-cues/:cue/versions', auth, async (request) => {
+    const { id, cue: cueId } = request.params as { id: string; cue: string };
+    checkId(cueId);
+    return withDb(async (db) => {
+      await accessToEntity(db, userId(request), 'segment', checkId(id), { need: 'script.edit' });
+      if (!(await removedIn(db, id)).some((c) => c.cueId === cueId)) throw new HttpError(404, 'not_found');
+      return { versions: await versionsOf(db, cueId) };
+    });
+  });
   /** Puts one back, into this scene. */
   app.post('/api/scenes/:id/removed-cues/:cue/restore', small, async (request) => {
     const { id, cue: cueId } = request.params as { id: string; cue: string };

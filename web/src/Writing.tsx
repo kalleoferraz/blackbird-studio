@@ -1,4 +1,4 @@
-import { ThreadMark, useAi } from './aiThreads.tsx';
+import { CueMark, useAi } from './aiThreads.tsx';
 import { REVIEW_LABEL, stronger, type Review } from '../../src/shared/review.ts';
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
 import { ExportIcon, SplitIcon } from './icons.tsx';
@@ -153,13 +153,12 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
   return (
     <GenerateCtx.Provider value={(cue, preset) => setGenerating({ cue, preset })}>
     <div className="writing">
-      {removed.list.length > 0 && <label className="show-removed small"><input type="checkbox" checked={!showRemoved} onChange={(e) => setShowRemoved(!e.target.checked)} /> Hide removed cues ({removed.list.length})</label>}
       {content.scenes.map((seg, i) => (
         <SceneBlock key={seg.id} seg={seg} index={i} total={total} prevScene={content.scenes[i - 1]} nextScene={content.scenes[i + 1]} segmentId={content.segment.id} chapterId={content.segment.chapterId} place={{ projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }} lanes={lanes} characters={characters} readOnly={readOnly}
           draft={draft} setDraft={setDraft} startDraft={startDraft} saveDraft={saveDraft} uploadDraft={perms.can('take.add') && online ? uploadDraft : undefined}
-          call={call} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} hideRemoved={removed.list.length ? { on: !showRemoved, flip: () => setShowRemoved(!showRemoved) } : undefined} removedAt={(after) => gone?.at.get(seg.id)?.get(after)?.map((r) => removedCue(r, seg.id)) ?? null} />
+          call={call} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} hideRemoved={removed.list.length ? { n: removed.list.length, on: !showRemoved, flip: () => setShowRemoved(!showRemoved) } : undefined} removedAt={(after) => gone?.at.get(seg.id)?.get(after)?.map((r) => removedCue(r, seg.id)) ?? null} />
       ))}
-      {!!gone?.lost.length && lastScene && <section className="removed-lost"><p className="small">Removed cues whose scene is gone. Put back, they go to the last scene.</p>{gone.lost.map((r) => removedCue(r, lastScene.id))}</section>}
+      {!!gone?.lost.length && lastScene && <section className="removed-lost"><p className="small">Removed cues whose scene is gone. Restored, they go to the last scene.</p>{gone.lost.map((r) => removedCue(r, lastScene.id))}</section>}
       {!readOnly && <div className="segment-end">
         <button className="add-scene" onClick={() => void call('POST', `/api/segments/${content.segment.id}/scenes`, {})}>+ Add scene</button>
         {isMobile && capture && lastScene && !lastScene.hidden && <button className="record-end" disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon /> Record cue</button>}
@@ -182,7 +181,7 @@ interface DraftApi {
 }
 
 function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapterId, place, lanes, characters, readOnly, draft, setDraft, startDraft, saveDraft, uploadDraft, call, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter, removedAt, hideRemoved }: DraftApi & {
-  /** Missing: the segment has none. */ hideRemoved?: { on: boolean; flip: () => void };
+  /** Missing: the segment has none. */ hideRemoved?: { n: number; on: boolean; flip: () => void };
   /** The removed cues that stood after this cue ('': at the beginning), while they are shown. */ removedAt: (after: string) => ReactNode;
   seg: Scene; index: number; total: number; prevScene?: Scene; nextScene?: Scene; segmentId: string; chapterId: string; place: ScenePlace; lanes: Map<string, Lane>; characters: Character[]; readOnly: boolean; call: Call;
   setConfirm: (c: any) => void; setPicking: (p: { cue: Cue; colour: string } | null) => void; setRemoving: (c: Cue | null) => void; onNewCharacter: Props['onNewCharacter']; onOpenCharacter: Props['onOpenCharacter'];
@@ -229,17 +228,18 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
     ...(ai.on ? [{ label: 'Start a thread…', disabled: !seg.cues.length || !online, onClick: () => ai.start({ cueIds: seg.cues.map((c) => c.id), ...(seg.hidden ? { hiddenSceneId: seg.id } : {}), about: `scene “${seg.label || index + 1}”` }) } as MenuItem] : []),
     // The bars between cues add a scene below; a phone has no bars, and its menu adds one above.
     ...(isMobile ? [{ label: 'Add scene above', onClick: () => addScene({ beforeSceneId: seg.id }) } as MenuItem] : []),
-    { label: 'Hide scene', checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },
-    // Balancing and exporting a scene: authors and editors only.
-    ...(sceneStaff ? [
-      { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
-      { label: 'Export', icon: <ExportIcon />, disabled: exporting, sub: (close: () => void) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] } as MenuItem] : []),
-    ...(hideRemoved ? [{ label: 'Hide removed cues', checked: hideRemoved.on, onClick: hideRemoved.flip } as MenuItem] : []),
     { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
+    'sep',
+    { label: 'Hide scene', checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },
+    ...(hideRemoved ? [{ label: 'Hide removed cues', checked: hideRemoved.on, hint: String(hideRemoved.n), onClick: hideRemoved.flip } as MenuItem] : []),
     { label: 'Delete scene', danger: true, disabled: total === 1, onClick: () => setConfirm({
       title: 'Delete scene', label: 'Delete',
       message: seg.cues.length ? `This scene has ${seg.cues.length} cue${seg.cues.length === 1 ? '' : 's'}. Delete the scene with ${seg.cues.length === 1 ? 'it' : 'them'}?` : 'Delete this empty scene?',
       run: async () => { await call('DELETE', `/api/scenes/${seg.id}`); } }) },
+    // Balancing and exporting a scene: authors and editors only.
+    ...(sceneStaff ? ['sep' as const,
+      { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
+      { label: 'Export', icon: <ExportIcon />, disabled: exporting, sub: (close: () => void) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] } as MenuItem] : []),
   ];
   // Dragging a cue onto another: it goes before or after that one (the half the pointer is in), in this or another scene.
   const [dropAt, setDropAt] = useState<string | null>(null);
@@ -725,7 +725,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
               { label: 'Versions', disabled: !online, sub: (close: () => void) => <CueVersions cueId={cue.id} onPick={(text) => { close(); void patch({ text }); }} /> },
               ...(readOnly ? [] : ['sep' as const, { label: 'Remove cue…', danger: true, onClick: askDelete } as MenuItem]),
             ]}>⋯</MenuButton>}
-            {removingCue && <RemoveCuesDialog n={1} onRemove={(forever) => call('DELETE', `/api/cues/${cue.id}${forever ? '?forever=1' : ''}`)} onClose={() => setRemovingCue(false)} />}
+            {removingCue && <RemoveCuesDialog n={1} cueId={cue.id} onRemove={(forever) => call('DELETE', `/api/cues/${cue.id}${forever ? '?forever=1' : ''}`)} onClose={() => setRemovingCue(false)} />}
           </>)}
         </div>
         <div className="side-center">
@@ -737,7 +737,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
             <MenuButton className="type-btn" items={typeMenu} title={TYPE_LABEL[cue.type]}><TypeIcon type={cue.type} /></MenuButton>}
         </div>
         <div className="side-row side-bot">
-          {!editing && !drafting && place && <div className="tag-row"><CueNoteIcons cueId={cue.id} segmentId={place.segmentId} sceneId={place.sceneId} chapterId={place.chapterId} />{ai.on && <ThreadMark threads={ai.byCue.get(cue.id)} cueId={cue.id} />}</div>}
+          {!editing && !drafting && place && <div className="tag-row"><CueNoteIcons cueId={cue.id} segmentId={place.segmentId} sceneId={place.sceneId} chapterId={place.chapterId} />{ai.on && <CueMark cueId={cue.id} />}</div>}
           <div className={'times' + (showAudio ? ' with-audio' : '')}>
             <span className="start" title="Start within the scene">{formatClock(cue.startMs)}</span>
             <div className="len-row">

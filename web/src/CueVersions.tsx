@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CueVersionView, RemovedCueView } from '../../src/server/cue-versions.ts';
 import { grouped, wordDiff } from '../../src/shared/wording.ts';
+import { CueMark } from './aiThreads.tsx';
 import { api } from './api.ts';
 import { ago, formatDateTime } from './format.ts';
 import { needsOnline, useOnline } from './offline/status.ts';
@@ -36,14 +37,28 @@ export function CueVersions({ cueId, onPick }: { cueId: string; onPick: (text: s
     </div>);
 }
 
+/** The versions that go with a cue removed for good, to read before deciding. Nothing without a connection. */
+function PreviousVersions({ url }: { url: string }) {
+  const [list, setList] = useState<CueVersionView[] | null>(null);
+  useEffect(() => { void api<{ versions: CueVersionView[] }>('GET', url).then((r) => setList(r.versions), () => undefined); }, [url]);
+  if (!list) return null;
+  const now = list.find((v) => v.current)?.text ?? '', old = list.filter((v) => !v.current);
+  if (!old.length) return <p className="muted small">It has no previous versions.</p>;
+  return (
+    <section className="previous-versions" aria-label="Previous versions"><b className="small">{old.length === 1 ? '1 previous version' : `${old.length} previous versions`}</b>
+      <ul>{old.map((v) => <li key={v.id}>{wordDiff(v.text, now, true).map((w, i) => (w.changed ? <mark key={i}>{w.text}</mark> : w.text))}<span className="muted small">{who(v)} · <span title={formatDateTime(v.at)}>{ago(v.at)}</span></span></li>)}</ul>
+    </section>);
+}
+
 /** Asks how cues are removed: from the script only, or for good. Without a connection only the first. */
-export function RemoveCuesDialog({ n, onRemove, onClose }: { n: number; onRemove: (forever: boolean) => Promise<unknown>; onClose: () => void }) {
+export function RemoveCuesDialog({ n, cueId, onRemove, onClose }: { n: number; /** The one cue, whose versions are listed. */ cueId?: string; onRemove: (forever: boolean) => Promise<unknown>; onClose: () => void }) {
   const [busy, setBusy] = useState(false), online = useOnline(), it = n === 1 ? 'it' : 'them', its = n === 1 ? 'its' : 'their';
   const go = async (forever: boolean) => { setBusy(true); try { await onRemove(forever); } finally { onClose(); } };
   return (
     <Dialog title={n === 1 ? 'Remove cue' : `Remove ${n} cues`} wide onClose={onClose}>
-      <p><b>Remove from script</b> keeps {it} with {its} versions, takes and notes. To see {it} in {its} place and put {it} back, uncheck “Hide removed cues” at the top of the segment.</p>
+      <p><b>Remove from script</b> keeps {it} with {its} versions, takes and notes. To see {it} in {its} place and restore {it}, uncheck “Hide removed cues” in the scene’s menu.</p>
       <p><b>Remove permanently</b> also deletes {its} versions and notes. This cannot be undone. Audio files stay in the Library, and snapshots already saved keep the text.</p>
+      {cueId && <PreviousVersions url={`/api/cues/${cueId}/versions`} />}
       <div className="row end remove-cues">
         <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
         <button type="button" className="danger solid" {...needsOnline(online, busy)} onClick={() => void go(true)}>Remove permanently</button>
@@ -81,11 +96,12 @@ export function RemovedCue({ cue: c, segmentId, onRestore, onList }: { cue: Remo
     <article className="removed-cue" aria-label="Removed cue">
       <div className="removed-text"><b>{c.type === 'speech' ? c.character ?? 'Speech' : KIND[c.type]}</b><div>{c.text || '(no text)'}</div>
         <span className="small">Removed{c.by ? ` by ${c.by}` : ''} · <span title={formatDateTime(c.removedAt)}>{ago(c.removedAt)}</span> · {count(c.versions, 'version')}{c.takes ? ` · ${count(c.takes, 'take')}` : ''}</span></div>
-      <div className="removed-acts">
-        <button type="button" {...needsOnline(online, busy)} onClick={() => { setBusy(true); void onRestore().finally(() => setBusy(false)); }}>Put back</button>
-        <button type="button" {...needsOnline(online, busy)} onClick={() => setAsking(true)}>Remove permanently…</button></div>
+      <div className="removed-acts"><CueMark cueId={c.cueId} />
+        <button type="button" {...needsOnline(online, busy)} onClick={() => setAsking(true)}>Remove permanently…</button>
+        <button type="button" className="primary" {...needsOnline(online, busy)} onClick={() => { setBusy(true); void onRestore().finally(() => setBusy(false)); }}>Restore</button></div>
       <Message text={error} onClose={() => setError('')} />
       {asking && <Confirm title="Remove permanently" danger confirmLabel="Remove permanently" message="Remove this cue with all its versions and notes? This cannot be undone. Snapshots already saved keep the text."
+        extra={<PreviousVersions url={`/api/segments/${segmentId}/removed-cues/${c.cueId}/versions`} />}
         onConfirm={async () => { try { onList((await api<{ cues: RemovedCueView[] }>('DELETE', `/api/segments/${segmentId}/removed-cues/${c.cueId}`)).cues); } catch (e) { setError(errorText(e)); } }} onClose={() => setAsking(false)} />}
     </article>);
 }

@@ -8,6 +8,10 @@ export interface PartRef { kind: 'cue' | 'scene' | 'segment' | 'chapter'; id: st
 const CODE = /\[([0-9A-HJKMNP-TV-Z]{6,26})\]/g;
 export const codesIn = (texts: string[]): string[] => [...new Set(texts.flatMap((t) => [...t.matchAll(CODE)].map((m) => m[1]!)))];
 
+const short = (s: string) => { const t = s.replace(/[*_~`#>]/g, '').replace(/\s+/g, ' ').trim(); return t.length > 32 ? `${t.slice(0, 30).trimEnd()}…` : t; };
+/** How a cue is called in a talk: its kind or character, and its first words. */
+export const cueName = (c: { type: string; who: string | null; text: string }): string => `${c.type === 'sfx' ? 'SFX' : c.type === 'music' ? 'Music' : c.who ?? 'Cue'}: ${short(c.text) || 'empty'}`;
+
 /** The parts of a project that the codes in these texts name. A part that is gone, or a code that fits two, is left out. */
 export async function partRefs(q: Q, projectId: string, texts: string[]): Promise<Record<string, PartRef>> {
   const codes = codesIn(texts).slice(0, 500), out: Record<string, PartRef> = {};
@@ -24,12 +28,11 @@ export async function partRefs(q: Q, projectId: string, texts: string[]): Promis
   const firstSegment = new Map<string, string>(), firstCue = new Map<string, string>();
   if (chapters.length) for (const s of await q.select({ id: segment.id, c: segment.chapterId }).from(segment).where(inArray(segment.chapterId, chapters.map((c) => c.id))).orderBy(asc(segment.position))) if (!firstSegment.has(s.c)) firstSegment.set(s.c, s.id);
   if (scenes.length) for (const c of await q.select({ id: cue.id, s: cue.sceneId }).from(cue).where(inArray(cue.sceneId, scenes.map((s) => s.id))).orderBy(asc(cue.startMs), asc(cue.id))) if (!firstCue.has(c.s)) firstCue.set(c.s, c.id);
-  const short = (s: string) => { const t = s.replace(/[*_~`#>]/g, '').replace(/\s+/g, ' ').trim(); return t.length > 32 ? `${t.slice(0, 30).trimEnd()}…` : t; };
   const all: PartRef[] = [
     ...chapters.map((c): PartRef => ({ kind: 'chapter', id: c.id, name: c.title, segmentId: firstSegment.get(c.id) ?? null, cueId: null })),
     ...segments.map((s): PartRef => ({ kind: 'segment', id: s.id, name: s.title, segmentId: s.id, cueId: null })),
     ...scenes.map((s): PartRef => ({ kind: 'scene', id: s.id, name: s.label || `${s.title}, scene ${s.position}`, segmentId: s.segmentId, cueId: firstCue.get(s.id) ?? null })),
-    ...cues.map((c): PartRef => ({ kind: 'cue', id: c.id, name: `${c.type === 'sfx' ? 'SFX' : c.type === 'music' ? 'Music' : c.who ?? 'Cue'}: ${short(c.text) || 'empty'}`, segmentId: c.segmentId, cueId: c.id })),
+    ...cues.map((c): PartRef => ({ kind: 'cue', id: c.id, name: cueName(c), segmentId: c.segmentId, cueId: c.id })),
   ];
   for (const code of codes) { const fits = all.filter((p) => p.id.endsWith(code)); if (fits.length === 1) out[code] = fits[0]!; }
   return out;

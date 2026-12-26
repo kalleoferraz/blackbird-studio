@@ -5,7 +5,8 @@ import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, edition, note, user, type AssistantContext } from '../db/schema.js';
 import { loadStory, split, tokensOf, type Said } from '../llm/context.js';
 import { kickPrompts, newRun } from '../llm/jobs.js';
-import { partRefs } from '../llm/refs.js';
+import { codesIn, partRefs } from '../llm/refs.js';
+import { removedRefs } from './cue-versions.js';
 import { sharedPrompt } from '../llm/shared.js';
 import { getUserSetting } from '../settings/settings.js';
 import type { Currency } from '../shared/llm.js';
@@ -25,6 +26,8 @@ import type { Needs } from '../shared/suggestions.js';
  */
 
 type ThreadRow = typeof aiThread.$inferSelect;
+/** What an accepted suggestion did to a cue; the latest one for each. */
+export interface CueChange { /** The cue's code, the end of its ID. */ code: string; kind: 'add' | 'edit' | 'move' | 'remove'; threadId: string; messageId: string; no: number; /** One of its changes added or removed it. */ whole: boolean }
 export interface ThreadView {
   id: string; title: string | null; prompt: string | null; leadId: string | null; assistantIds: string[]; cueIds: string[]; noteId: string | null;
   /** What its assistants read unless a prompt says otherwise. */
@@ -84,6 +87,27 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     });
   }
 
+  /** With the names of cues removed from the script, which lead nowhere. */
+  async function withRemoved(q: Q, projectId: string, texts: string[]) {
+    const refs = await partRefs(q, projectId, texts), missing = codesIn(texts).filter((c) => !refs[c]);
+    return missing.length ? { ...(await removedRefs(q, projectId, missing)), ...refs } : refs;
+  }
+
+  async function changesIn(q: Q, editionId: string): Promise<CueChange[]> {
+    const rows = await q.select({ id: aiMessage.id, t: aiMessage.threadId, s: aiMessage.suggestions, made: aiMessage.createdAt, moved: aiMessage.movedAt }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId))
+      .where(and(eq(aiThread.editionId, editionId), eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt), sql`CAST(${aiMessage.suggestions} AS CHAR) LIKE '%"accepted"%'`));
+    const all = rows.flatMap((m) => (m.s ?? []).filter((s) => s.state === 'accepted' && s.part === 'cue' && s.at
+      // Decided before the message was copied here: it belongs to the thread it came from.
+      && !(m.moved && s.at === m.made.toISOString())).map((s) => ({ m, s, link: s.action === 'add' || /^N\d+$/.test(s.link) ? (s.action === 'add' ? s.created : m.s!.find((x) => x.newCode === s.link)?.created) : s.link })));
+    const out = new Map<string, CueChange>();
+    for (const { m, s, link } of all.sort((a, b) => a.s.at!.localeCompare(b.s.at!))) {
+      if (!link) continue;
+      const code = link.slice(1, -1).slice(-6);
+      out.set(code, { code, kind: s.action, threadId: m.t, messageId: m.id, no: s.no, whole: s.action === 'add' || s.action === 'remove' || !!out.get(code)?.whole });
+    }
+    return [...out.values()];
+  }
+
   /** A thread's page. `since`: only the messages changed after that moment. Opening it marks it as read. */
   async function page(q: Q, userId: string, threadId: string, since?: string): Promise<ThreadPage> {
     const { t, access } = await reach(q, userId, threadId);
@@ -98,7 +122,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     const view = (await views(q, userId, [t]))[0]!, trace = await mayTrace(q, userId, t.projectId);
     if (!at || view.unread) await q.insert(aiThreadRead).values({ threadId: t.id, userId, readAt: now }).onDuplicateKeyUpdate({ set: { readAt: now } });
     return {
-      thread: { ...view, unread: 0 }, messages: shown.map((m) => viewMessage(m, runs.get(m.id), trace)), refs: await partRefs(q, t.projectId, shown.flatMap(textsIn)),
+      thread: { ...view, unread: 0 }, messages: shown.map((m) => viewMessage(m, runs.get(m.id), trace)), refs: await withRemoved(q, t.projectId, shown.flatMap(textsIn)),
       people: Object.fromEntries(people.map((p) => [p.id, p.n])), assistants: Object.fromEntries(bots.map((a) => [a.id, { nickname: a.nickname, colour: a.colour, removed: !!a.removedAt }])),
       made: made.map((m) => ({ id: m.id, title: m.title, at: m.at.toISOString() })), can: { text: access.can('script.translate'), script: access.can('script.edit'), notes: access.can('notes.comment') }, canSetUp: staff(access) || t.startedBy === userId, canRemoveAll: access.role === 'author', canRemoveThread: mayRemove(access, t, userId, all),
       // A little back: a write that was under way when this was read is not missed.
@@ -151,7 +175,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
   app.get('/api/projects/:id/ai-threads', auth, async (request) => withDb(async (db) => {
     const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
     const rows = await db.select().from(aiThread).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'))).orderBy(desc(aiThread.updatedAt), desc(aiThread.id));
-    return { threads: await views(db, me(request), rows) };
+    return { threads: await views(db, me(request), rows), changes: await changesIn(db, ed.id) };
   }));
 
   /** Where a cue was last mentioned in the shared threads: a message that names it, else one written while looking at it, else its newest thread. */

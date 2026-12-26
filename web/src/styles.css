@@ -1220,14 +1220,14 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .cue .xlate.todo { color: var(--alert-text, #F26A3D); }
 .cue .xlate.done { color: var(--muted); opacity: .35; } .cue .xlate.done:hover { opacity: .8; }
 .cue .xlate:disabled { cursor: default; }
-.scene, .show-removed, .removed-lost { padding-right: 36px; }
+.scene, .removed-lost { padding-right: 36px; }
 .cue > .xlate { position: absolute; right: -36px; top: 50%; transform: translateY(-50%); }
 .cue .xlate.idle { opacity: 0; } .cue .xlate.idle:hover, .cue .xlate.idle:focus-visible { opacity: .45; }
 .cue .xlate.solved { opacity: .6; filter: saturate(.5) brightness(.35); } .cue .xlate.solved:hover { opacity: .9; filter: saturate(.65) brightness(.45); }
 .xlate-mobile { display: none; }
 /* No room at the right of the cues: the mark goes beside the time, shown only when flagged or solved. */
 @media (max-width: 900px) {
-  .scene, .show-removed, .removed-lost { padding-right: 0; }
+  .scene, .removed-lost { padding-right: 0; }
   .cue > .xlate { display: none; }
   .xlate-mobile { display: inline-flex; margin-right: 4px; }
   .xlate-mobile .xlate { width: 22px; height: 22px; margin: 0; }
@@ -1476,7 +1476,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-event { display: block; width: 100%; margin: 0 0 12px; padding: 6px 10px; border-style: dashed; background: none; color: var(--muted); text-align: center; } .ai-topic.plain { border: 0; margin: 0 0 12px; padding: 0; }
 .ai-picked { display: flex; align-items: center; } .ai-picked > span { flex: 1; }
 .ai-node.top.flat { padding-left: 0; margin-top: 10px; } .ai-chat header .linklike.small { font-size: inherit; padding: 0; }
-.ai-mark svg { width: 15px; height: 15px; fill: currentColor; } .ai-mark { color: var(--muted); } .ai-mark.new { color: var(--primary); }
+.ai-mark { position: relative; } svg.assist-ic { fill: var(--primary); } .ai-mark svg { width: 19px; height: 19px; } .ai-mark.new::after { content: ""; position: absolute; top: 0; right: -1px; width: 6px; height: 6px; border-radius: 50%; background: var(--alert); }
 .cue-pick { position: absolute; left: -2px; top: 4px; z-index: 3; margin: 0; padding: 5px; } .cue-pick input { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); }
 .ai-pickbar { position: absolute; left: 50%; bottom: 16px; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 20px); padding: 8px 10px 8px 14px; border: 1px solid var(--primary); border-radius: 10px; background: var(--panel2); box-shadow: 0 8px 24px rgba(0,0,0,.5); white-space: nowrap; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .ai-chip { min-height: 38px; } }
@@ -1558,7 +1558,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-suggestions .ai-reject-box button:not(.ai-ref):not(.ai-fold) { position: absolute; right: 2px; top: 2px; bottom: 2px; width: 32px; padding: 0; border: 0; background: none; color: var(--danger); font-size: 1.15em; }
 .ai-suggestions button.ai-reject-x:not(.ai-ref):not(.ai-fold) { flex: none; width: 30px; height: 30px; padding: 0; border-radius: 50%; font-size: 1.2em; line-height: 1; color: var(--danger); border-color: var(--danger); }
 .ai-no { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); font-weight: 600; } .ai-suggestions button.ai-no:not(.ai-ref):not(.ai-fold) { padding: 2px 0; border: 0; background: none; color: var(--danger); font-size: 1em; font-weight: 600; } button.ai-no:hover:not(:disabled) { text-decoration: underline; }
-.ai-no-x { display: grid; place-items: center; width: 17px; height: 17px; border: 1px solid currentColor; border-radius: 50%; line-height: 1; font-size: 1.05em; }
+.ai-no-x { line-height: 1; }
 .ai-suggestion p.ai-why { flex-basis: 100%; padding: 5px 10px; border: 1px solid var(--danger); border-radius: 5px; font-size: 1.05em; }
 button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-height: 32px; padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; } .ai-suggestions > header .ai-fold span { display: inline; }
 .ai-caret { color: var(--primary); font-size: 1.25em; line-height: 1; transition: transform .15s; } .ai-fold[aria-expanded=true] .ai-caret { transform: rotate(90deg); }
@@ -1587,9 +1587,9 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 .cue-version-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; } .cue-version mark { background: color-mix(in srgb, var(--primary) 32%, transparent); color: inherit; border-radius: 3px; }
 .cue-version-small { margin-left: 12px; } .cue-version-group > .linklike { margin: 0 0 4px 11px; padding: 2px 0; min-height: 0; }
 /* Removed cues in their place in the script. */
-.show-removed { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin: 0 0 6px; color: var(--danger); cursor: pointer; } .writing .show-removed input[type="checkbox"] { flex: none; width: 15px; height: 15px; min-height: 0; margin: 0; padding: 0; accent-color: var(--danger); }
 .removed-cue { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin: 6px 0; padding: 9px 12px 9px 16px; border: 1px solid var(--danger); border-radius: 5px; color: var(--danger); } .removed-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; } .removed-text > div { margin: 1px 0 2px; }
-.removed-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .removed-acts button { min-height: 0; padding: 4px 10px; font-size: .88em; border-color: var(--danger); background: none; color: var(--danger); } .removed-lost { margin-top: 14px; color: var(--danger); }
+.removed-acts { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .removed-acts button { min-height: 0; padding: 4px 10px; font-size: .88em; } .removed-acts .ai-mark { padding: 4px; } .removed-acts button:not(.primary):not(.ai-mark) { border-color: var(--danger); background: none; color: var(--danger); } .removed-lost { margin-top: 14px; color: var(--danger); }
 .remove-cues { flex-wrap: wrap; } .remove-cues button { white-space: nowrap; }
 @keyframes ai-aimed { 0%, 60% { box-shadow: 0 0 0 2px var(--primary); } 100% { box-shadow: 0 0 0 2px transparent; } }
 .ai-suggestion.aimed, .ai-msg.aimed > .ai-bubble { animation: ai-aimed 2.8s ease-out; }
+.previous-versions { margin: 0 0 14px; } .previous-versions ul { display: grid; gap: 6px; max-height: 38vh; overflow: auto; margin: 6px 0 0; padding: 0; list-style: none; } .previous-versions li { padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; } .previous-versions li > .muted { display: block; margin-top: 2px; } .previous-versions mark { background: color-mix(in srgb, var(--primary) 32%, transparent); color: inherit; border-radius: 3px; }

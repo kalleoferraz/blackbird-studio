@@ -5,7 +5,7 @@
  * back to an earlier version add nothing.
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { and, asc, desc, eq, getTableColumns, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, lt, sql } from 'drizzle-orm';
 import type { MySqlTable } from 'drizzle-orm/mysql-core';
 import type { Q, Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
@@ -13,6 +13,7 @@ import { asset, assistant, character, clip, cue, cueSfx, cueVersion, generation,
 import { clearReview, insertCue, placeCue, sceneCues } from './content.js';
 import { onCueCreated } from './edition-sync.js';
 import { placeRemoved, type Gone } from '../shared/removed.js';
+import { cueName, type PartRef } from '../llm/refs.js';
 import { HttpError, notFound } from './http.js';
 
 type Row = Record<string, any>;
@@ -48,9 +49,11 @@ export async function markSuggested(tx: Tx, cueId: string, assistantId: string |
   if (v) await tx.update(cueVersion).set({ assistantId }).where(eq(cueVersion.id, v.id));
 }
 
-/** Newest first. A cue never changed since versions are kept has the one it shows. */
+/** Newest first; of a removed cue, the current one is the text it had. A cue never changed since versions are kept has the one it shows. */
 export async function versionsOf(q: Q, cueId: string): Promise<CueVersionView[]> {
-  const c = (await q.select({ text: cue.textMd, at: cue.createdAt }).from(cue).where(eq(cue.id, cueId)).limit(1))[0];
+  const kept = async () => unpack((await q.select({ d: removedCue.data }).from(removedCue).where(and(eq(removedCue.cueId, cueId), eq(removedCue.kept, true))).limit(1))[0]?.d ?? null)?.cue;
+  const there = (await q.select({ text: cue.textMd, at: cue.createdAt }).from(cue).where(eq(cue.id, cueId)).limit(1))[0], was = there ? undefined : await kept();
+  const c = there ?? (was && { text: was.textMd as string, at: new Date(was.createdAt) });
   if (!c) throw notFound();
   const rows = await q.select({ v: cueVersion, by: user.displayName, assistant: assistant.nickname }).from(cueVersion)
     .leftJoin(user, eq(user.id, cueVersion.userId)).leftJoin(assistant, eq(assistant.id, cueVersion.assistantId))
@@ -116,6 +119,14 @@ export async function removedIn(q: Q, segmentId: string): Promise<RemovedCueView
   const count = new Map<string, number>();
   for (const v of await q.select({ c: cueVersion.cueId }).from(cueVersion).where(inArray(cueVersion.cueId, gone.map((x) => x.r.cueId)))) count.set(v.c, (count.get(v.c) ?? 0) + 1);
   return gone.map(({ r, by, rows: d }) => ({ cueId: r.cueId, text: d.cue.textMd, type: d.cue.type, character: names.get(d.cue.characterId) ?? null, takes: d.clips.length, versions: Math.max(1, count.get(r.cueId) ?? 0), removedAt: r.removedAt.toISOString(), by, sceneId: r.sceneId, afterCueId: r.afterCueId, startMs: d.cue.startMs }));
+}
+
+/** Removed cues by their codes, for the texts that name them. They have no place to go to. */
+export async function removedRefs(q: Q, projectId: string, codes: string[]): Promise<Record<string, PartRef>> {
+  const rows = await q.select({ id: removedCue.cueId, data: removedCue.data }).from(removedCue).where(and(eq(removedCue.projectId, projectId), eq(removedCue.kept, true), inArray(sql`RIGHT(${removedCue.cueId}, 6)`, codes.map((c) => c.slice(-6)))));
+  const cues = rows.flatMap((r) => { const c = unpack(r.data)?.cue; return c ? [{ id: r.id, c }] : []; }), people = cues.map((x) => x.c.characterId as string | null).filter((x): x is string => !!x);
+  const names = new Map(people.length ? (await q.select({ id: character.id, name: character.name }).from(character).where(inArray(character.id, people))).map((c) => [c.id, c.name]) : []);
+  return Object.fromEntries(codes.flatMap((code) => { const x = cues.find((y) => y.id.endsWith(code)); return x ? [[code, { kind: 'cue', id: x.id, name: cueName({ type: x.c.type, who: names.get(x.c.characterId) ?? null, text: x.c.textMd }), segmentId: null, cueId: null } satisfies PartRef]] : []; }));
 }
 
 /** A row kept as JSON, as this version of the app knows it: columns that are gone are left out, dates are dates again. */
