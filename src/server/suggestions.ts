@@ -34,7 +34,8 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
   }
   const isOpen = (s: Suggestion) => s.state === 'open' || (s.state === 'applying' && Date.now() - Date.parse(s.at ?? '') > STUCK_MS);
 
-  async function reach(request: FastifyRequest) {
+  /** `also`: a state in which it may be changed besides open. */
+  async function reach(request: FastifyRequest, also?: Suggestion['state']) {
     const { id, no } = request.params as { id: string; no: string }, userId = request.account!.id;
     return withDb(async (db) => {
       const r = (await db.select({ m: aiMessage, t: aiThread }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId)).where(eq(aiMessage.id, checkId(id))).limit(1))[0];
@@ -43,7 +44,7 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
       const { access } = await assistantAccess(db, userId, r.t.projectId, r.t.editionId!), s = r.m.suggestions?.find((x) => x.no === Number(no));
       if (!s || r.m.removedAt) throw notFound();
       if (!access.can(PERMISSION[needsOf(s)])) throw new HttpError(403, 'forbidden', 'Your role does not allow this change.');
-      if (!isOpen(s)) throw new HttpError(409, 'not_open', s.state === 'invalid' ? 'This suggestion cannot be made.' : 'This suggestion was already decided.');
+      if (!isOpen(s) && s.state !== also) throw new HttpError(409, 'not_open', s.state === 'invalid' ? 'This suggestion cannot be made.' : 'This suggestion was already decided.');
       return { m: r.m, t: r.t, s, userId };
     });
   }
@@ -52,8 +53,15 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
     const given = (request.body as { reason?: unknown } | null)?.reason ?? '';
     if (typeof given !== 'string' || given.length > REJECTION_MAX) throw badRequest('invalid_request', `A reason has at most ${REJECTION_MAX} characters.`);
     const rejection = given.replace(/\s+/g, ' ').trim();
-    const { m, s, userId } = await reach(request);
-    return { suggestion: await change(m.id, s.no, (x) => { if (!isOpen(x)) throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'rejected', by: userId, at: new Date().toISOString(), ...(rejection ? { rejection } : {}) }; }) };
+    // One that is rejected already gets another reason.
+    const { m, s, userId } = await reach(request, 'rejected');
+    return { suggestion: await change(m.id, s.no, (x) => { if (!isOpen(x) && x.state !== 'rejected') throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'rejected', by: userId, at: new Date().toISOString(), rejection: rejection || undefined }; }) };
+  });
+
+  /** Takes a rejection back: the suggestion is open again. */
+  app.post('/api/ai-messages/:id/suggestions/:no/reopen', auth, async (request) => {
+    const { m, s } = await reach(request, 'rejected');
+    return { suggestion: await change(m.id, s.no, (x) => { if (!isOpen(x) && x.state !== 'rejected') throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return x.state === 'rejected' ? { state: 'open', by: null, at: null, rejection: undefined } : {}; }) };
   });
 
   app.post('/api/ai-messages/:id/suggestions/:no/accept', auth, async (request, reply) => {

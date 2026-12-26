@@ -186,7 +186,7 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   editor: CharacterDialogState; onCloseEditor: () => void; onEditorSaved: (c: Character) => void; allCharacters: Character[];
   notes: NoteItem[]; story: Story; noteFocus: NoteFocus; noteRequest: NoteRequest | null; onNotesChanged: () => void; onAssetChanged: () => void; onOpenCue: (c: FileCue) => void;
   /** A part of the script an assistant names: goes there. */
-  onOpenPart: (p: { segmentId: string; cueId: string | null }) => void; onIntegrations: () => void;
+  onOpenPart: (p: { segmentId: string; cueId: string | null; stay?: boolean }) => void; onIntegrations: () => void;
   /** On a phone: the panel the menu picked. The tab header is not shown then. */
   mobileTab?: RightTab;
   /** A file to show in the Library tab. */

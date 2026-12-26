@@ -7,23 +7,25 @@ import type { OpenPart, Refs } from './aiParts.tsx';
 import { api } from './api.ts';
 import { useAi } from './aiThreads.tsx';
 import { needsOnline, useOnline } from './offline/status.ts';
+import { useNav } from './playback.ts';
 import { undoGroup } from './undo/history.ts';
 import { errorText } from './ui.tsx';
 
 const PART: Record<string, string> = { chapter: 'chapter', segment: 'segment', scene: 'scene', cue: 'cue', note: 'note', comment: 'comment', task: 'task', speech: 'cue', sfx: 'sound cue', music: 'music cue' };
 const KIND: Record<string, string> = { speech: 'Speech', sfx: 'SFX', music: 'Music' };
+const NO = <span className="ai-no-x" aria-hidden="true">×</span>;
 export const openOnes = (m: Pick<MessageView, 'suggestions'>) => m.suggestions.filter((s) => s.state === 'open');
 
-/** Instead of the buttons while something is being rejected: why, for everyone in the thread. Enter or the arrow rejects, also without a reason; × goes back. */
-function RejectRow({ what, busy, online, onReject, onCancel }: { what: string; busy: boolean; online: boolean; onReject: (reason: string) => void; onCancel: () => void }) {
-  const [reason, setReason] = useState(''), box = useRef<HTMLInputElement>(null);
-  useEffect(() => box.current?.focus(), []);
+/** Instead of the buttons while something is being rejected: why, for everyone in the thread. Enter or the arrow rejects, also without a reason; × goes back to the buttons, for one rejected before (`was`) by taking the rejection back. */
+function RejectRow({ what, was, busy, online, onReject, onBack, onClose }: { what: string; was?: string; busy: boolean; online: boolean; onReject: (reason: string) => void; onBack: () => void; /** Escape: as it was. */ onClose: () => void }) {
+  const [reason, setReason] = useState(was ?? ''), again = was !== undefined, box = useRef<HTMLInputElement>(null);
+  useEffect(() => { const el = box.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, []);
   return (
     <form className="ai-reject" onSubmit={(e) => { e.preventDefault(); if (!busy && online) onReject(reason.trim()); }}>
-      <button type="button" className="ai-reject-x" title="Do not reject" aria-label="Do not reject" disabled={busy} onClick={onCancel}>×</button>
+      <button type="button" className="ai-reject-x" {...needsOnline(online || !again, busy)} {...(online || !again ? { title: again ? 'Take the rejection back' : 'Do not reject' } : {})} aria-label={again ? 'Take the rejection back' : 'Do not reject'} onClick={onBack}>×</button>
       <span className="ai-reject-box"><input ref={box} value={reason} maxLength={REJECTION_MAX} readOnly={busy} enterKeyHint="send" placeholder="Reason for rejection" aria-label={`Reason for rejecting ${what}`}
-        onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }} />
-        <button aria-label={`Reject ${what}`} {...needsOnline(online, busy)} {...(online ? { title: 'Reject (Enter)' } : {})}>{busy ? '…' : '↵'}</button></span>
+        onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }} />
+        <button aria-label={`Reject ${what}`} {...needsOnline(online, busy)} {...(online ? { title: again ? 'Save the reason (Enter)' : 'Reject (Enter)' } : {})}>{busy ? '…' : '↵'}</button></span>
     </form>);
 }
 
@@ -35,6 +37,19 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
   const [rejecting, setRejecting] = useState<number | 'all' | null>(null);
   const [opened, setOpened] = useState(false);
   const [error, setError] = useState<{ no: number; text: string } | null>(null);
+  const nav = useNav();
+  /** The script goes to the cue a suggestion is about, unless it is there. */
+  const focus = (s: Suggestion) => {
+    const p = refs[(s.action === 'add' ? s.created ?? s.beside : s.link).slice(1, -1)];
+    if (p?.cueId && p.segmentId && p.cueId !== nav?.store?.currentCueId()) onOpenPart({ segmentId: p.segmentId, cueId: p.cueId, stay: true });
+  };
+  // A cue that accepting added is known once the talk is read again.
+  const [added, setAdded] = useState<number | null>(null);
+  useEffect(() => {
+    const s = added === null ? undefined : m.suggestions.find((x) => x.no === added);
+    if (!s?.created || !refs[s.created.slice(1, -1)]) return;
+    setAdded(null); focus(s);
+  }, [added, m, refs]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!m.suggestions.length) return null;
   const name = (link: string): ReactNode => {
     if (/^N\d+$/.test(link)) { const by = m.suggestions.find((s) => s.newCode === link); return by ? `the new ${by.part} of suggestion ${by.no}` : link; }
@@ -47,8 +62,9 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
   const shown = (s: Suggestion, v: string) => (s.property === 'type' ? KIND[v] ?? v : v);
   const by = (s: Suggestion) => (s.by && people?.[s.by] ? ` by ${people[s.by]}` : '');
   const allowed = (s: Suggestion) => !!can?.[needsOf(s)], open = openOnes(m), mine = open.filter(allowed);
-  const send = async (list: Suggestion[], what: 'accept' | 'reject', key: number | 'all', reason = '') => {
+  const send = async (list: Suggestion[], what: 'accept' | 'reject' | 'reopen', key: number | 'all', reason = '') => {
     setBusy(key); setError(null);
+    if (what === 'accept' && list.length === 1) { if (list[0]!.action === 'add') setAdded(list[0]!.no); else if (list[0]!.action !== 'remove') focus(list[0]!); }
     const group = list.length > 1 ? undoGroup('Accepted suggestions') : undefined;
     let at = list[0]!.no;
     try { for (const s of list) { at = s.no; await api('POST', `/api/ai-messages/${m.id}/suggestions/${s.no}/${what}`, what === 'reject' ? { reason } : {}, group); } } catch (e) { setError({ no: at, text: errorText(e) }); }
@@ -64,7 +80,7 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
           {open.length < m.suggestions.length && <span className="muted">{open.length ? `${open.length} open` : 'all decided'}</span>}</button>
         {opened && (onTake ? open.length > 1 && <button type="button" {...needsOnline(online)} onClick={() => onTake()}>Take all to a thread</button>
           : mine.length > 1 && rejecting !== 'all' && <span><button type="button" disabled={!!busy || !online} onClick={() => setRejecting('all')}>Reject all</button><button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send(mine, 'accept', 'all')}>{busy === 'all' ? 'Working…' : 'Accept all'}</button></span>)}</header>
-      {opened && rejecting === 'all' && <RejectRow what={`all ${mine.length} open suggestions`} busy={busy === 'all'} online={online} onCancel={() => setRejecting(null)} onReject={(why) => void send(mine, 'reject', 'all', why)} />}
+      {opened && rejecting === 'all' && <RejectRow what={`all ${mine.length} open suggestions`} busy={busy === 'all'} online={online} onBack={() => setRejecting(null)} onClose={() => setRejecting(null)} onReject={(why) => void send(mine, 'reject', 'all', why)} />}
       {opened && m.suggestions.map((s) => (
         <article key={s.no} className={`ai-suggestion ${s.state}`}>
           <div className="ai-suggestion-head"><span className="muted ai-num">{s.no}</span><span>{head(s)}</span></div>
@@ -73,12 +89,14 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
           {(s.action === 'add' || s.action === 'edit') && <ins>{s.character && <b>{s.character}: </b>}{shown(s, s.value) || (s.part === 'scene' ? '(without a title)' : '(empty)')}</ins>}
           {error?.no === s.no && <p className="ai-problem small" role="alert">{error.text}</p>}
           <div className="ai-suggestion-foot small">
-            {s.state === 'open' ? onTake ? <button type="button" {...needsOnline(online)} onClick={() => onTake(s.no)}>Take to a thread</button> : allowed(s) ? rejecting === s.no ? <RejectRow what={`suggestion ${s.no}`} busy={busy === s.no} online={online} onCancel={() => setRejecting(null)} onReject={(why) => void send([s], 'reject', s.no, why)} /> : <>
-              <button type="button" disabled={!!busy || !online} onClick={() => setRejecting(s.no)}>Reject</button>
+            {s.state === 'open' ? onTake ? <button type="button" {...needsOnline(online)} onClick={() => onTake(s.no)}>Take to a thread</button> : allowed(s) ? rejecting === s.no ? <RejectRow what={`suggestion ${s.no}`} busy={busy === s.no} online={online} onBack={() => setRejecting(null)} onClose={() => setRejecting(null)} onReject={(why) => void send([s], 'reject', s.no, why)} /> : <>
+              <button type="button" disabled={!!busy || !online} onClick={() => { setRejecting(s.no); focus(s); }}>Reject</button>
               <button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send([s], 'accept', s.no)}>{busy === s.no ? 'Working…' : 'Accept'}</button></> : <span className="muted">Your role cannot make this change.</span>
               : s.state === 'applying' ? <span className="muted">Being made…</span> : s.state === 'invalid' ? <span className="ai-problem">{s.problem ?? 'It cannot be made.'}</span>
                 : s.state === 'accepted' ? <span className="ai-yes"><span aria-hidden="true">{'✔\uFE0E'}</span> Accepted{by(s)}</span>
-                  : s.rejection ? <p className="ai-why"><b>{REJECTION_LABEL}</b> {s.rejection}{s.by && people?.[s.by] && <span className="ai-signed">— {people[s.by] === 'you' ? 'You' : people[s.by]}</span>}</p> : <span className="muted">Rejected{by(s)}</span>}
+                  : rejecting === s.no ? <RejectRow what={`suggestion ${s.no}`} was={s.rejection ?? ''} busy={busy === s.no} online={online} onBack={() => void send([s], 'reopen', s.no)} onClose={() => setRejecting(null)} onReject={(why) => void send([s], 'reject', s.no, why)} />
+                    : <>{!onTake && allowed(s) ? <button type="button" className="ai-no" {...needsOnline(online, !!busy)} {...(online ? { title: 'Change the reason, or take the rejection back' } : {})} onClick={() => { setRejecting(s.no); focus(s); }}>{NO}Rejected{by(s)}</button> : <span className="ai-no">{NO}Rejected{by(s)}</span>}
+                      {s.rejection && <p className="ai-why"><b>{REJECTION_LABEL}</b> {s.rejection}</p>}</>}
           </div>
         </article>))}
     </section>);

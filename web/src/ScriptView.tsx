@@ -391,9 +391,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
   // A cue picked in the Library (a file's preview): open its segment, put the playhead on it and scroll to it.
   const [showing, setShowing] = useState<{ segmentId: string; cueId: string } | null>(null);
-  const showCue = (c: { segmentId: string; cueId: string }) => {
+  const showCue = (c: { segmentId: string; cueId: string }, stay = false) => {
     setShowing({ segmentId: c.segmentId, cueId: c.cueId });
-    showView('script');
+    if (!stay) showView('script');
     if (c.segmentId !== segmentId || docId) openSegment(c.segmentId);
   };
 
@@ -845,7 +845,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           onEditorSaved={() => { void loadCharacters(); void loadNotes(); reloadSegments(); }}
           folded={foldRight} onFold={isMobile ? undefined : setRightFolded}
           notes={notes} story={story} noteFocus={shownFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
-          onOpenPart={(p) => { if (p.cueId) showCue({ segmentId: p.segmentId, cueId: p.cueId }); else { showView('script'); openSegment(p.segmentId); } }} onIntegrations={() => setIntegrations(true)}
+          onOpenPart={(p) => { if (p.cueId) showCue({ segmentId: p.segmentId, cueId: p.cueId }, p.stay); else { showView('script'); openSegment(p.segmentId); } }} onIntegrations={() => setIntegrations(true)}
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
           mobileTab={isMobile && (mview === 'assistants' || mview === 'characters' || mview === 'flagged' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>

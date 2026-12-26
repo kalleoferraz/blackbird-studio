@@ -698,7 +698,6 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
           {!canText || drafting ? null : (<>
             {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
               { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
-              { label: 'Versions', disabled: !online, sub: (close: () => void) => <CueVersions cueId={cue.id} onPick={(text) => { close(); void patch({ text }); }} /> },
               ...(notes.readOnly ? [] : [{ label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) } as MenuItem]),
               ...(ai.on ? [{ label: 'Start a thread…', disabled: !online, onClick: () => ai.start({ cueIds: [cue.id], about: 'this cue' }) } as MenuItem, { label: ai.picked?.has(cue.id) ? 'Unselect for a thread' : 'Select for a thread', disabled: !online && !ai.picked?.has(cue.id), onClick: () => ai.pick(cue.id) } as MenuItem] : []),
               ...(canFlag ? [{ label: review ? `Flag: ${REVIEW_LABEL[review]}` : 'Flag to review', sub: (close: () => void) => <MenuList items={markItems} onDone={close} /> } as MenuItem] : []),
@@ -713,6 +712,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
                 { label: 'To previous scene', disabled: !move.prevScene, onClick: () => move.prevScene?.() },
                 { label: 'To next scene', onClick: () => void move.nextScene() },
               ]} /> } as MenuItem] : []),
+              { label: 'Versions', disabled: !online, sub: (close: () => void) => <CueVersions cueId={cue.id} onPick={(text) => { close(); void patch({ text }); }} /> },
               ...(readOnly ? [] : ['sep' as const, { label: 'Remove cue…', danger: true, onClick: askDelete } as MenuItem]),
             ]}>⋯</MenuButton>}
             {removingCue && <RemoveCuesDialog n={1} onRemove={(forever) => call('DELETE', `/api/cues/${cue.id}${forever ? '?forever=1' : ''}`)} onClose={() => setRemovingCue(false)} />}

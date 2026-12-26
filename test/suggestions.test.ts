@@ -110,6 +110,13 @@ describe('suggestions', () => {
     assert.equal((await no('x'.repeat(1001))).status, 400);
     assert.deepEqual(((x) => [x.state, x.rejection])((await no(' Perde o\n ritmo. ')).body.suggestion), ['rejected', 'Perde o ritmo.']);
     assert.equal((await p.call('rui', 'GET', `/api/ai-threads/${thread}`)).body.messages.at(-1).suggestions[0].rejection, 'Perde o ritmo.');
+    // Taken back, it is open as before; rejected again, it can get another reason. One accepted cannot be rejected.
+    assert.equal((await decide('rui', m.id, 2, 'reopen')).status, 403);
+    assert.deepEqual(((x) => [x.state, x.by, x.rejection])((await decide('ann', m.id, 2, 'reopen')).body.suggestion), ['open', null, undefined]);
+    await no('Outra.');
+    assert.equal((await no('Perde o ritmo.')).body.suggestion.rejection, 'Perde o ritmo.');
+    const first = (await p.call('ann', 'GET', `/api/ai-threads/${thread}`)).body.messages.find((x: any) => x.suggestions[0]?.no === 1);
+    for (const what of ['reject', 'reopen']) assert.equal((await decide('ann', first.id, 1, what)).status, 409);
     assert.deepEqual(await cues(), [['Mudei.']]);
   });
   it('can build on one another, and add, move and remove every kind of part', async () => {

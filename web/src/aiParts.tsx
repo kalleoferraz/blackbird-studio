@@ -14,7 +14,8 @@ import { PartLinks, renderMd } from './md.tsx';
 import { useNav, useStoreValue } from './playback.ts';
 import type { Story } from './types.ts';
 
-export type OpenPart = (p: { segmentId: string; cueId: string | null }) => void;
+/** `stay`: the script goes there, but on a phone this panel stays in front. */
+export type OpenPart = (p: { segmentId: string; cueId: string | null; stay?: boolean }) => void;
 export type Refs = Record<string, PartRef>;
 export const Dot = ({ colour }: { colour: string }) => <span className="ai-dot" style={{ background: colour }} aria-hidden="true" />;
 export const LeadIcon = () => <svg className="ai-crown" viewBox="0 0 16 13" role="img" aria-label="Lead"><path d="M1 2.500l3.700 3L8 .8l3.300 4.700 3.700-3L13.600 12H2.400z" /></svg>;
