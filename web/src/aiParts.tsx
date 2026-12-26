@@ -1,5 +1,5 @@
 // Pieces shared by the private chat and the shared threads: balloons' text and footers, what a prompt reads, amounts.
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CURRENCIES, formatMoney, formatSum, type Currency } from '../../src/shared/llm.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { PartRef } from '../../src/llm/refs.ts';
@@ -13,14 +13,40 @@ export const Dot = ({ colour }: { colour: string }) => <span className="ai-dot" 
 export const LeadIcon = () => <svg className="ai-crown" viewBox="0 0 16 13" role="img" aria-label="Lead"><path d="M1 2.500l3.700 3L8 .8l3.300 4.700 3.700-3L13.600 12H2.400z" /></svg>;
 export const pending = (m: Pick<MessageView, 'state'>) => m.state === 'waiting' || m.state === 'running';
 
+/** Asked, but no word of the answer is there yet: a balloon of its own shows instead (Loading). */
+export const silent = (m: Pick<MessageView, 'state' | 'text' | 'kind'>) => m.kind === 'assistant' && pending(m) && !m.text;
+/** The balloon that stands for an answer until its first words come; then it goes, and the answer's own balloon takes its place. */
+export function Loading({ name, colour, by, lead, others, onStop }: { name: string; colour: string; /** Names it above the balloon (not in a private chat). */ by?: boolean; lead?: boolean; /** The lead, while the others still answer. */ others?: boolean; onStop?: () => void }) {
+  const [stopping, setStopping] = useState(false);
+  const what = stopping ? 'Stopping…' : others ? 'Waiting for the others…' : '';
+  return (
+    <article className="ai-msg assistant loading" style={{ '--c': colour } as CSSProperties} role="status" aria-label={what || `${name} is answering`}>
+      {by && <div className="ai-by small"><Dot colour={colour} /><b>{name}</b>{lead && <LeadIcon />}</div>}
+      <div className="ai-bubble"><span className="ai-dots" aria-hidden="true"><i /><i /><i /></span>{what && <span className="small muted">{what}</span>}</div>
+      {onStop && !stopping && <div className="ai-foot small muted"><button type="button" className="linklike" onClick={() => { setStopping(true); onStop(); }}>Stop</button></div>}
+    </article>);
+}
+
 /** An assistant's words, with the parts of the script it names as buttons. */
-export function AnswerText({ m, refs, onOpenPart, waiting = 'Waiting…' }: { m: MessageView; refs: Refs; onOpenPart: OpenPart; waiting?: string }) {
+export function AnswerText({ m, refs, onOpenPart }: { m: MessageView; refs: Refs; onOpenPart: OpenPart }) {
   const link = (code: string): ReactNode => {
     const p = refs[code];
     if (!p) return pending(m) ? <span className="muted">[…]</span> : `[${code}]`;
     return <button type="button" className={`ai-ref ${p.kind}`} title={`Go to this ${p.kind}`} disabled={!p.segmentId} onClick={() => onOpenPart({ segmentId: p.segmentId!, cueId: p.cueId })}>{p.name}</button>;
   };
-  return <PartLinks.Provider value={link}><div className="ai-text">{m.text ? renderMd(m.text) : pending(m) ? <span className="ai-thinking">{m.state === 'waiting' ? waiting : 'Thinking…'}</span> : null}</div></PartLinks.Provider>;
+  return <PartLinks.Provider value={link}><div className="ai-text">{renderMd(m.text)}</div></PartLinks.Provider>;
+}
+
+/** What an answer cost and what for; how many tokens each part was stands in the tooltip. */
+function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
+  const c = u.parts, n = (x: number) => x.toLocaleString(), money = (x: number) => formatMoney(x, u.currency), of = (x: number | undefined) => (x === undefined ? '' : `, ${money(x)}`);
+  const lines = [u.model, `Read from the cache: ${n(u.cached)} tokens${of(c?.cacheRead)}`, `Written to the cache: ${n(u.cacheWrite)} tokens${of(c?.cacheWrite)}`,
+    `Other input: ${n(u.input - u.cached - u.cacheWrite)} tokens${of(c?.input)}`, `Output: ${n(u.output)} tokens${of(c?.output)}`, ...(u.guessed ? ['Estimated: the answer was cut off'] : [])];
+  return (
+    <span className="ai-cost" title={lines.join('\n')}>
+      {c && [['Cache', c.cacheRead + c.cacheWrite] as const, ['Input', c.input] as const, ['Output', c.output] as const, ...(c.webSearch > 0 ? [['Search', c.webSearch] as const] : [])].map(([k, v]) => <span key={k}>{k} {money(v)}</span>)}
+      <b>{u.guessed ? 'about ' : ''}{money(u.cost)}</b>
+    </span>);
 }
 
 export function Foot({ m, onStop, onRetry }: { m: MessageView; onStop?: () => void; onRetry?: () => void }) {
@@ -34,7 +60,7 @@ export function Foot({ m, onStop, onRetry }: { m: MessageView; onStop?: () => vo
     <div className="ai-foot small muted">
       {why && <span className={m.state === 'done' || m.state === 'stopped' ? '' : 'ai-problem'}>{why}</span>}
       {m.state !== 'done' && !m.movedAt && onRetry && <button type="button" className="linklike" onClick={onRetry}>Try again</button>}
-      {u && <span className="ai-num" title={`${u.model}: ${u.input.toLocaleString()} tokens read (${u.cached.toLocaleString()} from the cache), ${u.output.toLocaleString()} written${u.guessed ? '. Estimated: the answer was cut off' : ''}`}>{u.guessed ? 'about ' : ''}{formatMoney(u.cost, u.currency)}</span>}
+      {u && <Cost u={u} />}
     </div>);
 }
 

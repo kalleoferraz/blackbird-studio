@@ -35,7 +35,7 @@ export interface ThreadPage {
   thread: ThreadView; messages: MessageView[]; refs: Awaited<ReturnType<typeof partRefs>>;
   /** Everyone who wrote here, gone ones included. */
   people: Record<string, string>; assistants: Record<string, { nickname: string; colour: string; removed: boolean }>;
-  made: { id: string; title: string | null; at: string }[]; canSetUp: boolean; canRemoveAll: boolean; now: string;
+  made: { id: string; title: string | null; at: string }[]; canSetUp: boolean; canRemoveAll: boolean; /** The whole thread, with everyone's words. */ canRemoveThread: boolean; now: string;
 }
 export interface ThreadEstimate { each: (Estimate & { assistantId: string })[]; totals: { currency: Currency; low: number; high: number }[] }
 
@@ -96,7 +96,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     return {
       thread: { ...view, unread: 0 }, messages: shown.map((m) => viewMessage(m, runs.get(m.id))), refs: await partRefs(q, t.projectId, shown.map((m) => m.text)),
       people: Object.fromEntries(people.map((p) => [p.id, p.n])), assistants: Object.fromEntries(bots.map((a) => [a.id, { nickname: a.nickname, colour: a.colour, removed: !!a.removedAt }])),
-      made: made.map((m) => ({ id: m.id, title: m.title, at: m.at.toISOString() })), canSetUp: staff(access) || t.startedBy === userId, canRemoveAll: access.role === 'author',
+      made: made.map((m) => ({ id: m.id, title: m.title, at: m.at.toISOString() })), canSetUp: staff(access) || t.startedBy === userId, canRemoveAll: access.role === 'author', canRemoveThread: mayRemove(access, t, userId, all),
       // A little back: a write that was under way when this was read is not missed.
       now: new Date(now.getTime() - 3000).toISOString(),
     };
@@ -216,6 +216,21 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       if (Object.keys(set).length) await tx.update(aiThread).set({ ...set, updatedAt: t.updatedAt }).where(eq(aiThread.id, id));
     });
     return withDb((db) => page(db, userId, id));
+  });
+
+  // Authors remove any thread; whoever started one, as long as nobody else has written in it. What it cost stays recorded.
+  const mayRemove = (access: Access, t: ThreadRow, userId: string, messages: { kind: string; userId: string | null }[]) =>
+    access.role === 'author' || (t.startedBy === userId && messages.every((m) => m.kind !== 'user' || m.userId === userId));
+  app.delete('/api/ai-threads/:id', auth, async (request) => {
+    const id = idOf(request), userId = me(request);
+    await inTransaction(async (tx) => {
+      const { t, access } = await reach(tx, userId, id);
+      await tx.select({ id: aiThread.id }).from(aiThread).where(eq(aiThread.id, id)).for('update');
+      if (!mayRemove(access, t, userId, await messagesOf(tx, id))) throw new HttpError(403, 'forbidden', 'Authors remove a thread, or whoever started it while nobody else has written in it.');
+      if (await busy(tx, id)) throw new HttpError(409, 'thread_busy', 'The assistants are still answering here. Stop them first.');
+      await tx.delete(aiThread).where(eq(aiThread.id, id));
+    });
+    return { ok: true };
   });
 
   app.post('/api/ai-threads/:id/messages', write, async (request, reply) => {

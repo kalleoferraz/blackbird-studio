@@ -13,7 +13,7 @@ import { api } from './api.ts';
 import { editionParam } from './edition.ts';
 import { FolderIcon, LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './icons.tsx';
 import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
-import { AnswerText, Dot, Foot, pending, rangeText, spentOn, useReads, useTail, type OpenPart, type Refs } from './aiParts.tsx';
+import { AnswerText, Dot, Foot, Loading, pending, silent, rangeText, spentOn, useReads, useTail, type OpenPart, type Refs } from './aiParts.tsx';
 import { useAi, type ThreadSeed } from './aiThreads.tsx';
 import { UsageDialog } from './AiUsage.tsx';
 import { useOnline } from './offline/status.ts';
@@ -234,7 +234,8 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
   const [text, setText] = useLocalState(`rs.aiDraft.${assistant.id}`, '');
   const [withCue, setWithCue] = useLocalState('rs.aiCue', true);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
-  const [sending, setSending] = useState(false);
+  // What is on its way to the server: it shows at once, with a loading balloon.
+  const [sending, setSending] = useState('');
   const [picked, setPicked] = useState<string[] | null>(null);
   const online = useOnline(), mobile = useIsMobile(), ai = useAi(), tail = useTail();
   const { context, cueId, control } = useReads(story);
@@ -270,15 +271,15 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
     return () => { gone = true; window.clearTimeout(t); };
   }, [text, contextKey, count, !!writing, online, !!data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useLayoutEffect(() => { tail.follow(); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { tail.follow(); }, [data, sending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (fn: () => Promise<ChatData>) => { try { tail.stick(); const next = await fn(); setData((d) => ({ ...next, threads: next.threads.length ? next.threads : d?.threads ?? [] })); return true; } catch (e) { setError(errorText(e)); return false; } };
   const send = async () => {
     const t = text.trim();
     if (!t || sending || writing || !online || assistant.problem) return;
-    setSending(true);
+    tail.stick(); setSending(t);
     if (await act(() => api('POST', url, { text: t, context, focusCueId: withCue && cueId ? cueId : undefined, ...edition() }))) setText('');
-    setSending(false);
+    setSending('');
   };
   const spent = spentOn(data?.messages ?? []);
   const items = [...(data?.messages ?? []).map((m) => ({ ...m, event: false as const })), ...(data?.threads ?? []).map((t) => ({ ...t, event: true as const }))].sort((a, b) => a.at.localeCompare(b.at));
@@ -291,24 +292,27 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
         <MenuButton className="more show" title="Chat" items={[{ label: 'New thread from messages…', disabled: !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
       </header>
       <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
-        {data && !data.messages.length && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take messages to a thread.</p>}
+        {data && !data.messages.length && !sending && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take messages to a thread.</p>}
         {items.map((m) => {
           if (m.event) return <button key={m.id} type="button" className="ai-event small" onClick={() => ai.open(m.id)}>Thread: {m.title || 'open it'}</button>;
           if (m.kind === 'topic') return <div key={m.id} className="ai-topic">New topic: {assistant.nickname} no longer reads what is above</div>;
+          const stop = () => void api('POST', `/api/ai-messages/${m.id}/stop`, {}).catch((e) => setError(errorText(e)));
+          if (silent(m)) return <Loading key={`${m.id}:loading`} name={assistant.nickname} colour={assistant.colour} onStop={picked ? undefined : stop} />;
           const chosen = picked?.includes(m.id);
           return (
             <article key={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" /></div>}
-              <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />}</div>
-              {m.kind === 'assistant' && !picked && <Foot m={m} onStop={() => void api('POST', `/api/ai-messages/${m.id}/stop`, {}).catch((e) => setError(errorText(e)))} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
+              {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />}</div>}
+              {m.kind === 'assistant' && !picked && <Foot m={m} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
             </article>);
         })}
+        {sending && <><article className="ai-msg user mine"><div className="ai-bubble"><div className="ai-text said">{sending}</div></div></article><Loading name={assistant.nickname} colour={assistant.colour} /></>}
       </div>
       {picked ? <PickedBar n={picked.length} onCancel={() => setPicked(null)} onStart={() => { const ids = data!.messages.filter((m) => picked.includes(m.id)).map((m) => m.id); setPicked(null); ai.start({ messageIds: ids, assistantIds: [assistant.id], about: `${ids.length} message${ids.length === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} /> : (
       <form className="ai-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Message text={error} onClose={() => setError('')} />
         {assistant.problem ? <p className="ai-problem small">{assistant.problem}</p> : !online ? <p className="muted small">The assistants need a connection to the server.</p> : null}
-        <textarea rows={3} maxLength={30000} value={text} aria-label={`Message to ${assistant.nickname}`} placeholder={`Message to ${assistant.nickname}`} onChange={(e) => setText(e.target.value)}
+        <textarea rows={3} maxLength={30000} value={sending ? '' : text} readOnly={!!sending} aria-label={`Message to ${assistant.nickname}`} placeholder={`Message to ${assistant.nickname}`} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="ai-options small">
           {control}
@@ -318,7 +322,7 @@ function Chat({ assistant, projectId, story, onBack, onOpenPart }: { assistant: 
           <span className={'small ' + (estimate?.tooLong ? 'ai-problem' : 'muted')} title={estimate ? `About ${estimate.input.toLocaleString()} tokens to read` : undefined}>
             {estimate ? estimate.tooLong ? 'Too much to read for this model: choose less.' : rangeText([estimate]) : ''}</span>
           <button type="button" className="linklike small" title={`${assistant.nickname} stops reading what was said so far; you still can`} disabled={!!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic'} onClick={() => void act(() => api('POST', `${url}/topic`, {}))}>New topic</button>
-          <button className="primary" disabled={!text.trim() || sending || !!writing || !online || !!assistant.problem}>Send</button>
+          <button className="primary" disabled={!text.trim() || !!sending || !!writing || !online || !!assistant.problem}>Send</button>
         </div>
       </form>)}
     </div>);

@@ -1,4 +1,5 @@
 import type { ReviewInfo } from '../shared/review.js';
+import type { CostParts } from '../shared/llm.js';
 /**
  * Blackbird Script Studio: Drizzle schema (MySQL).
  *
@@ -869,6 +870,7 @@ export const aiRun = mysqlTable(
     webSearches: int('web_searches', { unsigned: true }),
     currency: asciiVarchar('currency', { length: 3 }),
     cost: decimal('cost', { precision: 16, scale: 8, mode: 'number' }),
+    costParts: json('cost_parts').$type<CostParts>(), // what the cost is made of; null: not known (before 2026-12-26)
     guessed: boolean('guessed').notNull().default(false), // the answer was cut off, so its use and cost are our estimate
     claimedBy: varchar('claimed_by', { length: 80 }),
     claimedAt: ts('claimed_at'),

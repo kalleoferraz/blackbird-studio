@@ -8,7 +8,7 @@ import { resolveEdition } from '../server/editions.js';
 import { HttpError } from '../server/http.js';
 import { listModels } from '../server/models.js';
 import { getUserSetting } from '../settings/settings.js';
-import { chargedUsage, costOf, type LlmProviderId, type Price, type Usage } from '../shared/llm.js';
+import { chargedUsage, costOf, costParts, shareOut, type CostParts, type LlmProviderId, type Price, type Usage } from '../shared/llm.js';
 import { sharedPrompt } from './shared.js';
 import { loadStory, roughTokens, systemFor, systemTokens, turnsOf } from './context.js';
 import { llmClient } from './index.js';
@@ -133,7 +133,7 @@ async function answer(run: Run, stop: AbortController, log?: Log): Promise<void>
       cacheKey: `${run.projectId}`, signal: stop.signal, onText: (piece) => { text += piece; },
     });
     const usage = chargedUsage(run.provider, p.price, a.usage);
-    const cost = a.charged ? { currency: a.charged.currency, cost: a.charged.amount } : { currency: p.price.currency, cost: costOf(p.price, usage) };
+    const cost = a.charged ? { currency: a.charged.currency, cost: a.charged.amount, costParts: shareOut(a.charged.amount, costParts(p.price, usage)) } : { currency: p.price.currency, cost: costOf(p.price, usage), costParts: costParts(p.price, usage) };
     await finish(run, 'done', a.text, { ...usage, ...cost, guessed: false }, a.stop === 'length' || a.stop === 'refused' ? a.stop : null, null);
   } catch (e) {
     const stopped = stop.signal.aborted;
@@ -141,12 +141,12 @@ async function answer(run: Run, stop: AbortController, log?: Log): Promise<void>
     // What was cut off after it began is charged by the provider, which no longer tells how much.
     const began = asked && prepared && (stopped || text.length > 0);
     const guess: Usage | null = began ? { input: Math.round(prepared!.rough * await correction(run.modelId).catch(() => 1)), cached: 0, cacheWrite: 0, output: roughTokens(text), reasoning: null, webSearches: 0 } : null;
-    await finish(run, stopped ? 'stopped' : 'failed', text, guess && { ...guess, currency: prepared!.price.currency, cost: costOf(prepared!.price, guess), guessed: true }, null,
+    await finish(run, stopped ? 'stopped' : 'failed', text, guess && { ...guess, currency: prepared!.price.currency, cost: costOf(prepared!.price, guess), costParts: costParts(prepared!.price, guess), guessed: true }, null,
       stopped ? null : e instanceof HttpError ? e.message : 'Something went wrong on the server.').catch((err) => log?.error({ err, run: run.id }, 'An answer could not be saved'));
   } finally { if (beat) clearInterval(beat); }
 }
 
-async function finish(run: Run, state: EndState, text: string, used: (Usage & { currency: string; cost: number; guessed: boolean }) | null, ending: string | null, error: string | null): Promise<void> {
+async function finish(run: Run, state: EndState, text: string, used: (Usage & { currency: string; cost: number; costParts: CostParts | null; guessed: boolean }) | null, ending: string | null, error: string | null): Promise<void> {
   const now = new Date();
   await inTransaction(async (tx) => {
     // Given up as lost meanwhile: that stands, but what it cost is still recorded.

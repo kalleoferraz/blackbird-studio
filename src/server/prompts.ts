@@ -5,7 +5,7 @@ import { roughTokens } from '../llm/context.js';
 import { MAX_OUTPUT, correction } from '../llm/jobs.js';
 import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
-import { CURRENCIES, costOf, formatMoney, type Currency, type Price } from '../shared/llm.js';
+import { CURRENCIES, costOf, formatMoney, type CostParts, type Currency, type Price } from '../shared/llm.js';
 import { checkId, projectOf } from './access.js';
 import { readiness, type AssistantRow } from './assistants.js';
 import { HttpError, asBody, badRequest, notFound } from './http.js';
@@ -22,7 +22,7 @@ export interface MessageView {
   /** Taken from another talk, where it was written then and its cost is counted. */
   movedAt: string | null; removed: boolean;
   /** What the answer used and cost, once known. `guessed`: it was cut off, so this is an estimate. */
-  used: { model: string; input: number; cached: number; output: number; currency: Currency; cost: number; guessed: boolean } | null;
+  used: { model: string; input: number; cached: number; cacheWrite: number; output: number; currency: Currency; cost: number; parts: CostParts | null; guessed: boolean } | null;
 }
 export const TEXT_MAX = 30_000;
 
@@ -30,7 +30,7 @@ export function viewMessage(m: MessageRow, r: RunRow | undefined): MessageView {
   return {
     id: m.id, kind: m.kind, text: m.text, focusCueId: m.focusCueId, state: m.state, ending: m.ending, error: m.error, at: m.createdAt.toISOString(),
     userId: m.userId, assistantId: m.assistantId, promptId: m.promptId, asLead: m.asLead, movedAt: m.movedAt?.toISOString() ?? null, removed: !!m.removedAt,
-    used: r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, output: r.output ?? 0, currency: r.currency as Currency, cost: r.cost, guessed: r.guessed } : null,
+    used: r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, cacheWrite: r.cacheWrite ?? 0, output: r.output ?? 0, currency: r.currency as Currency, cost: r.cost, parts: r.costParts, guessed: r.guessed } : null,
   };
 }
 export const messagesOf = (q: Q, threadId: string) => q.select().from(aiMessage).where(eq(aiMessage.threadId, threadId)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));

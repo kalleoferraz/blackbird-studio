@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSPro
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { ThreadEstimate, ThreadPage as Page, ThreadView } from '../../src/server/threads.ts';
-import { AnswerText, Dot, Foot, LeadIcon, pending, rangeText, spentOn, useReads, useTail, type OpenPart } from './aiParts.tsx';
+import { AnswerText, Dot, Foot, LeadIcon, Loading, pending, silent, rangeText, spentOn, useReads, useTail, type OpenPart } from './aiParts.tsx';
 import { ThreadMark, threadName, useAi, type ThreadSeed } from './aiThreads.tsx';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
@@ -101,9 +101,11 @@ export function ThreadPane({ id, projectId, meId, story, assistants, onBack, onO
   const [text, setText] = useLocalState(`rs.aiDraft.${id}`, '');
   const [asked, setAsked] = useState<string[] | null>(null);
   const [withCue, setWithCue] = useLocalState('rs.aiCue', true);
-  const [sending, setSending] = useState(false);
+  // What is on its way to the server: it shows at once, with a loading balloon for each assistant asked.
+  const [sending, setSending] = useState<{ text: string; to: string[] } | null>(null);
   const [settings, setSettings] = useState<Setup | null>(null);
   const [removing, setRemoving] = useState<MessageView | null>(null);
+  const [removingAll, setRemovingAll] = useState(false);
   const [picked, setPicked] = useState<string[] | null>(null);
   const { context, cueId, control } = useReads(story);
   const online = useOnline(), mobile = useIsMobile(), tail = useTail();
@@ -126,12 +128,12 @@ export function ThreadPane({ id, projectId, meId, story, assistants, onBack, onO
     const t = window.setTimeout(async function again(): Promise<void> {
       if (over) return;
       if (document.hidden || !online) { window.setTimeout(() => void again(), 3000); return; }
-      try { const p = await api<Page>('GET', `${url}?since=${encodeURIComponent(since)}`); if (!over) take(p, false); } catch { if (!over) window.setTimeout(() => void again(), 5000); }
+      try { const p = await api<Page>('GET', `${url}?since=${encodeURIComponent(since)}`); if (!over) take(p, false); } catch (e) { if (!over && (e as { status?: number }).status === 404) { setGone('This thread was removed.'); reload(); } else if (!over) window.setTimeout(() => void again(), 5000); }
     }, answering ? 900 : 6000);
     return () => { over = true; window.clearTimeout(t); };
-  }, [since, answering, url, take, online]);
+  }, [since, answering, url, take, online, reload]);
   useEffect(() => { if (page && !answering) reload(); }, [answering]); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { tail.follow(); }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { tail.follow(); }, [page, sending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (fn: () => Promise<unknown>, stick = false): Promise<boolean> => { try { if (stick) tail.stick(); const p = await fn(); if (p && (p as Page).thread) take(p as Page); return true; } catch (e) { setError(errorText(e)); return false; } };
   // Asked next: whoever was asked last here, at first the whole team; the person's own choice goes before both.
@@ -143,9 +145,9 @@ export function ThreadPane({ id, projectId, meId, story, assistants, onBack, onO
   const send = async () => {
     const t = text.trim();
     if (!t || sending || !online || (to.length > 0 && (answering || broken))) return;
-    setSending(true);
+    tail.stick(); setSending({ text: t, to });
     if (await act(() => api('POST', `${url}/messages`, { text: t, to, context, focusCueId: withCue && cueId ? cueId : undefined }), true)) { setText(''); ai.reload(); }
-    setSending(false);
+    setSending(null);
   };
   const events = useMemo(() => (page?.made ?? []).map((m) => ({ ...m, event: true as const })), [page?.made]);
   if (gone) return <div className="panel-body"><p className="muted">{gone}</p><button type="button" onClick={onBack}>Back</button></div>;
@@ -156,8 +158,9 @@ export function ThreadPane({ id, projectId, meId, story, assistants, onBack, onO
   const team = assistants.filter((a) => t.assistantIds.includes(a.id)), others = assistants.filter((a) => !t.assistantIds.includes(a.id));
   const flip = (x: string) => setAsked(to.includes(x) ? to.filter((y) => y !== x) : [...to, x]);
   const menu: MenuItem[] = [
-    ...(page.canSetUp ? [{ label: 'Name, assistants, lead…', onClick: () => setSettings({ title: t.title ?? '', assistantIds: t.assistantIds, leadId: t.leadId, prompt: t.prompt ?? '' }) } as MenuItem] : []),
-    { label: 'New thread from messages…', onClick: () => setPicked([]) },
+    ...(page.canSetUp ? [{ label: 'Thread settings', onClick: () => setSettings({ title: t.title ?? '', assistantIds: t.assistantIds, leadId: t.leadId, prompt: t.prompt ?? '' }) } as MenuItem] : []),
+    { label: 'Fork thread', onClick: () => setPicked([]) },
+    ...(page.canRemoveThread ? ['sep' as const, { label: 'Remove', danger: true, disabled: answering, hint: answering ? 'still answering' : undefined, onClick: () => setRemovingAll(true) }] : []),
   ];
   const items = [...page.messages.map((m) => ({ ...m, event: false as const })), ...events].sort((a, b) => a.at.localeCompare(b.at));
   return (
@@ -176,6 +179,8 @@ export function ThreadPane({ id, projectId, meId, story, assistants, onBack, onO
           const bot = m.assistantId ? page.assistants[m.assistantId] : undefined, mine = m.kind === 'user' && m.userId === meId;
           const who = bot ? bot.nickname : m.kind === 'user' ? (mine ? 'You' : page.people[m.userId ?? ''] ?? 'Someone who left') : 'Assistant';
           if (m.removed) return <div key={m.id} className="ai-topic plain">A message by {who === 'You' ? 'you' : who} was removed</div>;
+          const stop = canStop(m) ? () => void act(() => api('POST', `/api/ai-messages/${m.id}/stop`, {})) : undefined;
+          if (silent(m)) return <Loading key={`${m.id}:loading`} name={who} colour={bot?.colour ?? '#8a7d76'} by lead={m.asLead} others={m.asLead && m.state === 'waiting'} onStop={picked ? undefined : stop} />;
           const chosen = picked?.includes(m.id);
           return (
             <article key={m.id} className={`ai-msg ${m.kind}${mine ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} style={bot ? ({ '--c': bot.colour } as CSSProperties) : undefined}
@@ -184,12 +189,16 @@ export function ThreadPane({ id, projectId, meId, story, assistants, onBack, onO
                 {picked && <input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" />}
                 {bot && <Dot colour={bot.colour} />}<b>{who}</b>{m.asLead && <LeadIcon />}<span className="muted" title={formatDateTime(m.movedAt ?? m.at)}>{ago(m.movedAt ?? m.at)}</span>
                 {!picked && !pending(m) && canRemove(m) && <MenuButton className="more show" title="Message" items={[{ label: 'Remove…', danger: true, onClick: () => setRemoving(m) }]}>⋯</MenuButton>}</div>
-              <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div>
-                : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} waiting={m.asLead ? 'Waiting for the others…' : 'Waiting…'} />}</div>
-              {m.kind === 'assistant' && !picked && <Foot m={m} onStop={canStop(m) ? () => void act(() => api('POST', `/api/ai-messages/${m.id}/stop`, {})) : undefined}
+              {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />}</div>}
+              {m.kind === 'assistant' && !picked && <Foot m={m} onStop={stop}
                 onRetry={answering || bot?.removed ? undefined : () => void act(async () => { await api('POST', `/api/ai-messages/${m.id}/retry`, {}); return api('GET', url); }, true)} />}
             </article>);
         })}
+        {sending && <>
+          <article className="ai-msg user mine"><div className="ai-by small"><b>You</b></div><div className="ai-bubble"><div className="ai-text said">{sending.text}</div></div></article>
+          {/* The lead answers last, as it will stand once the server has it. */}
+          {[...sending.to].sort((a, b) => Number(a === t.leadId) - Number(b === t.leadId)).map((x) => { const a = assistants.find((y) => y.id === x)!, lead = x === t.leadId && sending.to.length > 1; return <Loading key={x} name={a.nickname} colour={a.colour} by lead={lead} others={lead} />; })}
+        </>}
       </div>
       {picked ? <PickedBar n={picked.length} onCancel={() => setPicked(null)} onStart={() => { const ids = page.messages.filter((m) => picked.includes(m.id)).map((m) => m.id); setPicked(null); ai.start({ messageIds: ids, assistantIds: t.assistantIds, about: plural(ids.length, 'message') }); }} /> : (
       <form className="ai-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
@@ -199,16 +208,18 @@ export function ThreadPane({ id, projectId, meId, story, assistants, onBack, onO
         <div className="ai-chips" role="group" aria-label="Who answers">{team.map((a) => <Chip key={a.id} a={a} lead={a.id === t.leadId} on={to.includes(a.id)} onClick={() => flip(a.id)} />)}
           {others.filter((a) => to.includes(a.id)).map((a) => <Chip key={a.id} a={a} on onClick={() => flip(a.id)} />)}
           {others.some((a) => !to.includes(a.id)) && <MenuButton className="ai-chip" title="Invite another assistant" items={others.filter((a) => !to.includes(a.id)).map((a) => ({ label: a.nickname, hint: a.model?.name, onClick: () => flip(a.id) }))}>+</MenuButton>}</div>
-        <textarea rows={3} maxLength={30000} value={text} aria-label="Message to the thread" placeholder={to.length ? 'Ask, or say what should change' : 'Write a comment for everyone here'} onChange={(e) => setText(e.target.value)}
+        <textarea rows={3} maxLength={30000} value={sending ? '' : text} readOnly={!!sending} aria-label="Message to the thread" placeholder={to.length ? 'Ask, or say what should change' : 'Write a comment for everyone here'} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         {to.length > 0 && <div className="ai-options small">{control}<label title="Tells the assistants which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> Current cue</label></div>}
         <div className="ai-send"><span className="small muted" title={estimate.each.map((x) => `${assistants.find((a) => a.id === x.assistantId)?.nickname}: ${rangeText([x])}`).join('\n') || undefined}>{to.length ? (answering ? 'You can send a comment meanwhile: choose nobody.' : estimate.text) : 'A comment costs nothing.'}</span>
-          <button className="primary" disabled={!text.trim() || sending || !online || (to.length > 0 && (answering || !!broken))}>{to.length ? `Ask ${to.length === 1 ? assistants.find((a) => a.id === to[0])!.nickname : to.length}` : 'Comment'}</button></div>
+          <button className="primary" disabled={!text.trim() || !!sending || !online || (to.length > 0 && (answering || !!broken))}>{to.length ? `Ask ${to.length === 1 ? assistants.find((a) => a.id === to[0])!.nickname : to.length}` : 'Comment'}</button></div>
       </form>)}
-      {settings && <Dialog title="This thread" wide onClose={() => setSettings(null)}>
+      {settings && <Dialog title="Thread settings" wide onClose={() => setSettings(null)}>
         <form className="ai-form" onSubmit={(e) => { e.preventDefault(); void act(() => api('PATCH', url, settings)).then((ok) => { if (ok) { setSettings(null); setAsked(null); ai.reload(); } }); }}>
           <SetupFields value={settings} onChange={setSettings} assistants={assistants} />
           <div className="row end"><button type="button" onClick={() => setSettings(null)}>Cancel</button><button className="primary">Save</button></div></form></Dialog>}
+      {removingAll && <Confirm title="Remove thread" danger confirmLabel="Remove" message={`Remove "${threadName(t)}" with ${plural(page.messages.length, 'message')} for everyone? Threads forked from it stay. This cannot be undone.`}
+        onConfirm={async () => { try { await api('DELETE', url); ai.reload(); onBack(); } catch (e) { setError(errorText(e)); } }} onClose={() => setRemovingAll(false)} />}
       {removing && <Confirm title="Remove message" danger confirmLabel="Remove" message="Remove this message for everyone? A trace stays, and the assistants no longer read it. This cannot be undone."
         onConfirm={async () => { await act(() => api('DELETE', `/api/ai-messages/${removing.id}`)); }} onClose={() => setRemoving(null)} />}
     </div>);

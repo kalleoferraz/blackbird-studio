@@ -3,7 +3,7 @@ import type { Q, Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, llmModel, project, type AssistantContext } from '../db/schema.js';
 import { shortRefs } from '../llm/context.js';
-import { CURRENCIES, type Currency } from '../shared/llm.js';
+import { CURRENCIES, type CostParts, type Currency } from '../shared/llm.js';
 import { MAX_ASSISTANT_PROMPT } from './assistants.js';
 import { arr, bool, colour, date, fail, int, obj, oneOf, optDate, optInt, optStr, str, type Json } from './bundle-read.js';
 import { projectOwner } from './owner.js';
@@ -72,7 +72,7 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
           ...(m.kind === 'assistant' ? { assistant: botOf(m.assistantId), answers: m.promptId === null ? null : no.get(m.promptId) ?? null, asLead: m.asLead } : { mine: m.userId === userId }),
           ...(focus ? { focus } : {}), state: busy ? 'interrupted' : m.state, ...(m.ending ? { ending: m.ending } : {}), ...(m.error ? { error: m.error } : {}),
           ...(m.movedAt ? { movedAt: iso(m.movedAt) } : {}), ...(m.removedAt ? { removedAt: iso(m.removedAt) } : {}),
-          ...(r ? { run: { provider: r.provider, model: r.model, input: r.input, cached: r.cached, cacheWrite: r.cacheWrite, output: r.output, currency: r.currency, cost: r.cost, guessed: r.guessed } } : {}),
+          ...(r ? { run: { provider: r.provider, model: r.model, input: r.input, cached: r.cached, cacheWrite: r.cacheWrite, output: r.output, currency: r.currency, cost: r.cost, ...(r.costParts ? { costParts: r.costParts } : {}), guessed: r.guessed } } : {}),
         };
       }),
     });
@@ -98,6 +98,10 @@ export function parseAi(raw: unknown, file: { exists: (kind: string, path: numbe
   const part = (v: unknown, w: string): Part => {
     const t = obj(v, w), p = { kind: oneOf(t.kind, `${w}.kind`, KINDS), path: path(t.path, `${w}.path`), edition: optInt(t.edition, `${w}.edition`, 0, 99) ?? 0 };
     return file.exists(p.kind, p.path, p.edition) ? p : fail(w, 'points at something that is not in the file');
+  };
+  const partsOf = (v: unknown, w: string): CostParts => {
+    const c = obj(v, w), of = (k: keyof CostParts) => { const n = c[k]; return typeof n === 'number' && n >= 0 && n < 1e7 ? n : fail(`${w}.${k}`, 'expected an amount'); };
+    return { input: of('input'), cacheRead: of('cacheRead'), cacheWrite: of('cacheWrite'), output: of('output'), webSearch: of('webSearch') };
   };
   const assistants = list(o.assistants, 'ai.assistants', 1000).map((v, i) => {
     const w = `ai.assistants[${i}]`, a = obj(v, w), m = a.model === null || a.model === undefined ? null : obj(a.model, `${w}.model`), removed = bool(a.removed ?? false, `${w}.removed`);
@@ -143,7 +147,7 @@ export function parseAi(raw: unknown, file: { exists: (kind: string, path: numbe
         ending: optStr(m.ending, `${wm}.ending`, 16), error: optStr(m.error, `${wm}.error`, 1000), movedAt: optDate(m.movedAt, `${wm}.movedAt`), removedAt: optDate(m.removedAt, `${wm}.removedAt`),
         run: r && mk === 'assistant' ? {
           provider: str(r.provider, `${wm}.run.provider`, 16), model: str(r.model, `${wm}.run.model`, 128), input: count('input'), cached: count('cached'), cacheWrite: count('cacheWrite'), output: count('output'),
-          currency: r.currency === null || r.currency === undefined ? null : oneOf(r.currency, `${wm}.run.currency`, CURRENCIES as readonly Currency[]), cost: cost as number | null, guessed: bool(r.guessed ?? false, `${wm}.run.guessed`),
+          currency: r.currency === null || r.currency === undefined ? null : oneOf(r.currency, `${wm}.run.currency`, CURRENCIES as readonly Currency[]), cost: cost as number | null, costParts: r.costParts ? partsOf(r.costParts, `${wm}.run.costParts`) : null, guessed: bool(r.guessed ?? false, `${wm}.run.guessed`),
         } : null,
       };
     });

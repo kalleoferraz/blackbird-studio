@@ -11,7 +11,7 @@ import { setLlmFactory } from '../src/llm/index.js';
 import { llmKeyName, projectModels } from '../src/llm/settings.js';
 import { getUserSetting } from '../src/settings/settings.js';
 import { listModels } from '../src/server/models.js';
-import { chargedUsage, costOf, formatMoney, formatRate, formatSum, type Price } from '../src/shared/llm.js';
+import { chargedUsage, costOf, costParts, shareOut, formatMoney, formatRate, formatSum, type Price } from '../src/shared/llm.js';
 
 const price: Price = { currency: 'USD', input: 4, cached: 0.2, cacheWrite: 5, output: 20, longFrom: null, long: null, webSearch: 10 };
 describe('the cost of an answer', () => {
@@ -19,6 +19,8 @@ describe('the cost of an answer', () => {
     assert.equal(costOf(price, { input: 1e6, cached: 1e6, cacheWrite: 1e6, output: 1e6, reasoning: 5e5, webSearches: 100 }), 4 + 0.2 + 5 + 20 + 1);
   });
   it('charges a rate that is not set like input', () => {
+    assert.deepEqual(costParts(price, { input: 1e6, cached: 1e6, cacheWrite: 1e6, output: 1e6, reasoning: 5e5, webSearches: 100 }), { input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20, webSearch: 1 });
+    assert.deepEqual(shareOut(5, { input: 2, cacheRead: 0, cacheWrite: 0, output: 8, webSearch: 0 }), { input: 1, cacheRead: 0, cacheWrite: 0, output: 4, webSearch: 0 });
     assert.equal(costOf({ ...price, cached: null, cacheWrite: null }, { input: 0, cached: 1e6, cacheWrite: 1e6, output: 0, reasoning: null, webSearches: 0 }), 8);
   });
   it('charges a long prompt the long rates for all its tokens', () => {

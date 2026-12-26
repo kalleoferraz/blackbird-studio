@@ -53,10 +53,20 @@ export function chargedUsage(provider: string, p: Price, u: Usage): Usage {
   return { ...u, input: 0, cacheWrite: u.input };
 }
 
-export function costOf(p: Price, u: Usage): number {
+/** What an answer cost, by what it was paid for. */
+export interface CostParts { input: number; cacheRead: number; cacheWrite: number; output: number; webSearch: number }
+export function costParts(p: Price, u: Usage): CostParts {
   const r: Rates = p.long && p.longFrom !== null && totalInput(u) > p.longFrom ? p.long : p;
-  return (u.input * r.input + u.cached * (r.cached ?? r.input) + u.cacheWrite * (r.cacheWrite ?? r.input) + u.output * r.output) / 1e6
-    + (u.webSearches * (p.webSearch ?? 0)) / 1000;
+  return { input: (u.input * r.input) / 1e6, cacheRead: (u.cached * (r.cached ?? r.input)) / 1e6, cacheWrite: (u.cacheWrite * (r.cacheWrite ?? r.input)) / 1e6, output: (u.output * r.output) / 1e6, webSearch: (u.webSearches * (p.webSearch ?? 0)) / 1000 };
+}
+const sumOf = (c: CostParts): number => c.input + c.cacheRead + c.cacheWrite + c.output + c.webSearch;
+export const costOf = (p: Price, u: Usage): number => sumOf(costParts(p, u));
+/** The parts of an amount the provider charged itself (OpenRouter): shared out as by the listed price. */
+export function shareOut(total: number, parts: CostParts): CostParts | null {
+  const sum = sumOf(parts);
+  if (!(sum > 0)) return null;
+  const of = (n: number) => (n * total) / sum;
+  return { input: of(parts.input), cacheRead: of(parts.cacheRead), cacheWrite: of(parts.cacheWrite), output: of(parts.output), webSearch: of(parts.webSearch) };
 }
 
 /** "$0.034", with more digits for very small amounts. */

@@ -204,6 +204,22 @@ describe('shared threads', () => {
     await p.call('ann', 'PUT', '/api/me/ai-limits', {});
   });
 
+  it('is removed by an author, or by whoever started it while nobody else wrote there', async () => {
+    const start = async (who: string) => (await p.call(who, 'POST', `/api/projects/${book}/ai-threads`, { text: 'Só minha.', assistantIds: [] })).body.thread.id;
+    const own = await start('rui'), talked = await start('rui');
+    assert.equal((await p.call('eva', 'DELETE', `/api/ai-threads/${own}`)).status, 403);
+    assert.equal((await open('rui', own)).canRemoveThread, true);
+    assert.equal((await p.call('rui', 'DELETE', `/api/ai-threads/${own}`)).status, 200);
+    assert.equal((await p.call('rui', 'GET', `/api/ai-threads/${own}`)).status, 404);
+    await p.call('eva', 'POST', `/api/ai-threads/${talked}/messages`, { text: 'Minha também.', to: [quill] });
+    assert.equal((await p.call('ann', 'DELETE', `/api/ai-threads/${talked}`)).body.error, 'thread_busy');
+    await promptsIdle();
+    assert.equal((await p.call('rui', 'DELETE', `/api/ai-threads/${talked}`)).status, 403);
+    const spent = async () => (await p.call('ann', 'GET', `/api/projects/${book}/ai-usage`)).body.spent.USD, before = await spent();
+    assert.equal((await p.call('ann', 'DELETE', `/api/ai-threads/${talked}`)).status, 200);
+    assert.equal(await spent(), before, 'what it cost stays');
+  });
+
   it('keeps the words of a removed assistant', async () => {
     assert.equal((await p.call('ann', 'DELETE', `/api/assistants/${moss}`)).status, 200);
     const t = await open('eva', id);

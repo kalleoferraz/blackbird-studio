@@ -50,7 +50,7 @@ before(async () => {
     const edition = (await ok('ann', 'GET', `/api/projects/${book}/editions`)).editions[0].id, at = (n: number) => new Date(Date.UTC(2026, 11, 1, 10, 0, n));
     const talk = async (t: Partial<typeof aiThread.$inferInsert>, n: number) => { const x = newUlid(); await db.insert(aiThread).values({ id: x, projectId: book, kind: 'private', createdAt: at(n), updatedAt: at(n + 5), ...t }); return x; };
     const say = async (threadId: string, n: number, m: Partial<typeof aiMessage.$inferInsert>) => { const x = newUlid(); await db.insert(aiMessage).values({ id: x, threadId, kind: 'user', text: '', createdAt: at(n), updatedAt: at(n), ...m }); return x; };
-    const paid = (messageId: string, n: number) => db.insert(aiRun).values({ id: newUlid(), projectId: book, messageId, assistantId: id('Quill'), userId: p.ids.ann!, payerId: p.ids.ann!, editionId: edition, modelId: models[0]!, provider: 'anthropic', model: 'm', context: { script: true, parts: [], documents: [] }, state: 'done', input: 100, output: 20, currency: 'USD', cost: 0.5, createdAt: at(n), finishedAt: at(n) });
+    const paid = (messageId: string, n: number) => db.insert(aiRun).values({ id: newUlid(), projectId: book, messageId, assistantId: id('Quill'), userId: p.ids.ann!, payerId: p.ids.ann!, editionId: edition, modelId: models[0]!, provider: 'anthropic', model: 'm', context: { script: true, parts: [], documents: [] }, state: 'done', input: 100, output: 20, currency: 'USD', cost: 0.5, costParts: { input: 0.1, cacheRead: 0, cacheWrite: 0, output: 0.4, webSearch: 0 }, createdAt: at(n), finishedAt: at(n) });
     const mine = await talk({ userId: p.ids.ann!, assistantId: id('Quill') }, 0);
     const q = await say(mine, 1, { userId: p.ids.ann!, text: 'Ann in private.', focusCueId: ids.cue });
     await paid(await say(mine, 2, { kind: 'assistant', assistantId: id('Quill'), promptId: q, text: `See [${ids.cue!.slice(-6)}] and [${ids.scene!.slice(-6)}], not [ZZZZZZ].` }), 2);
@@ -121,6 +121,7 @@ describe('assistants in an exported project', () => {
     assert.deepEqual(chat.messages.map((m: any) => m.kind), ['user', 'assistant', 'topic']);
     assert.equal(chat.messages[0].userId, p.ids.cy);
     assert.equal(chat.messages[1].used.cost, 0.5);
+    assert.equal(chat.messages[1].used.parts.output, 0.4);
     assert.deepEqual(Object.values(chat.refs).map((x: any) => x.kind).sort(), ['cue', 'scene'], chat.messages[1].text);
     const { threads } = await ok('cy', 'GET', `/api/projects/${copy}/ai-threads`);
     assert.deepEqual(threads.map((t: any) => [t.title, t.prompt, t.unread, t.assistantIds.length, t.cueIds.length, t.from?.assistantId]), [['The tide', 'Be brief.', 0, 2, 1, quill]]);

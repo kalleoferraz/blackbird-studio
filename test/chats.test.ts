@@ -61,6 +61,7 @@ describe('private chats', () => {
     const m = await chat('eva');
     assert.deepEqual(m.map((x) => [x.kind, x.text, x.state]), [['user', 'Oi', 'done'], ['assistant', 'Olá.', 'done']]);
     assert.deepEqual([m[1].used.cost, m[1].used.currency, m[1].used.guessed], [0.006, 'USD', false]);
+    assert.ok(Math.abs(Object.values(m[1].used.parts as Record<string, number>).reduce((x, y) => x + y, 0) - 0.006) < 1e-9, 'the parts add up');
     await say('eva', 'E agora?');
     await promptsIdle();
     assert.deepEqual(asked[1]!.turns.map((t) => t.role), ['user', 'assistant', 'user']);

@@ -309,6 +309,13 @@
       "when": 1798232393651,
       "tag": "0043_llm_available",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "5",
+      "when": 1798243655972,
+      "tag": "0044_llm_cost_parts",
+      "breakpoints": true
     }
   ]
 }
