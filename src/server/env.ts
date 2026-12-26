@@ -14,12 +14,14 @@ export function envOfHost(host: string): AppEnv {
 }
 const envOf = (request: FastifyRequest): AppEnv => envOfHost(request.hostname);
 
-/** The commit the code is at, read from the repository beside it; null where there is none. */
+/** The commit the code is at, read from the repository beside it, or from what its archive says; null when neither does. */
 async function commit(): Promise<string | null> {
   const read = (path: string) => readFile(path, 'utf8').catch(() => '');
   const head = (await read('.git/HEAD')).trim(), ref = head.match(/^ref: (.+)$/)?.[1];
   const sha = !ref ? head : (await read(`.git/${ref}`)).trim() || (await read('.git/packed-refs')).split('\n').find((l) => l.endsWith(` ${ref}`))?.split(' ')[0] || '';
-  return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  // A host gets the files without the repository, as an archive: git writes the commit into COMMIT there (.gitattributes).
+  const known = sha || (await read('COMMIT')).trim();
+  return /^[0-9a-f]{40}$/.test(known) ? known : null;
 }
 
 /** Everyone outside the live app; in it, developers. */
