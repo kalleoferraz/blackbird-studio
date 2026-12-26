@@ -178,7 +178,7 @@ describe('what an assistant reads', () => {
     const texts = (l: { text: string }[]) => l.map((x) => x.text);
     assert.deepEqual(texts(two).slice(0, 1), texts(one));
     assert.deepEqual(texts(three).slice(0, two.length), texts(two));
-    assert.match(texts(two)[1]!, /So\.\n<suggestion number="S1">\nedit cue \[K3F9QZ\], text: Chove\.\nReason: Shorter\./);
+    assert.match(texts(two)[1]!, /So\.\n<suggestion number="S1">\nReason: Shorter\.\nedit cue \[K3F9QZ\], text: Chove\./);
     assert.equal(three.at(-2)!.text, '<decisions>\nEditor 1 accepted S1.\n</decisions>');
     assert.deepEqual(three.map((x) => !!x.cache), [false, false, true, false, false, true], 'marked where the request before ended, and at the end');
     n = 0;

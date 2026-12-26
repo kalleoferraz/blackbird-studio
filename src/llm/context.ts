@@ -224,7 +224,7 @@ export function threadPlace(story: Story, crew: Crew): string {
 function suggestionText(s: Suggestion): string {
   const where = s.place !== 'none' && s.beside ? ` ${s.place} ${s.beside}` : '', kind = [s.type, s.character].filter(Boolean).join(', ');
   const what = s.action === 'add' ? `${s.part}${s.newCode ? ` ${s.newCode}` : ''}${where}${kind ? ` (${kind})` : ''}: ${s.value}` : s.action === 'edit' ? `${s.part} ${s.link}, ${s.property}: ${s.value}` : `${s.part} ${s.link}${where}`;
-  return `<suggestion number="S${s.no}">\n${s.action} ${what}${s.reason ? `\nReason: ${s.reason}` : ''}\n</suggestion>`;
+  return `<suggestion number="S${s.no}">\n${s.reason ? `Reason: ${s.reason}\n` : ''}${s.action} ${what}\n</suggestion>`;
 }
 
 /** The people who decided or wrote, in the order they first appear. */

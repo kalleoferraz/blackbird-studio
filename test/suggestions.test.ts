@@ -129,6 +129,13 @@ describe('suggestions', () => {
     assert.equal((await decide('ann', gone.id, gone.suggestions[0].no)).status, 200);
     assert.equal((await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[1].segments.length, 1);
   });
+  it('may stand alone, without a word around them', async () => {
+    reply = async () => ({ text: JSON.stringify({ 'response-text': '', suggestions: [{ ...none, action: 'remove', part: 'cue', code: code(cue), reason: 'Sobra.' }] }) });
+    const m = await ask();
+    assert.deepEqual([m.state, m.text, m.suggestions.length], ['done', '', 1]);
+    await ask('E?');
+    assert.match((asked.at(-1)!.turns[0] as any).text, /Reason: Sobra\.\nremove cue/);
+  });
   it('of a private chat go to a thread to be decided, without what was said there', async () => {
     says({ action: 'edit', part: 'cue', code: code(cue), property: 'text', value: 'Privado.' }, { action: 'remove', part: 'cue', code: code(cue) });
     await p.call('ann', 'POST', `/api/assistants/${quill}/chat`, { text: 'Segredo?', context: { kind: 'script' } });

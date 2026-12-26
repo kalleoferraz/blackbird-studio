@@ -9,8 +9,9 @@ const whole = (properties: Record<string, unknown>) => ({ type: 'object', proper
 export const ANSWER_FORMAT = {
   name: 'answer',
   schema: whole({
-    'response-text': text('What you say to the people'),
+    'response-text': text('What you say to the people apart from the suggestions; empty when they say it all'),
     suggestions: { type: 'array', description: 'Changes to the script, in the order to make them; empty when you suggest none', items: whole({
+      reason: text('Why this change: read by the people before the change itself; one or two sentences'),
       action: one(ACTIONS, 'What to do'),
       part: one(PARTS, 'What kind of part'),
       code: text('Code of the part to edit, move or remove; empty for add'),
@@ -21,21 +22,21 @@ export const ANSWER_FORMAT = {
       place: one(PLACES, 'For add and move: where, seen from beside; else none'),
       beside: text('Code of the part that place refers to; else empty'),
       new_code: text('For add: N1, N2 … to refer to the new part in later suggestions; else empty'),
-      reason: text('Why, in a few words'),
     }) },
   }),
 };
 export const FORMAT_RULES = `# Your answer
-Answer with one JSON object and nothing around it: "response-text" holds what you say, "suggestions" the changes you suggest, or an empty list. Suggest changes only when they are asked for or clearly useful; an answer to a question needs none. A person accepts or rejects each one; until then nothing has changed.
+Answer with one JSON object and nothing around it: "response-text" holds what you say apart from the suggestions, "suggestions" the changes you suggest, or an empty list. Suggest changes only when they are asked for or clearly useful; an answer to a question needs none. A person accepts or rejects each one; until then nothing has changed.
+Never mention your suggestions in "response-text": do not announce, list, summarize or explain them, nor say how many there are. The people see each one with its reason right below it. Use "response-text" only for what belongs to no single suggestion, such as an answer to a question, a doubt or an overall judgment, and leave it empty ("") when there is nothing of the kind.
 Each suggestion has all of these fields, empty ("" or "none") where they do not apply:
+- reason: why this change, in one or two sentences. It is shown before the change and is the only place where you explain it.
 - action: add, edit, move or remove. part: chapter, segment, scene, cue or note.
 - code: the code of the part to edit, move or remove, without brackets.
 - property and value, for edit: title (of a chapter, segment or scene), or text, type (speech, sfx, music) or character (a character's name) of a cue. value is always the complete new text, not only the changed words.
 - For add: value is the title or text; type is speech, sfx or music for a cue, comment or task for a note; character is who speaks.
 - place and beside, for add and move: in, before or after the part with that code. A chapter stands before or after a chapter; a segment in a chapter, or before or after a segment; a scene in a segment, or before or after a scene; a cue in a scene, or before or after a cue; a note in whatever it is about. "in" means at its end.
 - new_code, for add: N1, N2 and so on, to be used as beside in later suggestions of the same answer.
-- reason: a few words.
-Scenes cannot be moved, and notes can only be added. In "response-text", do not repeat the suggestions in full. Earlier suggestions appear in the conversation with a number such as S3, followed by what the people decided.`;
+Scenes cannot be moved, and notes can only be added. Earlier suggestions appear in the conversation with a number such as S3, followed by what the people decided.`;
 
 const START = /^\s*(?:```(?:json)?\s*)?\{/;
 /** The words of an answer that is still arriving. */

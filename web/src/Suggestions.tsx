@@ -48,9 +48,9 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
       {m.suggestions.map((s) => (
         <article key={s.no} className={`ai-suggestion ${s.state}`}>
           <div className="ai-suggestion-head"><span className="muted ai-num">S{s.no}</span><span>{head(s)}</span></div>
+          {s.reason && <p>{s.reason}</p>}
           {s.action === 'edit' && s.was !== null && <del>{shown(s, s.was) || '(empty)'}</del>}
           {(s.action === 'add' || s.action === 'edit') && <ins>{s.character && <b>{s.character}: </b>}{shown(s, s.value) || (s.part === 'scene' ? '(without a title)' : '(empty)')}</ins>}
-          {s.reason && <p className="muted small">{s.reason}</p>}
           {error?.no === s.no && <p className="ai-problem small" role="alert">{error.text}</p>}
           <div className="ai-suggestion-foot small">
             {s.state === 'open' ? onTake ? <button type="button" onClick={() => onTake(s.no)}>Take to a thread</button> : allowed(s) ? <>
