@@ -205,6 +205,17 @@ describe('shared threads', () => {
     await p.call('ann', 'PUT', '/api/me/ai-limits', {});
   });
 
+  it('reads a hidden scene when it was started on that scene', async () => {
+    const st = (await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[0].segments[0], made = await p.call('ann', 'POST', `/api/segments/${st.id}/scenes`, { label: 'Escondida' });
+    const sc = made.body.created, c = await p.call('ann', 'POST', `/api/scenes/${sc}/cues`, { type: 'speech', text: 'Ninguém sabe.' });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    await p.call('ann', 'PATCH', `/api/scenes/${sc}`, { hidden: true });
+    const begin = async (reads: object) => { asked = []; const r = await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { text: 'E isto?', assistantIds: [quill], to: [quill], cueIds: [c.body.created], reads }); assert.equal(r.status, 201, JSON.stringify(r.body)); await promptsIdle(); await p.call('ann', 'DELETE', `/api/ai-threads/${r.body.thread.id}`); return JSON.stringify(asked[0]!.system); };
+    assert.ok((await begin({ hidden: [sc], notes: true })).includes('Ninguém sabe.'));
+    assert.ok(!(await begin({ script: true })).includes('Ninguém sabe.'), 'its cues alone do not open it');
+    await p.call('ann', 'DELETE', `/api/scenes/${sc}`);
+  });
+
   it('is removed by an author, or by whoever started it while nobody else wrote there', async () => {
     const start = async (who: string) => (await p.call(who, 'POST', `/api/projects/${book}/ai-threads`, { text: 'Só minha.', assistantIds: [] })).body.thread.id;
     const own = await start('rui'), talked = await start('rui');

@@ -158,7 +158,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
     const { a, edition } = await reach(db, userId, idOf(request), b.edition);
     const r = await ready(db, a);
     const context = await contextFor(db, a.projectId, (await chatOf(db, userId, a.id))?.context ?? null, b.context), text = optString(b, 'text', TEXT_MAX) ?? '';
-    const story = await loadStory(db, edition);
+    const story = await loadStory(db, edition, context.hidden);
     const system = systemFor(story, context, { nickname: a.nickname, prompt: a.prompt, general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '' });
     const thread = await chatOf(db, userId, a.id);
     const said = thread ? (await messagesOf(db, thread.id)).map((m) => ({ kind: m.kind, text: m.text, focus: m.focusCueId })) : [];

@@ -754,7 +754,7 @@ export const llmPrice = mysqlTable(
 );
 
 /** What an assistant always reads: the whole script (of the edition it is asked in) or parts of one, and documents. IDs that are gone are passed over. */
-export interface AssistantContext { script: boolean; parts: { kind: 'chapter' | 'segment' | 'scene'; id: string }[]; documents: string[]; /** The comments and tasks on what is read. */ notes?: boolean; /** false: without the characters' profiles. */ characters?: false; /** false: without the titles of the parts not read. */ index?: false }
+export interface AssistantContext { script: boolean; parts: { kind: 'chapter' | 'segment' | 'scene'; id: string }[]; documents: string[]; /** The comments and tasks on what is read. */ notes?: boolean; /** false: without the characters' profiles. */ characters?: false; /** false: without the titles of the parts not read. */ index?: false; /** Hidden scenes read all the same, as the talk was started on the scene itself. */ hidden?: string[] }
 
 /** An AI assistant of a media project, set up by its owner. A removed one stays for what it wrote in shared threads. */
 export const assistant = mysqlTable(

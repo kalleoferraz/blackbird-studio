@@ -9,6 +9,7 @@ import { newUlid } from '../src/db/ids.js';
 import { llmModel, llmPrice } from '../src/db/schema.js';
 import { chosenScenes, loadStory, scriptText, shortRefs, systemFor, turnsOf, type Said } from '../src/llm/context.js';
 import { resolveEdition } from '../src/server/editions.js';
+import { readContext } from '../src/server/assistants.js';
 import { buildSnapshotFiles } from '../src/snapshot/build.js';
 import { readProjectRows } from '../src/snapshot/save.js';
 import { people } from './support/people.js';
@@ -181,6 +182,13 @@ describe('what an assistant reads', () => {
     const now = await md();
     assert.ok(now.includes('chuva') && !now.includes('Segredo do cais.'));
     assert.ok((await files())['Project.json']!.includes('Segredo do cais.'), 'nothing is lost');
+    // Chosen on the scene itself: that one is read, and no other hidden scene.
+    const own = readContext({ hidden: [two] }), st = await withDb(async (db) => loadStory(db, await resolveEdition(db, book, undefined), own.hidden));
+    const text = systemFor(st, own, who).map((x) => x.text).join('\n');
+    assert.ok(text.includes('Segredo do cais.') && text.includes('(hidden: not played)') && !text.includes('chuva'));
+    const sizes = (await p.call('ann', 'GET', `/api/projects/${book}/assistants/context?hidden=${two}`)).body;
+    assert.deepEqual(sizes.opened.map((x: any) => x.id), [two]);
+    assert.ok(sizes.opened[0].tokens > 0 && !sizes.chapters[0].segments[0].scenes.some((x: any) => x.id === two), 'apart from the tree');
     await p.call('ann', 'PATCH', `/api/scenes/${two}`, { hidden: false });
   });
 

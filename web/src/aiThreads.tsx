@@ -9,7 +9,7 @@ import { isOnline } from './offline/status.ts';
 import { Menu, type MenuItem } from './ui.tsx';
 
 /** What a new thread begins with. */
-export interface ThreadSeed { cueIds?: string[]; noteId?: string; messageIds?: string[]; assistantIds?: string[]; about: string }
+export interface ThreadSeed { cueIds?: string[]; noteId?: string; messageIds?: string[]; assistantIds?: string[]; /** Started on a hidden scene itself: the only way one is read. */ hiddenSceneId?: string; about: string }
 export type AiRequest = { n: number } & ({ threadId: string } | { seed: ThreadSeed });
 export interface AiInfo {
   /** Whether this person may use the assistants here. */

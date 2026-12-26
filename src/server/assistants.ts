@@ -78,8 +78,8 @@ export function readContext(v: unknown): AssistantContext {
     if ((kind !== 'chapter' && kind !== 'segment' && kind !== 'scene') || typeof id !== 'string' || !ULID_PATTERN.test(id)) throw badRequest('invalid_context');
     return { kind, id } as AssistantContext['parts'][number];
   });
-  const documents = list(b.documents).map((d) => checkId(d));
-  return { script: b.script === true, parts: b.script === true ? [] : parts, documents, ...(b.notes === true ? { notes: true } : {}), ...(b.characters === false ? { characters: false } : {}), ...(b.index === false ? { index: false } : {}) };
+  const documents = list(b.documents).map((d) => checkId(d)), hidden = list(b.hidden).map((d) => checkId(d));
+  return { script: b.script === true, parts: b.script === true ? [] : parts, documents, ...(b.notes === true ? { notes: true } : {}), ...(b.characters === false ? { characters: false } : {}), ...(b.index === false ? { index: false } : {}), ...(hidden.length ? { hidden } : {}) };
 }
 
 export function registerAssistantRoutes(app: FastifyInstance): void {
@@ -112,7 +112,8 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
     return withDb(async (db) => {
       const { edition } = await assistantAccess(db, me(request), id, (request.query as { edition?: string }).edition);
       const owner = await projectOwner(db, id);
-      return sizesOf(await loadStory(db, edition), (owner && (await getUserSetting(db, owner, AI_GENERAL_PROMPT))) ?? '');
+      const opened = String((request.query as { hidden?: unknown }).hidden ?? '').split(',').filter((x) => ULID_PATTERN.test(x)).slice(0, 200);
+      return sizesOf(await loadStory(db, edition, opened), (owner && (await getUserSetting(db, owner, AI_GENERAL_PROMPT))) ?? '', opened);
     });
   });
 

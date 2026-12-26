@@ -1,7 +1,7 @@
 /** Choosing what an assistant reads: a chapter, a segment or a scene, where a part stands for everything in it. */
 export type PartKind = 'chapter' | 'segment' | 'scene';
 export interface TreeNode { id: string; name: string; tokens: number; notes?: number; segments?: TreeNode[]; scenes?: TreeNode[] }
-export interface Choice { script: boolean; parts: { kind: PartKind; id: string }[]; documents: string[]; notes?: boolean; characters?: false; index?: false }
+export interface Choice { script: boolean; parts: { kind: PartKind; id: string }[]; documents: string[]; notes?: boolean; characters?: false; index?: false; hidden?: string[] }
 export type Mark = 'all' | 'some' | 'none';
 
 const KINDS: PartKind[] = ['chapter', 'segment', 'scene'];

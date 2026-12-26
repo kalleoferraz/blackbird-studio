@@ -50,7 +50,7 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
     return p ? `[${p.kind}:${p.edition}/${p.path.join('.')}]` : all;
   });
   // What was deleted since is left out.
-  const readsOf = (c: AssistantContext) => ({ script: c.script, notes: !!c.notes, ...(c.characters === false ? { characters: false } : {}), ...(c.index === false ? { index: false } : {}), parts: c.parts.flatMap((x) => place(x.id) ?? []), documents: c.documents.flatMap((x) => targets.get(x)?.path ?? []) });
+  const readsOf = (c: AssistantContext) => ({ script: c.script, notes: !!c.notes, ...(c.characters === false ? { characters: false } : {}), ...(c.index === false ? { index: false } : {}), parts: c.parts.flatMap((x) => place(x.id) ?? []), documents: c.documents.flatMap((x) => targets.get(x)?.path ?? []), ...(c.hidden?.length ? { hidden: c.hidden.flatMap((x) => place(x) ?? []) } : {}) });
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
   const ids = threads.map((t) => t.id);
@@ -111,6 +111,7 @@ export function parseAi(raw: unknown, file: { exists: (kind: string, path: numbe
       script: bool(r.script ?? false, `${w}.script`), notes: bool(r.notes ?? false, `${w}.notes`), characters: bool(r.characters ?? true, `${w}.characters`), index: bool(r.index ?? true, `${w}.index`),
       parts: list(r.parts, `${w}.parts`, 2000).map((x, k) => { const p = part(x, `${w}.parts[${k}]`); return p.kind === 'cue' ? fail(`${w}.parts[${k}]`, 'expected a chapter, segment or scene') : p; }),
       documents: list(r.documents, `${w}.documents`, 2000).map((x, k) => below(x, `${w}.documents[${k}]`, file.documents)!),
+      hidden: list(r.hidden, `${w}.hidden`, 200).map((x, k) => { const p = part(x, `${w}.hidden[${k}]`); return p.kind === 'scene' ? p : fail(`${w}.hidden[${k}]`, 'expected a scene'); }),
     };
   };
   const assistants = list(o.assistants, 'ai.assistants', 1000).map((v, i) => {
@@ -187,7 +188,7 @@ export async function writeAi(tx: Tx, ai: NonNullable<ReturnType<typeof parseAi>
     return ai.exists(kind, where, Number(ed)) ? `[${codes.get(o.partId(kind, where, Number(ed)))}]` : all;
   });
   type Reads = NonNullable<(typeof ai.threads)[number]['reads']>;
-  const contextOf = (r: Reads): AssistantContext => ({ script: r.script, parts: r.script ? [] : r.parts.map((x) => ({ kind: x.kind as 'chapter' | 'segment' | 'scene', id: o.partId(x.kind, x.path, x.edition) })), documents: r.documents.map((n) => o.docIds[n]!), ...(r.notes ? { notes: true } : {}), ...(r.characters ? {} : { characters: false as const }), ...(r.index ? {} : { index: false as const }) });
+  const contextOf = (r: Reads): AssistantContext => ({ script: r.script, parts: r.script ? [] : r.parts.map((x) => ({ kind: x.kind as 'chapter' | 'segment' | 'scene', id: o.partId(x.kind, x.path, x.edition) })), documents: r.documents.map((n) => o.docIds[n]!), ...(r.notes ? { notes: true } : {}), ...(r.characters ? {} : { characters: false as const }), ...(r.index ? {} : { index: false as const }), ...(r.hidden.length ? { hidden: r.hidden.map((x) => o.partId(x.kind, x.path, x.edition)) } : {}) });
   const threadIds = ai.threads.map(() => newUlid());
   const messages: (typeof aiMessage.$inferInsert)[] = [], runs: (typeof aiRun.$inferInsert)[] = [];
   for (const [i, t] of ai.threads.entries()) {

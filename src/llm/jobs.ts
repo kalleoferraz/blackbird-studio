@@ -88,7 +88,7 @@ async function prepare(run: Run) {
     const model = (await listModels(db)).find((m) => m.id === run.modelId);
     const { key } = await llmKey(db, run.payerId, run.provider as LlmProviderId);
     if (!model?.price || !key) throw new HttpError(409, 'llm_not_ready', 'The model or its key is no longer available.');
-    const story = await loadStory(db, await resolveEdition(db, run.projectId, run.editionId));
+    const story = await loadStory(db, await resolveEdition(db, run.projectId, run.editionId), run.context.hidden);
     const persona = { nickname: who.nickname, prompt: who.prompt, general: (await getUserSetting(db, run.payerId, AI_GENERAL_PROMPT)) ?? '' };
     const thread = (await db.select().from(aiThread).where(eq(aiThread.id, message.threadId)).limit(1))[0]!;
     if (thread.kind === 'shared') {

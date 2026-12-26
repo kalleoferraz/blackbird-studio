@@ -215,7 +215,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   const menu: MenuItem[] = [
     { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
-    ...(ai.on ? [{ label: 'Start a thread…', disabled: !seg.cues.length || !online, onClick: () => ai.start({ cueIds: seg.cues.map((c) => c.id), about: `scene “${seg.label || index + 1}”` }) } as MenuItem] : []),
+    ...(ai.on ? [{ label: 'Start a thread…', disabled: !seg.cues.length || !online, onClick: () => ai.start({ cueIds: seg.cues.map((c) => c.id), ...(seg.hidden ? { hiddenSceneId: seg.id } : {}), about: `scene “${seg.label || index + 1}”` }) } as MenuItem] : []),
     // The bars between cues add a scene below; a phone has no bars, and its menu adds one above.
     ...(isMobile ? [{ label: 'Add scene above', onClick: () => addScene({ beforeSceneId: seg.id }) } as MenuItem] : []),
     { label: 'Hide scene', checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },

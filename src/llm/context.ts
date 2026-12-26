@@ -16,7 +16,7 @@ const CHARS_PER_TOKEN = 3.3;
 export const roughTokens = (text: string | number): number => Math.ceil((typeof text === 'number' ? text : text.length) / CHARS_PER_TOKEN);
 
 interface StoryCue { id: string; type: 'speech' | 'sfx' | 'music'; characterId: string | null; text: string }
-interface StoryScene { id: string; label: string | null; position: number; cues: StoryCue[] }
+interface StoryScene { id: string; label: string | null; position: number; hidden: boolean; cues: StoryCue[] }
 interface StorySegment { id: string; title: string; position: number; scenes: StoryScene[] }
 interface StoryChapter { id: string; title: string; index: string; segments: StorySegment[] }
 export interface Story {
@@ -45,13 +45,13 @@ export function shortRefs(ids: string[]): Map<string, string> {
   return out;
 }
 
-/** Everything an assistant could read in an edition. Cues come in the script's order. Hidden scenes are left out, with their cues and notes: for an assistant they do not exist. */
-export async function loadStory(q: Q, ed: EditionRow): Promise<Story> {
+/** Everything an assistant could read in an edition. Cues come in the script's order. Hidden scenes are left out, with their cues and notes: for an assistant they do not exist, except those in `opened`, chosen on the scene itself. */
+export async function loadStory(q: Q, ed: EditionRow, opened: readonly string[] = []): Promise<Story> {
   const p = (await q.select({ type: project.type, prompt: project.aiPrompt }).from(project).where(eq(project.id, ed.projectId)).limit(1))[0]!;
   const chapters = await q.select().from(chapter).where(eq(chapter.editionId, ed.id)).orderBy(asc(chapter.position));
   const segments = chapters.length ? await q.select().from(segment).where(inArray(segment.chapterId, chapters.map((c) => c.id))).orderBy(asc(segment.position)) : [];
   const allScenes = segments.length ? await q.select().from(scene).where(inArray(scene.segmentId, segments.map((s) => s.id))).orderBy(asc(scene.position)) : [];
-  const scenes = allScenes.filter((s) => !s.hidden);
+  const scenes = allScenes.filter((s) => !s.hidden || opened.includes(s.id));
   const allCues = allScenes.length ? await q.select({ id: cue.id, sceneId: cue.sceneId, type: cue.type, characterId: cue.characterId, text: cue.textMd })
     .from(cue).innerJoin(lane, eq(lane.id, cue.laneId)).where(inArray(cue.sceneId, allScenes.map((s) => s.id))).orderBy(asc(cue.startMs), asc(lane.position), asc(cue.id)) : [];
   const read = new Set(scenes.map((s) => s.id)), cues = allCues.filter((c) => read.has(c.sceneId));
@@ -76,7 +76,7 @@ export async function loadStory(q: Q, ed: EditionRow): Promise<Story> {
       id: c.id, title: c.title, index: chapterIndexLabel(c.position, c.introductory, introductory),
       segments: (byChapter.get(c.id) ?? []).map((s) => ({
         id: s.id, title: s.title, position: s.position,
-        scenes: (bySegment.get(s.id) ?? []).map((x) => ({ id: x.id, label: x.label, position: x.position, cues: (byScene.get(x.id) ?? []).map(({ sceneId: _s, ...rest }) => rest) })),
+        scenes: (bySegment.get(s.id) ?? []).map((x) => ({ id: x.id, label: x.label, position: x.position, hidden: x.hidden, cues: (byScene.get(x.id) ?? []).map(({ sceneId: _s, ...rest }) => rest) })),
       })),
     })),
     // Codes stay unique among all parts, the hidden ones included, which then get none.
@@ -88,7 +88,7 @@ export async function loadStory(q: Q, ed: EditionRow): Promise<Story> {
 
 const notesOn = (story: Story, id: string, on: boolean): string[] => (on ? story.notes.get(id) ?? [] : []);
 function sceneText(story: Story, s: StoryScene, names: Map<string, string>, notes: boolean): string {
-  const head = `Scene ${s.position}${s.label ? `: ${s.label}` : ''} [${story.refs.get(s.id)}]`;
+  const head = `Scene ${s.position}${s.label ? `: ${s.label}` : ''} [${story.refs.get(s.id)}]${s.hidden ? ' (hidden: not played)' : ''}`;
   return [head, ...notesOn(story, s.id, notes), ...s.cues.map((c) => {
     const who = c.type === 'sfx' ? 'SFX' : c.type === 'music' ? 'MUSIC' : (c.characterId && names.get(c.characterId)) || 'No character';
     return [`[${story.refs.get(c.id)}] ${who}: ${c.text.trim() || '(empty)'}`, ...notesOn(story, c.id, notes)].join('\n');
@@ -96,8 +96,8 @@ function sceneText(story: Story, s: StoryScene, names: Map<string, string>, note
 }
 
 /** The scenes a choice covers. */
-export function chosenScenes(story: Story, c: Pick<AssistantContext, 'script' | 'parts'>): Set<string> {
-  const ids = new Set(c.parts.map((p) => p.id)), out = new Set<string>();
+export function chosenScenes(story: Story, c: Pick<AssistantContext, 'script' | 'parts' | 'hidden'>): Set<string> {
+  const ids = new Set([...c.parts.map((p) => p.id), ...(c.hidden ?? [])]), out = new Set<string>();
   for (const ch of story.chapters) for (const sg of ch.segments) for (const sc of sg.scenes) if (c.script || ids.has(ch.id) || ids.has(sg.id) || ids.has(sc.id)) out.add(sc.id);
   return out;
 }
@@ -217,24 +217,29 @@ export interface ContextSizes {
   base: number;
   /** The characters' profiles, and the titles of all chapters and segments. */
   characters: number; index: number;
+  /** The hidden scenes asked for by ID. */
+  opened: { id: string; name: string; tokens: number; notes: number }[];
   chapters: (SizeNode & { segments: (SizeNode & { scenes: SizeNode[] })[] })[];
   documents: { id: string; name: string; tokens: number; group: string }[];
 }
-export function sizesOf(story: Story, general: string): ContextSizes {
+/** `opened`: hidden scenes chosen for the talk, which stand apart from the tree. */
+export function sizesOf(story: Story, general: string, opened: readonly string[] = []): ContextSizes {
   const names = new Map(story.characters.map((c) => [c.id, c.name]));
   const size = (more: Partial<AssistantContext>) => systemTokens(systemFor(story, { script: false, parts: [], documents: [], ...more }, { nickname: '', prompt: '', general }));
   const base = size({ characters: false, index: false });
   const noted = (id: string) => (story.notes.get(id) ?? []).reduce((n, t) => n + roughTokens(t), 0), noteSum = (l: { notes: number }[]) => l.reduce((n, x) => n + x.notes, 0);
+  const sized = (x: StoryScene) => ({ id: x.id, name: x.label || `Scene ${x.position}`, tokens: roughTokens(sceneText(story, x, names, false)), notes: noted(x.id) + x.cues.reduce((n, q) => n + noted(q.id), 0) });
   const sum = (l: { tokens: number }[]) => l.reduce((n, x) => n + x.tokens, 0);
   return {
     base, characters: size({ index: false }) - base, index: Math.max(0, size({ characters: false }) - base),
     chapters: story.chapters.map((c) => {
       const segments = c.segments.map((s) => {
-        const scenes = s.scenes.map((x) => ({ id: x.id, name: x.label || `Scene ${x.position}`, tokens: roughTokens(sceneText(story, x, names, false)), notes: noted(x.id) + x.cues.reduce((n, q) => n + noted(q.id), 0) }));
+        const scenes = s.scenes.filter((x) => !x.hidden).map((x) => sized(x));
         return { id: s.id, name: `${c.index}.${s.position} ${s.title}`, tokens: sum(scenes), notes: noted(s.id) + noteSum(scenes), scenes };
       });
       return { id: c.id, name: `${c.index}. ${c.title}`, tokens: sum(segments), notes: noted(c.id) + noteSum(segments), segments };
     }),
+    opened: story.chapters.flatMap((c) => c.segments.flatMap((g) => g.scenes.filter((x) => opened.includes(x.id)).map((x) => ({ ...sized(x), name: `${c.index}.${g.position} ${g.title} › ${x.label || `Scene ${x.position}`}` })))),
     documents: story.documents.map((d) => ({ id: d.id, name: d.title, group: d.group, tokens: roughTokens(d.text) })),
   };
 }

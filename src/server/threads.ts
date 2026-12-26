@@ -264,7 +264,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
   async function estimate(db: Q, t: ThreadRow, ed: Awaited<ReturnType<typeof reach>>['ed'], b: Record<string, unknown>, draft?: Parameters<typeof sharedPrompt>[5]): Promise<ThreadEstimate> {
     const asked = await team(db, t.projectId, idList(b.to, MAX_TEAM)), text = optString(b, 'text', TEXT_MAX) ?? '';
     if (!asked.length) return { each: [], totals: [] };
-    const story = await loadStory(db, ed), each: ThreadEstimate['each'] = [];
+    const story = await loadStory(db, ed, t.context?.hidden), each: ThreadEstimate['each'] = [];
     for (const a of asked) {
       const r = await ready(db, a), shared = await sharedPrompt(db, story, t, a.id, await contextFor(db, t.projectId, t.context, b.context), draft);
       const system = systemFor(story, shared.context, { nickname: a.nickname, prompt: a.prompt, place: shared.place, general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '' });

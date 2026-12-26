@@ -21,11 +21,10 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export function ThreadList({ threads, assistants, onOpen }: { threads: ThreadView[]; assistants: AssistantView[]; onOpen: (id: string) => void }) {
   return <>{threads.map((t) => (
     <button key={t.id} type="button" className={'ai-thread' + (t.unread ? ' new' : '')} onClick={() => onOpen(t.id)}>
-      <span className="ai-thread-top"><b>{threadName(t)}</b>{t.unread > 0 && <span className="ai-unread" title={`${t.unread} not read yet`}>{t.unread}</span>}</span>
+      <span className="ai-thread-top"><b>{threadName(t)}</b>{t.unread > 0 && <span className="ai-unread" title={`${t.unread} not read yet`}>{t.unread}</span>}<span className="ai-when muted small">{t.answering ? 'answering…' : ago(t.updatedAt)}</span></span>
       {t.title && t.opening && <span className="ai-thread-text muted small">{t.opening}</span>}
-      <span className="ai-thread-foot muted small">
-        {t.assistantIds.map((id) => assistants.find((a) => a.id === id)).filter((a): a is AssistantView => !!a).map((a) => <span key={a.id} className="ai-who"><Dot colour={a.colour} />{a.nickname}{t.leadId === a.id && <LeadIcon />}</span>)}
-        <span className="ai-when">{t.answering ? 'answering…' : ago(t.updatedAt)}</span></span>
+      {t.assistantIds.length > 0 && <span className="ai-thread-foot muted small">
+        {t.assistantIds.map((id) => assistants.find((a) => a.id === id)).filter((a): a is AssistantView => !!a).map((a) => <span key={a.id} className="ai-who"><Dot colour={a.colour} />{a.nickname}{t.leadId === a.id && <LeadIcon />}</span>)}</span>}
     </button>))}</>;
 }
 
@@ -52,7 +51,8 @@ function Chip({ a, on, lead, onClick }: { a: AssistantView; on: boolean; lead?: 
 }
 
 export function NewThread({ models, projectId, story, seed, assistants, onClose, onMade }: { models: ModelView[]; projectId: string; story: Story; seed: ThreadSeed; assistants: AssistantView[]; onClose: () => void; onMade: (p: Page) => void }) {
-  const [setup, setSetup] = useState<Setup>({ title: '', assistantIds: seed.assistantIds?.filter((id) => assistants.some((a) => a.id === id)) ?? (assistants.length === 1 ? [assistants[0]!.id] : []), leadId: null, prompt: '', reads: useFirstReads(story)() });
+  const first = useFirstReads(story)();
+  const [setup, setSetup] = useState<Setup>({ title: '', assistantIds: seed.assistantIds?.filter((id) => assistants.some((a) => a.id === id)) ?? (assistants.length === 1 ? [assistants[0]!.id] : []), leadId: null, prompt: '', reads: seed.hiddenSceneId ? { script: false, parts: [], documents: [], notes: true, hidden: [seed.hiddenSceneId] } : first });
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

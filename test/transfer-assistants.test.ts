@@ -57,7 +57,7 @@ before(async () => {
     const hers = await talk({ userId: p.ids.bea!, assistantId: id('Quill') }, 0);
     await say(hers, 1, { userId: p.ids.bea!, text: 'Bea in private.' });
     const shared = await talk({ kind: 'shared', editionId: edition, title: 'The tide', prompt: 'Be brief.', leadId: id('Moss'), startedBy: p.ids.ann!, origin: 'private', fromThreadId: mine,
-      context: { script: false, parts: [{ kind: 'scene', id: ids.scene! }, { kind: 'chapter', id: chapter.id }, { kind: 'segment', id: newUlid() }], documents: [ids.doc!, newUlid()] } }, 10);
+      context: { script: false, parts: [{ kind: 'scene', id: ids.scene! }, { kind: 'chapter', id: chapter.id }, { kind: 'segment', id: newUlid() }], documents: [ids.doc!, newUlid()], hidden: [ids.scene!] } }, 10);
     await db.insert(aiThreadAssistant).values(['Quill', 'Moss'].map((n) => ({ threadId: shared, assistantId: id(n) })));
     await db.insert(aiThreadCue).values({ threadId: shared, cueId: ids.cue! });
     const b = await say(shared, 11, { userId: p.ids.bea!, text: 'Bea asks.' });
@@ -116,6 +116,7 @@ describe('assistants in an exported project', () => {
     const own = (await ok('cy', 'GET', `/api/projects/${copy}/ai-threads`)).threads[0].reads;
     assert.deepEqual(own.parts, [{ kind: 'scene', id: sg.scenes.find((s: any) => s.label === 'Dawn').id }, { kind: 'chapter', id: story.chapters[0].id }]);
     const docs = (await ok('cy', 'GET', `/api/projects/${copy}/documents`)).groups.flatMap((g: any) => g.documents);
+    assert.deepEqual(own.hidden, [sg.scenes.find((s: any) => s.label === 'Dawn').id]);
     assert.deepEqual(own.documents, [docs.find((d: any) => d.title === 'Harbour').id]);
     // The talks: cy's now where they were the exporter's, without a name where they were someone else's.
     const quill = v.assistants[0].id, chat = await ok('cy', 'GET', `/api/assistants/${quill}/chat`);
