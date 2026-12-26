@@ -1,3 +1,4 @@
+import { CopyIcon, copyText } from './copy.tsx';
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
@@ -210,19 +211,12 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
 function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text); }
-    catch {
-      const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
-      try { document.execCommand('copy'); } catch { /* ignore */ }
-      document.body.removeChild(t);
-    }
+    await copyText(text);
     setDone(true); setTimeout(() => setDone(false), 2000);
   };
   return (
     <button type="button" className="copy-btn" onClick={() => void copy()} title="Copy to clipboard">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-        {done ? <path d="m3.500 8.500 3 3 6-7" /> : <><rect x="5.500" y="5.500" width="8" height="9" rx="1.500" /><path d="M10.500 5.500v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2" /></>}
-      </svg>{done ? 'Copied' : 'Copy'}
+      <CopyIcon done={done} />{done ? 'Copied' : 'Copy'}
     </button>
   );
 }

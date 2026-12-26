@@ -236,7 +236,7 @@ textarea.cue-text { resize: none; overflow: hidden; padding: 0; background: tran
 @media (max-height: 640px) { .card.narrow h1.brand { gap: 8px; } .card.narrow h1.brand .logo { width: 96px; height: 96px; } }
 .copy-row { display: flex; align-items: center; gap: 10px; }
 .copy-btn { display: inline-flex; align-items: center; gap: 6px; }
-.copy-btn svg { width: 15px; height: 15px; }
+.copy-btn svg { width: 15px; height: 15px; } .copy-hint { display: inline-flex; } .copy-hint svg { width: 15px; height: 15px; }
 
 /* ---- library, covers, pictures ---- */
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 8px; font-size: .88rem; }
