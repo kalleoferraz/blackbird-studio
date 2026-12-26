@@ -16,7 +16,9 @@ import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
 import { foldKey } from '../../src/shared/documents.ts';
 import { ScriptColumn } from './ScriptColumn.tsx';
-import { ChevronIcon, PageIcon, QuillIcon } from './icons.tsx';
+import { AssistantIcon, ChevronIcon, FolderIcon, IndexIcon, NoteIcon, PageIcon, PersonIcon, QuillIcon } from './icons.tsx';
+import { FlagIcon } from './Flagged.tsx';
+import { PanelTabs } from './PanelTabs.tsx';
 import { PlaceholderContext } from './characterArt.tsx';
 import { AiContext, PickBar, useAiThreads } from './aiThreads.tsx';
 import { RightPanel, type CharacterDialogState } from './RightPanel.tsx';
@@ -772,10 +774,8 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
               {(['script', 'documents'] as const).map((t) => <button key={t} type="button" className={leftShown === t ? 'on' : ''} aria-label={t === 'script' ? 'Script' : 'Documents'} title={t === 'script' ? 'Script' : 'Documents'}
                 onClick={() => { setLeftTab(t); setLeftFolded(false); }}>{t === 'script' ? <QuillIcon /> : <PageIcon />}</button>)}
             </div>)}
-          <div className="tabs" role="tablist">
-            {(['script', 'documents'] as const).map((t) => <button key={t} role="tab" aria-selected={leftShown === t} className={leftShown === t ? 'on' : ''} onClick={() => setLeftTab(t)}>{t === 'script' ? 'Script' : 'Documents'}</button>)}
-            {!isMobile && <button type="button" className="fold" aria-label="Collapse the left panel" title="Collapse" onClick={() => setLeftFolded(true)}><ChevronIcon /></button>}
-          </div>
+          <PanelTabs tabs={[{ id: 'script', name: 'Script', icon: <QuillIcon /> }, { id: 'documents', name: 'Documents', icon: <PageIcon /> }]} current={leftShown} onPick={setLeftTab}
+            after={!isMobile && <button type="button" className="fold" aria-label="Collapse the left panel" title="Collapse" onClick={() => setLeftFolded(true)}><ChevronIcon /></button>} />
           {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} currentSceneId={covered ? null : curScene} scenesOf={(s) => segments[s.id]?.scenes ?? s.scenes ?? []} readOnly={!!readOnly}
             onOpenScene={(id, sceneId) => { if (playback.rec) { setError('Stop the recording first.'); return; } setJumping({ tabId: views.lastScript, segmentId: id, sceneId }); if (id !== segmentId || docId) openSegment(id); showView('script'); }}
             onPick={() => showView('script')}
@@ -873,9 +873,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 }
 
 type MobileView = 'script' | 'index' | 'documents' | 'assistants' | 'characters' | 'flagged' | 'library' | 'notes';
-const MOBILE_VIEWS: { id: MobileView; label: string }[] = [
-  { id: 'index', label: 'Index' }, { id: 'script', label: 'Script' }, { id: 'documents', label: 'Documents' },
-  { id: 'assistants', label: 'Assistants' }, { id: 'characters', label: 'Characters' }, { id: 'flagged', label: 'Flagged' }, { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
+const MOBILE_VIEWS: { id: MobileView; label: string; icon: ReactNode }[] = [
+  { id: 'index', label: 'Index', icon: <IndexIcon /> }, { id: 'script', label: 'Script', icon: <QuillIcon /> }, { id: 'documents', label: 'Documents', icon: <PageIcon /> },
+  { id: 'assistants', label: 'Assistants', icon: <AssistantIcon /> }, { id: 'characters', label: 'Characters', icon: <PersonIcon /> }, { id: 'flagged', label: 'Flagged', icon: <FlagIcon /> }, { id: 'library', label: 'Library', icon: <FolderIcon /> }, { id: 'notes', label: 'Notes', icon: <NoteIcon /> },
 ];
 
 /** The phone's menu: which panel fills the screen, then the actions the desktop top bar has. */
@@ -884,7 +884,7 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
 }): MenuItem[] {
   return [
     // The texts first, then the panels beside them.
-    ...MOBILE_VIEWS.filter((v) => v.id !== 'assistants' || o.assists).flatMap((v): MenuItem[] => [{ label: v.label, checked: v.id === current, onClick: () => show(v.id) }, ...(v.id === 'documents' ? ['sep' as const] : [])]),
+    ...MOBILE_VIEWS.filter((v) => v.id !== 'assistants' || o.assists).flatMap((v): MenuItem[] => [{ label: v.label, icon: v.icon, current: v.id === current, onClick: () => show(v.id) }, ...(v.id === 'documents' ? ['sep' as const] : [])]),
     'sep',
     { label: 'Project Overview', hint: o.workHint, onClick: o.onProject },
     { label: 'All projects', onClick: o.onProjects },

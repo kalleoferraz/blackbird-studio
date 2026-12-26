@@ -5,7 +5,7 @@ import { PALETTE } from '../../src/shared/palette.ts';
 
 export type MenuItem =
   /** `info`: an (i) at the item's right edge, with a panel beside the item (shown on hover; on touch, by tapping the (i)).*/
-  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: ReactNode; color?: string; info?: (close: () => void) => ReactNode; /** Shown where the check mark goes, when the item is not checked. */ icon?: ReactNode }
+  | { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; checked?: boolean; /** The one that is open now: in yolk with its icon, instead of a check mark. */ current?: boolean; hint?: ReactNode; color?: string; info?: (close: () => void) => ReactNode; /** Shown where the check mark goes, when the item is not checked. */ icon?: ReactNode }
   /** A small title above a group of items. */
   | { heading: string }
   /** A submenu: its own content (controls such as sliders) opens beside the item, on hover or click, and the menu stays open while it is used. */
@@ -92,7 +92,7 @@ function ItemRow({ item, onClose, ...fly }: { item: Extract<MenuItem, { onClick:
   const { area, hover, press } = useFlyControls(fly);
   return (
     <div ref={host} className="menu-row menu-subhost" {...(item.info ? area : {})}>
-      <button className={'menu-item' + (item.danger ? ' danger' : '')} disabled={item.disabled}
+      <button className={'menu-item' + (item.danger ? ' danger' : '') + (item.current ? ' current' : '')} aria-current={item.current || undefined} disabled={item.disabled}
         onClick={() => { onClose(); item.onClick(); }}>
         <span className="menu-check">{item.checked ? '✓' : item.icon ?? ''}</span>{item.color ? <span style={{ color: item.color }}>{item.label}</span> : item.label}
         {item.hint && <span className="menu-hint">{item.hint}</span>}

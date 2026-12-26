@@ -1,4 +1,5 @@
 import { AssistantIcon, ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
+import { PanelTabs, type PanelTab } from './PanelTabs.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { editionParam, useEdition } from './edition.ts';
@@ -230,22 +231,19 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   // A cue's notes icon or a Library badge asks for the Notes tab.
   useEffect(() => { if (noteRequest && !mobileTab) { setTab('notes'); onFold?.(false); } }, [noteRequest?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (libFocus && !mobileTab) { setTab('library'); onFold?.(false); } }, [libFocus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tabs: PanelTab<typeof tab>[] = [
+    ...(assists ? [{ id: 'assistants' as const, name: 'Assistants', icon: <AssistantIcon />, mark: ai.unread > 0 && <span className="ai-new-dot" title={`${ai.unread} thread${ai.unread === 1 ? '' : 's'} with something new`} /> }] : []),
+    { id: 'characters', name: 'Characters', icon: <PersonIcon /> }, { id: 'flagged', name: 'Flagged', icon: <FlagIcon /> }, { id: 'library', name: 'Library', icon: <FolderIcon /> }, { id: 'notes', name: 'Notes', icon: <NoteIcon /> }];
   return (
     <aside className={'right' + (folded ? ' folded' : '') + (tab === 'assistants' ? ' fills' : '')}>
       {folded && (
         <div className="panel-strip">
           <button type="button" className="fold" aria-label="Expand the right panel" title="Expand" onClick={() => onFold?.(false)}><ChevronIcon /></button>
-          {([...(assists ? [['assistants', 'Assistants', <AssistantIcon />] as const] : []), ['characters', 'Characters', <PersonIcon />], ['flagged', 'Flagged', <FlagIcon />], ['library', 'Library', <FolderIcon />], ['notes', 'Notes', <NoteIcon />]] as const).map(([id, name, icon]) => (
+          {tabs.map(({ id, name, icon }) => (
             <button key={id} type="button" className={tab === id ? 'on' : ''} aria-label={name} title={name} onClick={() => { setTab(id); onFold?.(false); }}>{icon}</button>))}
         </div>)}
-      <div className="tabs">
-        {onFold && <button type="button" className="fold" aria-label="Collapse the right panel" title="Collapse" onClick={() => onFold(true)}><ChevronIcon right /></button>}
-        {assists && <button className={tab === 'assistants' ? 'on' : ''} onClick={() => setTab('assistants')}>Assistants{ai.unread > 0 && <span className="ai-new-dot" title={`${ai.unread} thread${ai.unread === 1 ? '' : 's'} with something new`} />}</button>}
-        <button className={tab === 'characters' ? 'on' : ''} onClick={() => { setTab('characters'); if (editor) onCloseEditor(); }}>Characters</button>
-        <button className={tab === 'flagged' ? 'on' : ''} onClick={() => setTab('flagged')}>Flagged</button>
-        <button className={tab === 'library' ? 'on' : ''} onClick={() => setTab('library')}>Library</button>
-        <button className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>Notes</button>
-      </div>
+      <PanelTabs tabs={tabs} current={tab} onPick={(id) => { setTab(id); if (id === 'characters' && editor) onCloseEditor(); }}
+        before={onFold && <button type="button" className="fold" aria-label="Collapse the right panel" title="Collapse" onClick={() => onFold(true)}><ChevronIcon right /></button>} />
       {tab === 'assistants' && !folded && <AssistantsPanel projectId={projectId} meId={meId} story={story} edition={edition ?? null} onOpenPart={onOpenPart} onIntegrations={onIntegrations} />}
       {tab === 'flagged' && <FlaggedPanel editionId={edition?.id ?? null} characters={allCharacters} story={story} onOpenCue={(c) => onOpenCue(c as FileCue)} />}
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}

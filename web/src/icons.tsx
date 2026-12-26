@@ -18,6 +18,10 @@ export const PageIcon = () => (
     <path d="M14.4 2.3L19.7 7.6h-4.8a.5.5 0 0 1-.5-.5z" />
   </Flat>
 );
+/** The index: rows indented as its chapters, segments and scenes are. */
+export const IndexIcon = () => (
+  <Flat name="flat-icon"><circle cx="3.700" cy="4.600" r="1.900" /><rect x="7.500" y="3.200" width="14.500" height="2.800" rx="1.400" /><circle cx="8.200" cy="12" r="1.900" /><rect x="12" y="10.600" width="10" height="2.800" rx="1.400" /><circle cx="8.200" cy="19.400" r="1.900" /><rect x="12" y="18" width="10" height="2.800" rx="1.400" /></Flat>
+);
 export const PersonIcon = () => (
   <Flat name="flat-icon"><circle cx="12" cy="7.5" r="5" /><path d="M3 22c0-5 4-8 9-8s9 3 9 8z" /></Flat>
 );
@@ -35,7 +39,6 @@ export const PencilIcon = () => <Line><path d="M4 20l1-4.200L16.300 4.500a1.700 
 export const PromptsIcon = () => <Line><path d="M7 3.500h10A1.500 1.500 0 0 1 18.500 5v14a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500zM9 8.500h6M9 12h6M9 15.500h3.500" /></Line>;
 /** What the assistants cost: a coin with a dollar sign. */
 export const CostsIcon = () => <Line><circle cx="12" cy="12" r="8.700" /><path d="M14.800 9.300c-.4-1-1.500-1.500-2.800-1.500-1.600 0-2.800.8-2.800 2.100 0 2.900 5.700 1.300 5.700 4.200 0 1.300-1.300 2.100-2.900 2.100-1.400 0-2.500-.6-2.900-1.600M12 6.200v11.600" /></Line>;
-/** An assistant: a speech balloon with a spark in it. */
 /** The assistants: a chip with AI cut out of it, gray as the other icons, and a star at its corner in yolk (after Kalleo's picture, 2026-12-26). */
 export const AssistantIcon = () => (
   <Flat name="vt-page assist-ic"><path fillRule="evenodd" d="M4.35 5.67H16.45A1.3 1.3 0 0 1 17.75 6.97V18.55A1.3 1.3 0 0 1 16.45 19.85H4.35A1.3 1.3 0 0 1 3.05 18.55V6.97A1.3 1.3 0 0 1 4.35 5.67zM5.65 16.39L7.81 9.48L9.36 9.48L11.52 16.39L10.01 16.39L9.58 14.92L7.59 14.92L7.16 16.39zM7.94 13.63L9.23 13.63L8.59 11.38zM12.91 9.48L14.38 9.48L14.38 16.39L12.91 16.39zM6.29 5.67V3.73A0.82 0.82 0 0 1 7.94 3.73V5.67zM7.94 19.85V21.79A0.82 0.82 0 0 1 6.29 21.79V19.85zM9.67 5.67V3.73A0.82 0.82 0 0 1 11.31 3.73V5.67zM11.31 19.85V21.79A0.82 0.82 0 0 1 9.67 21.79V19.85zM13.04 5.67V3.73A0.82 0.82 0 0 1 14.68 3.73V5.67zM14.68 19.85V21.79A0.82 0.82 0 0 1 13.04 21.79V19.85zM3.05 10.38H1.02A0.82 0.82 0 0 1 1.02 8.74H3.05zM17.75 8.74H19.87A0.82 0.82 0 0 1 19.87 10.38H17.75zM3.05 13.58H1.02A0.82 0.82 0 0 1 1.02 11.94H3.05zM17.75 11.94H19.87A0.82 0.82 0 0 1 19.87 13.58H17.75zM3.05 16.78H1.02A0.82 0.82 0 0 1 1.02 15.14H3.05zM17.75 15.14H19.87A0.82 0.82 0 0 1 19.87 16.78H17.75z" /><path className="assist-star" d="M20.34 1.35C20.79 3.36 21.79 4.36 23.8 4.81C21.79 5.26 20.79 6.26 20.34 8.27C19.89 6.26 18.89 5.26 16.88 4.81C18.89 4.36 19.89 3.36 20.34 1.35z" /></Flat>

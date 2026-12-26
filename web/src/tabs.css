@@ -32,7 +32,7 @@
 .vt-pick > .vt-quill { margin-right: 7px; }
 /* One quill is yellow (.yolk): the script view that is playing, or else the one in use. */
 /* Its colours: the feather yolk, the written line white; gray everywhere else. */
-.vt.yolk .vt-pick > .vt-quill .vt-feather, .panel-strip > button.on .vt-feather { fill: var(--primary); } .vt.yolk .vt-pick > .vt-quill .vt-line, .panel-strip > button.on .vt-line { fill: #fff; }
+.vt.yolk .vt-pick > .vt-quill .vt-feather, .panel-strip > button.on .vt-feather, .menu-item.current .vt-feather, .panel-tabs > button.on .vt-feather { fill: var(--primary); } .vt.yolk .vt-pick > .vt-quill .vt-line, .panel-strip > button.on .vt-line, .menu-item.current .vt-line, .panel-tabs > button.on .vt-line { fill: #fff; }
 .vt.on .vt-page { color: var(--primary); }
 .vt-add { flex: none; display: flex; align-items: center; justify-content: center; gap: 2px; width: 46px; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); font-size: 1.05rem; }
 .vt-add:hover:not(:disabled) { color: var(--text); }
@@ -87,3 +87,13 @@
 @media (min-width: 721px) and (max-width: 900px) { .script-body:has(> .story.folded) { grid-template-columns: 44px 1fr; } }
 /* a phone held sideways has little height: one view needs no header */
 .script.m-land .viewtabs:has(.vt:only-child) { height: 26px; }
+
+/* The panels' heads (PanelTabs.tsx): icon and name; .snug: closer together; .tight: only the open one has its name. */
+.panel-tabs > button:not(.fold) { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 6px; padding: 9px 7px; white-space: nowrap; }
+.panel-tabs.snug > button:not(.fold) { gap: 3px; padding: 9px 3px; font-size: .84rem; } .panel-tabs.snug > button > svg:not(.chevron-icon) { width: 15px; height: 15px; } .panel-tabs.snug svg.assist-ic { width: 18px; height: 18px; } .panel-tabs.snug > .fold { width: 22px; }
+.panel-tabs svg.vt-quill, .panel-tabs svg.vt-page, .panel-tabs svg.flat-icon { flex: none; width: 17px; height: 17px; fill: currentColor; } .panel-tabs svg.assist-ic { width: 20px; height: 20px; }
+.panel-tabs > button.on > svg { color: var(--primary); } .panel-tabs .ai-new-dot { margin: 0 0 8px -3px; }
+.panel-tabs.tight > button:not(.on):not(.fold) { position: relative; flex: 0 1 38px; min-width: 25px; padding: 9px 0; } .panel-tabs.tight > button.on { flex: 1 0 auto; } .panel-tabs.tight > button:not(.on) .ai-new-dot { position: absolute; left: calc(50% + 6px); bottom: 8px; margin: 0; } .panel-tabs.tight > button:not(.on) .tab-name { display: none; }
+/* The panels in the phone's menu */
+.menu-item .menu-check svg.flat-icon { width: 17px; height: 17px; display: block; fill: currentColor; } .menu-check:has(> svg) { color: var(--muted); } .menu-item > .menu-check > svg.vt-quill, .menu-item > .menu-check > svg.vt-page { width: 17px; height: 17px; } .menu-item > .menu-check > svg.assist-ic { flex: none; width: 21px; height: 21px; }
+.menu-item.current, .menu-item.current .menu-check, .menu-item.current .menu-check svg { color: var(--primary); }
