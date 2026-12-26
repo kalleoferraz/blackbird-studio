@@ -15,6 +15,11 @@ type WritingProps = ComponentProps<typeof Writing>;
  */
 import { usePerms } from './permissions.tsx';
 
+/** The script's width at most (.doc in styles.css), and what lies between a cue and its character's circle. */
+const DOC_WIDTH = 750, FACE_GAP = 16;
+/** The biggest circle: as high as a cue of few words, and all circles of a scene go by its shortest cue. */
+const FACE_MAX = 88;
+
 export function ScriptColumn({ tab, store, content: found, shown, style, follow, narrow, landscape, readOnly, scrolls, resume, showing, onShown, jumpScene, onJumped, onFocus, onLoaded, onContent, onSegment, onAt, onScrolled,
   onEditing, record, onRename, characters, onNewCharacter, onOpenCharacter, onError }: {
   tab: ScriptTab; store: PlaybackStore;
@@ -185,17 +190,32 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
     if (tab.at?.scene !== at?.scene || tab.at?.label !== at?.label) onAt(at);
   }, [topScene, content, segmentId, tab.at]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // On a wide screen the script is at its maximum width and leaves room at its left: speech cues show their character there
-  // (the circle is 50 to 100 px, whatever fits). The room is measured, not assumed, so it follows the panels and the window.
+  // On a wide screen the script stands in the middle together with the room for its characters' circles at the left, so that
+  // the space at both sides is the same, whichever cues are in view. The circle takes 50 to 88 px, whatever fits; with less,
+  // the script stands in the middle alone. The room is measured, not assumed, so it follows the panels and the window.
   useEffect(() => {
     const main = mainRef.current;
     if (!main) return;
-    if (narrow && !landscape) { main.removeAttribute('data-faces'); return; } // a phone held sideways has room for them
+    if (narrow && !landscape) { main.removeAttribute('data-faces'); main.style.removeProperty('--doc-x'); main.style.removeProperty('--doc-w'); main.style.paddingRight = ''; return; } // a phone held sideways has room for them
+    const place = (left: number | null, width = 0) => {
+      main.style.paddingRight = left === null ? '' : '0'; // or the browser adds it to the width and lets the script scroll sideways
+      if (left === null) { main.style.removeProperty('--doc-x'); main.style.removeProperty('--doc-w'); return; }
+      main.style.setProperty('--doc-x', `${left}px`); main.style.setProperty('--doc-w', `${width}px`);
+    };
     const update = () => {
       const doc = main.querySelector('.doc');
       if (!doc) { main.removeAttribute('data-faces'); return; }
-      const free = doc.getBoundingClientRect().left - (main.getBoundingClientRect().left + main.clientLeft);
-      const room = Math.min(100, Math.floor(free - 30)); // 30: the tail, its gap and a margin at the window edge
+      let room: number;
+      if (narrow) { // a phone held sideways: its place is in styles.css
+        place(null);
+        room = Math.min(FACE_MAX, Math.floor(doc.getBoundingClientRect().left - (main.getBoundingClientRect().left + main.clientLeft) - 30));
+      } else {
+        // The mark of an edition stands right of the cues, in the space at the side: not counted, but never cut off.
+        const scene = main.querySelector('.scene'), mark = scene ? parseFloat(getComputedStyle(scene).paddingRight) || 0 : 0, side = Math.max(32, mark), full = DOC_WIDTH - mark;
+        room = Math.min(FACE_MAX, Math.floor(main.clientWidth - full - FACE_GAP - 2 * side));
+        const faces = room < 50 ? 0 : room + FACE_GAP, cues = Math.min(full, main.clientWidth - faces - 2 * side);
+        place((main.clientWidth - faces - cues) / 2 + faces - parseFloat(getComputedStyle(main).paddingLeft), cues + mark);
+      }
       if (room < 50) { main.removeAttribute('data-faces'); return; }
       main.setAttribute('data-faces', '');
       // All circles of a scene share one size: the room available, or the shortest cue of that scene if smaller.
