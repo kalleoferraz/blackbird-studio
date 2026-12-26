@@ -3,7 +3,7 @@ import type { Q } from '../db/client.js';
 import { chapter, cue, document, documentGroup, lane, note, project, scene, segment, type AssistantContext } from '../db/schema.js';
 import { characterTextsIn, type EditionRow } from '../server/editions.js';
 import { chapterIndexLabel } from '../library/managed.js';
-import type { Suggestion } from '../shared/suggestions.js';
+import { REJECTION_LABEL, type Suggestion } from '../shared/suggestions.js';
 import { FORMAT_RULES } from './reply.js';
 import type { SystemPart, Turn } from './types.js';
 
@@ -255,7 +255,7 @@ export function talkParts(said: Said[], promptId: string, asLead: boolean, peopl
   let decisions: string[] = [];
   const flush = () => { if (decisions.length) out.push({ title: 'Decisions', text: `<decisions>\n${decisions.join('\n')}\n</decisions>` }); decisions = []; };
   for (const e of talk) {
-    if ('decided' in e) { decisions.push(`${name(e.userId)} ${e.decided.state} suggestion ${e.decided.no}.${e.decided.created ? ` It is now ${e.decided.created}.` : ''}`); continue; }
+    if ('decided' in e) { decisions.push(`${name(e.userId)} ${e.decided.state} suggestion ${e.decided.no}.${e.decided.created ? ` It is now ${e.decided.created}.` : ''}${e.decided.rejection ? ` ${REJECTION_LABEL} ${e.decided.rejection}` : ''}`); continue; }
     flush();
     const s = e.message, from = s.kind === 'assistant' ? `${plain(nicknames.get(s.assistantId ?? '') ?? 'An assistant')} (assistant)` : name(s.userId), focus = s.focus && refs.get(s.focus);
     out.push({ title: `Conversation: ${from}`, prompt: s === prompt || asked.has(s.id), text: `${out.length ? '' : '# Conversation\n'}<message from="${plain(from)}">\n${[focus && `(Looking at cue [${focus}])`, s.text.trim(), ...(s.suggestions ?? []).map(suggestionText)].filter(Boolean).join('\n')}\n</message>` });

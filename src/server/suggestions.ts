@@ -3,12 +3,12 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { inTransaction, withDb } from '../db/client.js';
 import { aiMessage, aiThread, chapter, character, cue, lane, scene, segment } from '../db/schema.js';
 import { partRefs, type PartRef } from '../llm/refs.js';
-import { needsOf, type Suggestion } from '../shared/suggestions.js';
+import { REJECTION_MAX, needsOf, type Suggestion } from '../shared/suggestions.js';
 import { assistantAccess } from './assistants.js';
 import { authenticate } from './auth-routes.js';
 import { checkId } from './access.js';
 import { characterTextsIn, resolveEdition } from './editions.js';
-import { HttpError, notFound } from './http.js';
+import { HttpError, badRequest, notFound } from './http.js';
 
 /**
  * Accepting and rejecting what an assistant suggested. A suggestion is made by the same routes as a change by hand, called
@@ -47,9 +47,12 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
     });
   }
 
-  app.post('/api/ai-messages/:id/suggestions/:no/reject', auth, async (request) => {
+  app.post('/api/ai-messages/:id/suggestions/:no/reject', { ...auth, bodyLimit: 8192 }, async (request) => {
+    const given = (request.body as { reason?: unknown } | null)?.reason ?? '';
+    if (typeof given !== 'string' || given.length > REJECTION_MAX) throw badRequest('invalid_request', `A reason has at most ${REJECTION_MAX} characters.`);
+    const rejection = given.replace(/\s+/g, ' ').trim();
     const { m, s, userId } = await reach(request);
-    return { suggestion: await change(m.id, s.no, (x) => { if (!isOpen(x)) throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'rejected', by: userId, at: new Date().toISOString() }; }) };
+    return { suggestion: await change(m.id, s.no, (x) => { if (!isOpen(x)) throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'rejected', by: userId, at: new Date().toISOString(), ...(rejection ? { rejection } : {}) }; }) };
   });
 
   app.post('/api/ai-messages/:id/suggestions/:no/accept', auth, async (request, reply) => {

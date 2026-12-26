@@ -104,7 +104,10 @@ describe('suggestions', () => {
     const r = await decide('ann', m.id, 2);
     assert.deepEqual([r.status, r.body.error], [409, 'changed']);
     assert.equal((await p.call('ann', 'GET', `/api/ai-messages/${m.id}`)).body.suggestions[0].state, 'open');
-    assert.equal((await decide('ann', m.id, 2, 'reject')).body.suggestion.state, 'rejected');
+    const no = (reason: unknown) => p.call('ann', 'POST', `/api/ai-messages/${m.id}/suggestions/2/reject`, { reason });
+    assert.equal((await no('x'.repeat(1001))).status, 400);
+    assert.deepEqual(((x) => [x.state, x.rejection])((await no(' Perde o\n ritmo. ')).body.suggestion), ['rejected', 'Perde o ritmo.']);
+    assert.equal((await p.call('rui', 'GET', `/api/ai-threads/${thread}`)).body.messages.at(-1).suggestions[0].rejection, 'Perde o ritmo.');
     assert.deepEqual(await cues(), [['Mudei.']]);
   });
   it('can build on one another, and add, move and remove every kind of part', async () => {
@@ -127,6 +130,7 @@ describe('suggestions', () => {
     assert.ok(JSON.stringify((await p.call('ann', 'GET', `/api/projects/${book}/notes`)).body).includes('Gravar no porto?'));
     says({ action: 'remove', part: 'segment', code: code(story.chapters[1].segments[0].id) });
     const gone = await ask();
+    assert.ok(JSON.stringify(asked.at(-1)!.turns).includes('Author 1 rejected suggestion 2. Lead’s reason for rejection: Perde o ritmo.'));
     assert.match((asked.at(-1)!.turns[0] as any).text, /<decisions>\nAuthor 1 accepted suggestion 3\. It is now \[\w{6}\]\./);
     assert.equal((await decide('ann', gone.id, gone.suggestions[0].no)).status, 200);
     assert.equal((await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[1].segments.length, 1);

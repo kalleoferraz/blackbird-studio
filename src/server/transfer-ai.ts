@@ -97,7 +97,7 @@ function suggestionIn(v: unknown, w: string): Suggestion {
   return {
     no: int(s.no, `${w}.no`, 1, 1_000_000), action: oneOf(s.action, `${w}.action`, ACTIONS), part: oneOf(s.part, `${w}.part`, PARTS), link: text('link', 80), property: oneOf(s.property ?? 'none', `${w}.property`, PROPERTIES), value: text('value', 40_000),
     type: text('type', 16), character: text('character', 200), place: oneOf(s.place ?? 'none', `${w}.place`, PLACES), beside: text('beside', 80), newCode: text('newCode', 8), reason: text('reason', 4000), was: s.was === null || s.was === undefined ? null : text('was', 40_000),
-    state: oneOf(s.state ?? 'open', `${w}.state`, ['open', 'accepted', 'rejected', 'invalid'] as const), ...(s.problem ? { problem: text('problem', 500) } : {}), at: optDate(s.at, `${w}.at`)?.toISOString() ?? null, by: null, created: s.created ? text('created', 80) : null,
+    state: oneOf(s.state ?? 'open', `${w}.state`, ['open', 'accepted', 'rejected', 'invalid'] as const), ...(s.problem ? { problem: text('problem', 500) } : {}), at: optDate(s.at, `${w}.at`)?.toISOString() ?? null, by: null, created: s.created ? text('created', 80) : null, ...(s.rejection ? { rejection: text('rejection', 1000) } : {}),
   };
 }
 

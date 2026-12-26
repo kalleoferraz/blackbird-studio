@@ -1,3 +1,7 @@
+/** The longest reason of a rejection. */
+export const REJECTION_MAX = 1000;
+/** How a rejection's reason is marked, on screen and in what the assistants read. */
+export const REJECTION_LABEL = 'Lead’s reason for rejection:';
 /** A change an assistant suggests for the script. It is kept with the answer; nothing changes until a person accepts it. */
 export const ACTIONS = ['add', 'edit', 'move', 'remove'] as const;
 export const PARTS = ['chapter', 'segment', 'scene', 'cue', 'note'] as const;
@@ -29,6 +33,8 @@ export interface Suggestion {
   /** Why it cannot be accepted. */
   problem?: string;
   by?: string | null; at?: string | null;
+  /** Why it was rejected, in the words of who did. */
+  rejection?: string;
   /** What accepting it added. */
   created?: PartLink | null;
 }
