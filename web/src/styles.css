@@ -1220,14 +1220,14 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .cue .xlate.todo { color: var(--alert-text, #F26A3D); }
 .cue .xlate.done { color: var(--muted); opacity: .35; } .cue .xlate.done:hover { opacity: .8; }
 .cue .xlate:disabled { cursor: default; }
-.scene { padding-right: 36px; }
+.scene, .show-removed, .removed-lost { padding-right: 36px; }
 .cue > .xlate { position: absolute; right: -36px; top: 50%; transform: translateY(-50%); }
 .cue .xlate.idle { opacity: 0; } .cue .xlate.idle:hover, .cue .xlate.idle:focus-visible { opacity: .45; }
 .cue .xlate.solved { opacity: .6; filter: saturate(.5) brightness(.35); } .cue .xlate.solved:hover { opacity: .9; filter: saturate(.65) brightness(.45); }
 .xlate-mobile { display: none; }
 /* No room at the right of the cues: the mark goes beside the time, shown only when flagged or solved. */
 @media (max-width: 900px) {
-  .scene { padding-right: 0; }
+  .scene, .show-removed, .removed-lost { padding-right: 0; }
   .cue > .xlate { display: none; }
   .xlate-mobile { display: inline-flex; margin-right: 4px; }
   .xlate-mobile .xlate { width: 22px; height: 22px; margin: 0; }
@@ -1586,5 +1586,10 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 .cue-version.now { border-left-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); cursor: default; } .cue-version.now b { color: var(--primary); }
 .cue-version-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; } .cue-version mark { background: color-mix(in srgb, var(--primary) 32%, transparent); color: inherit; border-radius: 3px; }
 .cue-version-small { margin-left: 12px; } .cue-version-group > .linklike { margin: 0 0 4px 11px; padding: 2px 0; min-height: 0; }
-.removed-cues { display: grid; gap: 8px; max-height: 60vh; overflow: auto; margin-bottom: 12px; } .removed-cues article { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; } .removed-cues article > div { flex: 1 1 260px; min-width: 0; } .removed-cues p { margin: 0; overflow-wrap: anywhere; }
+/* Removed cues in their place in the script. */
+.show-removed { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin: 0 0 6px; color: var(--danger); cursor: pointer; } .writing .show-removed input[type="checkbox"] { flex: none; width: 15px; height: 15px; min-height: 0; margin: 0; padding: 0; accent-color: var(--danger); }
+.removed-cue { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin: 6px 0; padding: 9px 12px 9px 16px; border: 1px solid var(--danger); border-radius: 5px; color: var(--danger); } .removed-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; } .removed-text > div { margin: 1px 0 2px; }
+.removed-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .removed-acts button { min-height: 0; padding: 4px 10px; font-size: .88em; border-color: var(--danger); background: none; color: var(--danger); } .removed-lost { margin-top: 14px; color: var(--danger); }
 .remove-cues { flex-wrap: wrap; } .remove-cues button { white-space: nowrap; }
+@keyframes ai-aimed { 0%, 60% { box-shadow: 0 0 0 2px var(--primary); } 100% { box-shadow: 0 0 0 2px transparent; } }
+.ai-suggestion.aimed, .ai-msg.aimed > .ai-bubble { animation: ai-aimed 2.8s ease-out; }

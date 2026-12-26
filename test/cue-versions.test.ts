@@ -5,6 +5,7 @@ import { withDb } from '../src/db/client.js';
 import { cue as cueTable, cueVersion, removedCue } from '../src/db/schema.js';
 import { buildApp } from '../src/server/app.js';
 import { forgetGoneCues } from '../src/server/cue-versions.js';
+import { placeRemoved } from '../src/shared/removed.js';
 import { grouped, wordDiff } from '../src/shared/wording.js';
 import { people } from './support/people.js';
 
@@ -128,5 +129,30 @@ describe('versions of a cue', () => {
     assert.deepEqual(await mate(), [[true, 'removed']]);
     assert.equal((await p.call('ann', 'POST', `/api/scenes/${scene}/removed-cues/${id}/restore`, {})).status, 200);
     assert.equal((await mate()).length, 1); assert.equal((await mate())[0]![0], false); assert.notEqual((await mate())[0]![1], 'removed');
+  });
+  it('of cues removed one after another go back in the order they had, whichever comes first', async () => {
+    const sg = (await p.call('ann', 'POST', `/api/chapters/${(await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[0].id}/segments`, { title: 'Order' })).body.created;
+    const sc = (await p.call('ann', 'GET', `/api/segments/${sg}`)).body.scenes[0].id, id: Record<string, string> = {};
+    for (const c of (await p.call('ann', 'GET', `/api/segments/${sg}`)).body.scenes[0].cues) await p.call('ann', 'DELETE', `/api/cues/${c.id}?forever=1`);
+    let last: string | null = null;
+    for (const t of ['A', 'B', 'C', 'D', 'E']) id[t] = last = (await p.call('ann', 'POST', `/api/scenes/${sc}/cues`, { type: 'speech', text: t, afterCueId: last })).body.created;
+    const now = async () => (await p.call('ann', 'GET', `/api/segments/${sg}`)).body.scenes;
+    const line = async () => { // as the script shows it, the removed ones in small letters
+      const scenes = await now(), { at, lost } = placeRemoved(scenes, (await p.call('ann', 'GET', `/api/segments/${sg}/removed-cues`)).body.cues as any[]);
+      const s = (l?: any[]) => (l ?? []).map((r) => r.text.toLowerCase()).join('');
+      return scenes.map((x: any) => s(at.get(x.id)!.get('')) + x.cues.map((c: any) => c.text + s(at.get(x.id)!.get(c.id))).join('')).join('|') + (lost.length ? `?${s(lost)}` : '');
+    };
+    const back = (t: string) => p.call('ann', 'POST', `/api/scenes/${sc}/removed-cues/${id[t]}/restore`, {});
+    for (const t of ['B', 'A', 'D', 'C']) await p.call('ann', 'DELETE', `/api/cues/${id[t]}`);
+    assert.equal(await line(), 'abcdE');
+    await back('B'); assert.equal(await line(), 'aBcdE');
+    await back('D'); assert.equal(await line(), 'aBcDE');
+    await p.call('ann', 'DELETE', `/api/cues/${id.B}?forever=1`); assert.equal(await line(), 'acDE');
+    await back('C'); await back('A'); assert.equal(await line(), 'ACDE');
+    // With its scene split, a removed cue stays with the cue it followed; with that scene gone, it is still known.
+    await p.call('ann', 'POST', `/api/scenes/${sc}/split`, { beforeCueId: id.D });
+    await p.call('ann', 'DELETE', `/api/cues/${id.E}`); assert.equal(await line(), 'AC|De');
+    await p.call('ann', 'DELETE', `/api/scenes/${(await now())[1].id}`); assert.equal(await line(), 'AC?e');
+    assert.equal((await back('E')).status, 200); assert.equal(await line(), 'ACE');
   });
 });

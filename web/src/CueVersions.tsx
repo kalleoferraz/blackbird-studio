@@ -1,11 +1,11 @@
 // The versions of a cue's text in its menu, removing cues (to be put back, or for good), and putting them back (Bible, decision log 2026-12-26).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CueVersionView, RemovedCueView } from '../../src/server/cue-versions.ts';
 import { grouped, wordDiff } from '../../src/shared/wording.ts';
 import { api } from './api.ts';
 import { ago, formatDateTime } from './format.ts';
-import { NEEDS_ONLINE, needsOnline, useOnline } from './offline/status.ts';
-import { Confirm, Dialog, Message, errorText } from './ui.tsx';
+import { needsOnline, useOnline } from './offline/status.ts';
+import { Confirm, Dialog, Message, errorText, useLocalState } from './ui.tsx';
 
 const who = (v: CueVersionView) => (v.assistant ? `${v.assistant}, accepted by ${v.by ?? 'someone who left'}` : v.by ?? 'Before versions were kept');
 
@@ -42,7 +42,7 @@ export function RemoveCuesDialog({ n, onRemove, onClose }: { n: number; onRemove
   const go = async (forever: boolean) => { setBusy(true); try { await onRemove(forever); } finally { onClose(); } };
   return (
     <Dialog title={n === 1 ? 'Remove cue' : `Remove ${n} cues`} wide onClose={onClose}>
-      <p><b>Remove from script</b> keeps {it} with {its} versions, takes and notes. You can put {it} back from the scene’s menu, “Removed cues…”.</p>
+      <p><b>Remove from script</b> keeps {it} with {its} versions, takes and notes. To see {it} in {its} place and put {it} back, uncheck “Hide removed cues” at the top of the segment.</p>
       <p><b>Remove permanently</b> also deletes {its} versions and notes. This cannot be undone. Audio files stay in the Library, and snapshots already saved keep the text.</p>
       <div className="row end remove-cues">
         <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
@@ -53,32 +53,39 @@ export function RemoveCuesDialog({ n, onRemove, onClose }: { n: number; onRemove
 }
 
 const KIND = { speech: 'Speech', sfx: 'SFX', music: 'Music' };
-/** The cues removed from this segment, to put back or to remove for good. */
-export function RemovedCuesDialog({ segmentId, sceneId, sceneName, onRestore, onClose }: { segmentId: string; sceneId: string; sceneName: string; /** False when it failed, which is then told already. */ onRestore: (sceneId: string, cueId: string) => Promise<boolean>; onClose: () => void }) {
-  const [list, setList] = useState<RemovedCueView[] | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [erasing, setErasing] = useState<RemovedCueView | null>(null);
-  const online = useOnline(), url = `/api/segments/${segmentId}/removed-cues`;
-  useEffect(() => { void api<{ cues: RemovedCueView[] }>('GET', url).then((r) => setList(r.cues), (e) => setError(errorText(e))); }, [url]);
-  const back = async (c: RemovedCueView) => {
-    setBusy(true);
-    if (await onRestore(c.sceneId ?? sceneId, c.cueId)) setList((l) => l?.filter((x) => x !== c) ?? null);
-    setBusy(false);
-  };
+const SHOWN = 'rs.showRemoved', TOLD = 'rs-show-removed';
+/** Whether removed cues show in the script: one choice for all segments, kept in this browser. */
+export function useShowRemoved(): [boolean, (on: boolean) => void] {
+  const [on, set] = useLocalState(SHOWN, false), put = useRef(set); put.current = set;
+  useEffect(() => { const h = (e: Event) => put.current((e as CustomEvent<boolean>).detail); window.addEventListener(TOLD, h); return () => window.removeEventListener(TOLD, h); }, []);
+  return [on, (next) => { window.dispatchEvent(new CustomEvent(TOLD, { detail: next })); }];
+}
+
+/** The cues removed from a segment, read again when its cues change. */
+export function useRemovedCues(segmentId: string, cueIds: string, enabled: boolean) {
+  const [list, setList] = useState<RemovedCueView[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let over = false;
+    void api<{ cues: RemovedCueView[] }>('GET', `/api/segments/${segmentId}/removed-cues`).then((r) => { if (!over) setList(r.cues); }, () => undefined);
+    return () => { over = true; };
+  }, [segmentId, cueIds, enabled]);
+  return { list: enabled ? list : [], setList };
+}
+
+/** A removed cue in its place in the script, in red: put it back, or remove it for good. */
+export function RemovedCue({ cue: c, segmentId, onRestore, onList }: { cue: RemovedCueView; segmentId: string; onRestore: () => Promise<unknown>; onList: (l: RemovedCueView[]) => void }) {
+  const [busy, setBusy] = useState(false), [asking, setAsking] = useState(false), [error, setError] = useState(''), online = useOnline();
   const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   return (
-    <Dialog title="Removed cues" wide onClose={onClose}>
+    <article className="removed-cue" aria-label="Removed cue">
+      <div className="removed-text"><b>{c.type === 'speech' ? c.character ?? 'Speech' : KIND[c.type]}</b><div>{c.text || '(no text)'}</div>
+        <span className="small">Removed{c.by ? ` by ${c.by}` : ''} · <span title={formatDateTime(c.removedAt)}>{ago(c.removedAt)}</span> · {count(c.versions, 'version')}{c.takes ? ` · ${count(c.takes, 'take')}` : ''}</span></div>
+      <div className="removed-acts">
+        <button type="button" {...needsOnline(online, busy)} onClick={() => { setBusy(true); void onRestore().finally(() => setBusy(false)); }}>Put back</button>
+        <button type="button" {...needsOnline(online, busy)} onClick={() => setAsking(true)}>Remove permanently…</button></div>
       <Message text={error} onClose={() => setError('')} />
-      {!list && !error && <p className="muted">Loading…</p>}
-      {list && !list.length && <p className="muted">No cue removed from this segment is kept.</p>}
-      <div className="removed-cues">{list?.map((c) => (
-        <article key={c.cueId}><div><p>{c.text || <span className="muted">(no text)</span>}</p>
-          <p className="muted small">{c.type === 'speech' ? c.character ?? 'Speech' : KIND[c.type]} · {count(c.versions, 'version')}{c.takes ? ` · ${count(c.takes, 'take')}` : ''} · removed {ago(c.removedAt)}{c.by ? ` by ${c.by}` : ''}{c.sceneId === null ? ` · its scene is gone, it goes to ${sceneName}` : ''}</p></div>
-          <button type="button" className="danger" {...needsOnline(online, busy)} onClick={() => setErasing(c)}>Remove permanently</button>
-          <button type="button" className="primary" {...(online ? { disabled: busy } : { disabled: true, title: NEEDS_ONLINE })} onClick={() => void back(c)}>Put back</button></article>))}</div>
-      <div className="row end"><button type="button" onClick={onClose}>Close</button></div>
-      {erasing && <Confirm title="Remove permanently" danger confirmLabel="Remove permanently" message="Remove this cue with all its versions and notes? This cannot be undone. Snapshots already saved keep the text."
-        onConfirm={async () => { try { setList((await api<{ cues: RemovedCueView[] }>('DELETE', `${url}/${erasing.cueId}`)).cues); } catch (e) { setError(errorText(e)); } }} onClose={() => setErasing(null)} />}
-    </Dialog>);
+      {asking && <Confirm title="Remove permanently" danger confirmLabel="Remove permanently" message="Remove this cue with all its versions and notes? This cannot be undone. Snapshots already saved keep the text."
+        onConfirm={async () => { try { onList((await api<{ cues: RemovedCueView[] }>('DELETE', `/api/segments/${segmentId}/removed-cues/${c.cueId}`)).cues); } catch (e) { setError(errorText(e)); } }} onClose={() => setAsking(false)} />}
+    </article>);
 }

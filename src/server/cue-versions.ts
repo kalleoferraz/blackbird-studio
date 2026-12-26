@@ -12,12 +12,13 @@ import { newUlid } from '../db/ids.js';
 import { asset, assistant, character, clip, cue, cueSfx, cueVersion, generation, note, project, reference, removedCue, scene, user } from '../db/schema.js';
 import { clearReview, insertCue, placeCue, sceneCues } from './content.js';
 import { onCueCreated } from './edition-sync.js';
+import { placeRemoved, type Gone } from '../shared/removed.js';
 import { HttpError, notFound } from './http.js';
 
 type Row = Record<string, any>;
 
 export interface CueVersionView { id: string; text: string; at: string; /** The person; null when not known. */ by: string | null; /** The assistant whose suggestion it was. */ assistant: string | null; current: boolean }
-export interface RemovedCueView { cueId: string; text: string; type: 'speech' | 'sfx' | 'music'; character: string | null; takes: number; versions: number; removedAt: string; by: string | null; /** The scene it stood in, if that is still there. */ sceneId: string | null }
+export interface RemovedCueView extends Gone { text: string; type: 'speech' | 'sfx' | 'music'; character: string | null; takes: number; versions: number; by: string | null }
 
 /** Records what a write did to the cues' texts: `b` as it was, `a` as it is (null: not there). */
 export async function noteVersions(tx: Tx, projectId: string, userId: string, changes: { id: string; b: Row | null; a: Row | null }[]): Promise<void> {
@@ -35,7 +36,7 @@ export async function noteVersions(tx: Tx, projectId: string, userId: string, ch
   // Cues that went with something else (a scene, a merge): their versions wait as long as undo can bring them back.
   const gone = changes.filter((c) => !c.a).map((c) => c.id);
   if (!gone.length) return;
-  const just = new Set((await tx.select({ id: removedCue.cueId, at: removedCue.removedAt }).from(removedCue).where(and(inArray(removedCue.cueId, gone), eq(removedCue.kept, true)))).filter((r) => now.getTime() - r.at.getTime() < 60_000).map((r) => r.id));
+  const just = keptIn.get(tx) ?? new Set<string>();
   for (const id of gone) if (!just.has(id)) await putRemoved(tx, { cueId: id, projectId, kept: false, removedByUserId: userId, removedAt: now });
 }
 
@@ -63,6 +64,8 @@ export async function versionsOf(q: Q, cueId: string): Promise<CueVersionView[]>
 
 interface Rows { cue: Row; clips: Row[]; sfx: Row | null; generations: Row[]; notes: Row[] }
 
+/** The cues a transaction removes on their own: they stay listed. */
+const keptIn = new WeakMap<object, Set<string>>();
 /** Called before a cue is removed on its own: keeps what is needed to put it back. An empty one is not worth keeping. */
 export async function keepRemoved(tx: Tx, cueId: string, projectId: string, segmentId: string, userId: string): Promise<void> {
   const c = (await tx.select().from(cue).where(eq(cue.id, cueId)).limit(1))[0];
@@ -75,8 +78,14 @@ export async function keepRemoved(tx: Tx, cueId: string, projectId: string, segm
     generations: clips.length ? await tx.select().from(generation).where(inArray(generation.clipId, clips.map((k) => k.id))) : [],
     notes: [...roots, ...(roots.length ? await tx.select().from(note).where(inArray(note.rootNoteId, roots.map((n) => n.id))) : [])],
   };
-  const list = await sceneCues(tx, c.sceneId), at = list.findIndex((x) => x.id === cueId);
-  await putRemoved(tx, { cueId, projectId, kept: true, segmentId, sceneId: c.sceneId, afterCueId: list[at - 1]?.id ?? null, data: gzipSync(JSON.stringify(rows)), removedByUserId: userId, removedAt: new Date() });
+  const before = await placeBefore(tx, segmentId, c.sceneId, cueId);
+  keptIn.set(tx, new Set([...(keptIn.get(tx) ?? []), cueId]));
+  await putRemoved(tx, { cueId, projectId, kept: true, segmentId, sceneId: c.sceneId, afterCueId: before, data: gzipSync(JSON.stringify(rows)), removedByUserId: userId, removedAt: new Date() });
+}
+/** What stands right before a cue in its scene, the removed ones counted. */
+async function placeBefore(tx: Tx, segmentId: string, sceneId: string, cueId: string): Promise<string | null> {
+  const list = await sceneCues(tx, sceneId), prev = list[list.findIndex((x) => x.id === cueId) - 1]?.id ?? '';
+  return placeRemoved([{ id: sceneId, cues: list }], await removedIn(tx, segmentId)).at.get(sceneId)!.get(prev)?.at(-1)?.cueId ?? (prev || null);
 }
 async function putRemoved(tx: Tx, row: typeof removedCue.$inferInsert): Promise<void> {
   await tx.delete(removedCue).where(eq(removedCue.cueId, row.cueId));
@@ -85,6 +94,10 @@ async function putRemoved(tx: Tx, row: typeof removedCue.$inferInsert): Promise<
 
 /** Forgets a cue for good: its versions, and what was kept to put it back. */
 export async function eraseCueHistory(tx: Tx, cueId: string): Promise<void> {
+  // Removed cues that followed it follow what it followed.
+  const here = (await tx.select({ sceneId: cue.sceneId, segmentId: scene.segmentId }).from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).where(eq(cue.id, cueId)).limit(1))[0];
+  const next = here ? await placeBefore(tx, here.segmentId, here.sceneId, cueId) : (await tx.select({ after: removedCue.afterCueId }).from(removedCue).where(eq(removedCue.cueId, cueId)).limit(1))[0]?.after ?? null;
+  await tx.update(removedCue).set({ afterCueId: next }).where(eq(removedCue.afterCueId, cueId));
   await tx.delete(cueVersion).where(eq(cueVersion.cueId, cueId));
   await tx.delete(removedCue).where(eq(removedCue.cueId, cueId));
 }
@@ -93,8 +106,8 @@ const unpack = (data: Buffer | null): Rows | null => (data ? (JSON.parse(gunzipS
 
 /** The cues removed from a segment that can be put back, the last removed first. */
 export async function removedIn(q: Q, segmentId: string): Promise<RemovedCueView[]> {
-  const rows = await q.select({ r: removedCue, by: user.displayName, back: cue.id, scene: scene.id }).from(removedCue)
-    .leftJoin(user, eq(user.id, removedCue.removedByUserId)).leftJoin(cue, eq(cue.id, removedCue.cueId)).leftJoin(scene, and(eq(scene.id, removedCue.sceneId), eq(scene.segmentId, segmentId)))
+  const rows = await q.select({ r: removedCue, by: user.displayName, back: cue.id }).from(removedCue)
+    .leftJoin(user, eq(user.id, removedCue.removedByUserId)).leftJoin(cue, eq(cue.id, removedCue.cueId))
     .where(and(eq(removedCue.segmentId, segmentId), eq(removedCue.kept, true))).orderBy(desc(removedCue.removedAt));
   const gone = rows.filter((x) => !x.back && x.r.data).map((x) => ({ ...x, rows: unpack(x.r.data)! }));
   if (!gone.length) return [];
@@ -102,7 +115,7 @@ export async function removedIn(q: Q, segmentId: string): Promise<RemovedCueView
   const names = new Map(people.length ? (await q.select({ id: character.id, name: character.name }).from(character).where(inArray(character.id, people))).map((c) => [c.id, c.name]) : []);
   const count = new Map<string, number>();
   for (const v of await q.select({ c: cueVersion.cueId }).from(cueVersion).where(inArray(cueVersion.cueId, gone.map((x) => x.r.cueId)))) count.set(v.c, (count.get(v.c) ?? 0) + 1);
-  return gone.map(({ r, by, scene: s, rows: d }) => ({ cueId: r.cueId, text: d.cue.textMd, type: d.cue.type, character: names.get(d.cue.characterId) ?? null, takes: d.clips.length, versions: Math.max(1, count.get(r.cueId) ?? 0), removedAt: r.removedAt.toISOString(), by, sceneId: s }));
+  return gone.map(({ r, by, rows: d }) => ({ cueId: r.cueId, text: d.cue.textMd, type: d.cue.type, character: names.get(d.cue.characterId) ?? null, takes: d.clips.length, versions: Math.max(1, count.get(r.cueId) ?? 0), removedAt: r.removedAt.toISOString(), by, sceneId: r.sceneId, afterCueId: r.afterCueId, startMs: d.cue.startMs }));
 }
 
 /** A row kept as JSON, as this version of the app knows it: columns that are gone are left out, dates are dates again. */
@@ -117,8 +130,9 @@ export async function restoreRemoved(tx: Tx, cueId: string, sceneId: string, use
   if ((await tx.select({ id: cue.id }).from(cue).where(eq(cue.id, cueId)).limit(1)).length) throw new HttpError(409, 'already_there', 'This cue is in the script again.');
   const was = d.cue, there = await sceneCues(tx, sceneId);
   const speaks = was.characterId && (await tx.select({ id: character.id }).from(character).where(eq(character.id, was.characterId)).limit(1)).length;
-  // After the cue it followed; else where it stood by time.
-  const after = r.afterCueId && there.some((c) => c.id === r.afterCueId) ? r.afterCueId : r.sceneId !== sceneId ? there.at(-1)?.id ?? null : r.afterCueId ? there.filter((c) => c.startMs < was.startMs).at(-1)?.id ?? null : null;
+  // Where the script shows it among the removed cues.
+  const spots = r.segmentId ? placeRemoved([{ id: sceneId, cues: there }], await removedIn(tx, r.segmentId)).at.get(sceneId)! : new Map<string, RemovedCueView[]>();
+  const spot = [...spots].find(([, l]) => l.some((x) => x.cueId === cueId))?.[0], after = spot === undefined ? there.at(-1)?.id ?? null : spot || null;
   const made = await insertCue(tx, sceneId, { id: cueId, afterCueId: after, type: was.type, characterId: speaks ? was.characterId : null, text: was.textMd }, userId);
   if (made.lengthMs !== was.lengthMs) await placeCue(tx, cueId, { lengthMs: was.lengthMs, mode: 'ripple' });
   const files = d.clips.length ? new Set((await tx.select({ id: asset.id }).from(asset).where(inArray(asset.id, d.clips.map((k) => k.assetId)))).map((a) => a.id)) : new Set<string>();

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql, like, type SQL } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, edition, note, user, type AssistantContext } from '../db/schema.js';
@@ -152,6 +152,19 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
     const rows = await db.select().from(aiThread).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'))).orderBy(desc(aiThread.updatedAt), desc(aiThread.id));
     return { threads: await views(db, me(request), rows) };
+  }));
+
+  /** Where a cue was last mentioned in the shared threads: a message that names it, else one written while looking at it, else its newest thread. */
+  app.get('/api/projects/:id/ai-threads/mention', auth, async (request) => withDb(async (db) => {
+    const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
+    const cueId = checkId((request.query as Record<string, unknown>).cue), code = `%${cueId.slice(-6)}]%`;
+    const last = async (what: SQL | undefined) => (await db.select({ threadId: aiThread.id, messageId: aiMessage.id }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId))
+      .where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt), what)).orderBy(desc(aiMessage.createdAt), desc(aiMessage.id)).limit(1))[0];
+    const named = await last(or(like(aiMessage.text, code), sql`CAST(${aiMessage.suggestions} AS CHAR) LIKE ${code}`)) ?? await last(eq(aiMessage.focusCueId, cueId));
+    if (named) return named;
+    const about = (await db.select({ threadId: aiThread.id }).from(aiThreadCue).innerJoin(aiThread, eq(aiThread.id, aiThreadCue.threadId)).where(and(eq(aiThreadCue.cueId, cueId), eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'))).orderBy(desc(aiThread.updatedAt)).limit(1))[0];
+    if (!about) throw notFound();
+    return { ...about, messageId: null };
   }));
 
   /** The messages a new thread begins with: copies, so the talk they come from stays as it was. */

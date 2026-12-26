@@ -179,7 +179,7 @@ export const pricesOf = (models: ModelView[], who: AssistantView[]): Price[] => 
 export function useTail() {
   const box = useRef<HTMLDivElement>(null), atEnd = useRef(true);
   return {
-    box, stick: () => { atEnd.current = true; },
+    box, stick: () => { atEnd.current = true; }, leave: () => { atEnd.current = false; },
     follow: () => { const el = box.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight; },
     onScroll: () => { const el = box.current; if (el) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; },
   };

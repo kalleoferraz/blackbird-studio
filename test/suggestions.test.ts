@@ -99,6 +99,17 @@ describe('suggestions', () => {
     assert.deepEqual([now.text, now.assistant, now.current, first.text, first.assistant], ['Parou de chover.', 'Quill', true, 'A chuva parou.', null]);
     assert.equal((await decide('ann', m.id, 1)).body.error, 'not_open');
   });
+  it('are where a cue was last mentioned', async () => {
+    const find = async (c: string) => (await p.call('ann', 'GET', `/api/projects/${book}/ai-threads/mention?cue=${c}`));
+    const messages = (await p.call('ann', 'GET', `/api/ai-threads/${thread}`)).body.messages;
+    assert.deepEqual((await find(cue)).body, { threadId: thread, messageId: messages.at(-1).id });
+    const other = (await p.call('ann', 'POST', `/api/scenes/${scene}/cues`, { type: 'speech', text: 'x', afterCueId: cue })).body.created;
+    assert.equal((await find(other)).status, 404);
+    const about = (await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { text: 'Hm.', cueIds: [other], assistantIds: [quill], to: [], reads: { script: true, parts: [], documents: [] } })).body.thread.id;
+    assert.deepEqual((await find(other)).body, { threadId: about, messageId: null });
+    assert.equal((await p.call('tom', 'GET', `/api/projects/${book}/ai-threads/mention?cue=${cue}`)).status, 404);
+    await p.call('ann', 'DELETE', `/api/ai-threads/${about}`); await p.call('ann', 'DELETE', `/api/cues/${other}?forever=1`);
+  });
   it('are refused when the part changed since, and stay open', async () => {
     says({ action: 'edit', part: 'cue', code: code(cue), property: 'text', value: 'Outra.' });
     const m = await ask();

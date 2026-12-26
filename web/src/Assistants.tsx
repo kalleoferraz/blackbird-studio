@@ -15,7 +15,7 @@ import { ContextPicker } from './ContextPicker.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
 import { AnswerText, Dot, Foot, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin, OfflineNote } from './aiParts.tsx';
-import { useAi, type ThreadSeed } from './aiThreads.tsx';
+import { useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { UsageDialog } from './AiUsage.tsx';
 import { NEEDS_ONLINE, isOnline, needsOnline, useOnline } from './offline/status.ts';
 import { keep, keepFor, keptOf } from './aiKeep.ts';
@@ -38,6 +38,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const [dialog, setDialog] = useState<null | 'new' | 'prompts' | 'usage' | AssistantView>(null);
   const [copied, setCopied] = useState('');
   const [seed, setSeed] = useState<ThreadSeed | null>(null);
+  const [aim, setAim] = useState<(Aim & { n: number; threadId: string }) | null>(null);
   const ai = useAi();
   const url = `/api/projects/${projectId}/assistants`;
   const load = useCallback(async () => { if (!isOnline()) return; try { setView(await api<Overview>('GET', url + editionParam(projectId))); } catch (e) { if (isOnline()) setError(errorText(e)); } }, [url, projectId]);
@@ -56,14 +57,14 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   useEffect(() => {
     if (!wish || wish.n <= handled) return;
     handled = wish.n;
-    if ('threadId' in wish) setAt({ kind: 'thread', id: wish.threadId }); else setSeed(wish.seed);
+    if ('threadId' in wish) { setAt({ kind: 'thread', id: wish.threadId }); setAim(wish.aim ? { ...wish.aim, n: wish.n, threadId: wish.threadId } : null); } else setSeed(wish.seed);
   }, [wish]); // eslint-disable-line react-hooks/exhaustive-deps
   const starting = seed && view && <NewThread models={view.models ?? []} projectId={projectId} story={story} seed={seed} assistants={view.assistants} onClose={() => setSeed(null)}
     onMade={(p) => { setSeed(null); setAt({ kind: 'thread', id: p.thread.id }); ai.reload(); }} />;
   const chat = at.kind === 'chat' ? view?.assistants.find((a) => a.id === at.id) : undefined;
   const back = () => { setAt({ kind: 'list' }); void load(); ai.reload(); };
   if (chat) return <><Chat key={chat.id} assistant={chat} models={view?.models ?? []} projectId={projectId} story={story} onBack={back} onOpenPart={onOpenPart} />{starting}</>;
-  if (view && at.kind === 'thread') return <><ThreadPane models={view.models ?? []} key={at.id} id={at.id} projectId={projectId} meId={meId} story={story} assistants={view.assistants} onBack={back} onOpenPart={onOpenPart} onChat={(id) => setAt({ kind: 'chat', id })} />{starting}</>;
+  if (view && at.kind === 'thread') return <><ThreadPane aim={aim?.threadId === at.id ? aim : null} models={view.models ?? []} key={at.id} id={at.id} projectId={projectId} meId={meId} story={story} assistants={view.assistants} onBack={back} onOpenPart={onOpenPart} onChat={(id) => setAt({ kind: 'chat', id })} />{starting}</>;
   const of = at.kind === 'list' ? view?.assistants.find((a) => a.id === at.of) : undefined;
   const threads = of ? ai.threads.filter((t) => t.assistantIds.includes(of.id)) : ai.threads;
   const countOf = (id: string) => ai.threads.filter((t) => t.assistantIds.includes(id)).length;

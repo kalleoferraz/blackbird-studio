@@ -10,7 +10,9 @@ import { Menu, type MenuItem } from './ui.tsx';
 
 /** What a new thread begins with. */
 export interface ThreadSeed { cueIds?: string[]; noteId?: string; messageIds?: string[]; /** Suggestions of a private answer: one, or all that are open. */ suggestion?: { messageId: string; no?: number }; assistantIds?: string[]; /** Started on a hidden scene itself: the only way one is read. */ hiddenSceneId?: string; about: string }
-export type AiRequest = { n: number } & ({ threadId: string } | { seed: ThreadSeed });
+/** A message to go to in a thread, and in it the suggestion about the part with this code. */
+export interface Aim { messageId: string; code: string }
+export type AiRequest = { n: number } & ({ threadId: string; aim?: Aim } | { seed: ThreadSeed });
 export interface AiInfo {
   /** Whether this person may use the assistants here. */
   on: boolean;
@@ -18,11 +20,11 @@ export interface AiInfo {
   /** The cues ticked in the script for a new thread; null while none are being chosen. */
   picked: ReadonlySet<string> | null;
   pick: (cueId: string) => void; stopPicking: () => void;
-  request: AiRequest | null; open: (threadId: string) => void; start: (seed: ThreadSeed) => void; reload: () => void;
+  request: AiRequest | null; open: (threadId: string, aim?: Aim) => void; start: (seed: ThreadSeed) => void; reload: () => void; /** Goes to where the cue was last mentioned in a thread. */ openMention: (cueId: string) => void;
   /** After the script was changed from a thread: reads again what is on screen. */
   changed: () => void;
 }
-const NONE: AiInfo = { on: false, threads: [], byCue: new Map(), byNote: new Map(), unread: 0, picked: null, pick: () => undefined, stopPicking: () => undefined, request: null, open: () => undefined, start: () => undefined, reload: () => undefined, changed: () => undefined };
+const NONE: AiInfo = { on: false, threads: [], byCue: new Map(), byNote: new Map(), unread: 0, picked: null, pick: () => undefined, stopPicking: () => undefined, request: null, open: () => undefined, openMention: () => undefined, start: () => undefined, reload: () => undefined, changed: () => undefined };
 export const AiContext = createContext<AiInfo>(NONE);
 export const useAi = () => useContext(AiContext);
 
@@ -59,23 +61,28 @@ export function useAiThreads(projectId: string, editionId: string | null, on: bo
       on, threads, byCue, byNote, unread: threads.filter((t) => t.unread).length, picked, request, reload, changed: () => changing.current(),
       pick: (id) => setPicked((now) => { const next = new Set(now ?? []); if (!next.delete(id)) next.add(id); return next.size ? next : null; }),
       stopPicking: () => setPicked(null),
-      open: (threadId) => { setRequest({ n: Date.now(), threadId }); showing.current(); },
+      open: (threadId, aim) => { setRequest({ n: Date.now(), threadId, aim }); showing.current(); },
+      openMention: (cueId) => {
+        const own = byCue.get(cueId)?.[0]?.id;
+        const go = (id: string | undefined, messageId: string | null) => { if (id) { setRequest({ n: Date.now(), threadId: id, ...(messageId ? { aim: { messageId, code: cueId.slice(-6) } } : {}) }); showing.current(); } };
+        void api<{ threadId: string; messageId: string | null }>('GET', `/api/projects/${projectId}/ai-threads/mention?cue=${cueId}${editionParam(projectId, '&')}`).then((r) => go(r.threadId, r.messageId), () => go(own, null));
+      },
       start: (seed) => { setPicked(null); setRequest({ n: Date.now(), seed }); showing.current(); },
     };
-  }, [on, threads, picked, request, reload]);
+  }, [on, threads, picked, request, reload, projectId]);
 }
 
 export const threadName = (t: Pick<ThreadView, 'title' | 'opening'>): string => t.title || (t.opening.length > 60 ? `${t.opening.slice(0, 58).trimEnd()}…` : t.opening) || 'Thread';
 
 /** The mark on a cue or note that is discussed in threads: opens the thread, or a list of them. */
-export function ThreadMark({ threads, words }: { threads: ThreadView[] | undefined; words?: boolean }) {
+export function ThreadMark({ threads, words, cueId }: { threads: ThreadView[] | undefined; words?: boolean; /** On a cue: a click goes to its last mention. */ cueId?: string }) {
   const ai = useAi();
   const [at, setAt] = useState<HTMLElement | null>(null);
   if (!threads?.length) return null;
   const label = threads.length === 1 ? `Thread: ${threadName(threads[0]!)}` : `${threads.length} threads`;
   return <>
     <button type="button" className={words ? 'linklike small' : 'notes-btn ind ai-mark' + (threads.some((t) => t.unread) ? ' new' : '')} title={label} aria-label={label}
-      onClick={(e) => { e.stopPropagation(); if (threads.length === 1) ai.open(threads[0]!.id); else setAt(at ? null : e.currentTarget); }}>{words ? (threads.length === 1 ? 'Open thread' : `${threads.length} threads`) : <AssistantIcon />}</button>
+      onClick={(e) => { e.stopPropagation(); if (cueId) ai.openMention(cueId); else if (threads.length === 1) ai.open(threads[0]!.id); else setAt(at ? null : e.currentTarget); }}>{words ? (threads.length === 1 ? 'Open thread' : `${threads.length} threads`) : <AssistantIcon />}</button>
     {at && <Menu anchor={at} onClose={() => setAt(null)} items={threads.map((t): MenuItem => ({ label: threadName(t), onClick: () => ai.open(t.id) }))} />}
   </>;
 }

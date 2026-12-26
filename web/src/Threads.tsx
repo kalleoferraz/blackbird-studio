@@ -1,5 +1,5 @@
 // Right panel, Assistants: the shared threads (Bible, decision log 2026-12-25). Their list, a thread, and starting one.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { ThreadEstimate, ThreadPage as Page, ThreadView } from '../../src/server/threads.ts';
@@ -8,7 +8,7 @@ import { ContextPicker } from './ContextPicker.tsx';
 import type { Choice } from '../../src/shared/contextTree.ts';
 import type { ModelView } from '../../src/server/models.ts';
 import { Suggestions } from './Suggestions.tsx';
-import { ThreadMark, threadName, useAi, type ThreadSeed } from './aiThreads.tsx';
+import { ThreadMark, threadName, useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
 import { ago, formatDateTime } from './format.ts';
@@ -97,8 +97,8 @@ function useEstimate(url: string, body: object, on: boolean): { /** Why it canno
 
 // ---- a thread -------------------------------------------------------------------------------------
 
-export function ThreadPane({ id, models, projectId, meId, story, assistants, onBack, onOpenPart, onChat }: {
-  id: string; models: ModelView[]; projectId: string; meId: string; story: Story; assistants: AssistantView[]; onBack: () => void; onOpenPart: OpenPart; onChat: (assistantId: string) => void;
+export function ThreadPane({ id, aim, models, projectId, meId, story, assistants, onBack, onOpenPart, onChat }: {
+  id: string; /** Goes to this message, again with every new `n`. */ aim: (Aim & { n: number }) | null; models: ModelView[]; projectId: string; meId: string; story: Story; assistants: AssistantView[]; onBack: () => void; onOpenPart: OpenPart; onChat: (assistantId: string) => void;
 }) {
   const ai = useAi();
   const [page, setPage] = useState<Page | null>(() => keptOf<Page>(threadKey(id)));
@@ -142,6 +142,18 @@ export function ThreadPane({ id, models, projectId, meId, story, assistants, onB
     return () => { over = true; window.clearTimeout(t); };
   }, [since, answering, url, take, online, reload]);
   useEffect(() => { if (page && !answering) reload(); }, [answering]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Asked to go to a message: once it is there, and marked for a moment.
+  const [aimed, setAimed] = useState<Aim | null>(null), went = useRef(0);
+  useLayoutEffect(() => {
+    if (!aim || went.current === aim.n || !page?.messages.some((m) => m.id === aim.messageId)) return;
+    went.current = aim.n; tail.leave(); setAimed(aim);
+    const at = window.setTimeout(() => {
+      const el = tail.box.current?.querySelector(`[data-message-id="${aim.messageId}"]`);
+      (el?.querySelector('.ai-suggestion.aimed') ?? el)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 60);
+    const done = window.setTimeout(() => setAimed(null), 3000);
+    return () => { window.clearTimeout(at); window.clearTimeout(done); setAimed(null); };
+  }, [aim?.n, page?.messages.some((m) => m.id === aim?.messageId)]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { tail.follow(); }, [page, sending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (fn: () => Promise<unknown>, stick = false): Promise<boolean> => { try { if (stick) tail.stick(); const p = await fn(); if (p && (p as Page).thread) take(p as Page); return true; } catch (e) { setError(errorText(e)); return false; } };
@@ -193,14 +205,14 @@ export function ThreadPane({ id, models, projectId, meId, story, assistants, onB
           if (silent(m)) return <Loading key={`${m.id}:loading`} name={who} colour={bot?.colour ?? '#8a7d76'} by lead={m.asLead} onStop={picked || !online ? undefined : stop} />;
           const chosen = picked?.includes(m.id);
           return (
-            <article key={m.id} className={`ai-msg ${m.kind}${mine ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} style={bot ? ({ '--c': bot.colour } as CSSProperties) : undefined}
+            <article key={m.id} data-message-id={m.id} className={`ai-msg ${m.kind}${mine ? ' mine' : ''}${chosen ? ' chosen' : ''}${aimed?.messageId === m.id ? ' aimed' : ''}`} aria-busy={pending(m)} style={bot ? ({ '--c': bot.colour } as CSSProperties) : undefined}
               onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               <div className="ai-by small">
                 {picked && <input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" />}
                 {bot && <Dot colour={bot.colour} />}<b>{who}</b>{m.asLead && <LeadIcon />}<span className="muted" title={formatDateTime(m.movedAt ?? m.at)}>{ago(m.movedAt ?? m.at)}</span>
                 {!picked && !pending(m) && canRemove(m) && <MenuButton className="more show" title="Message" items={[{ label: 'Remove…', danger: true, disabled: !online, onClick: () => setRemoving(m) }]}>⋯</MenuButton>}</div>
               {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />}</div>}
-              {!picked && <Suggestions m={m} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}
+              {!picked && <Suggestions aim={aimed?.messageId === m.id ? aimed.code : undefined} m={m} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={who} onStop={stop}
                 onRetry={answering || bot?.removed ? undefined : () => void act(async () => { await api('POST', `/api/ai-messages/${m.id}/retry`, {}); return api('GET', url); }, true)} />}
             </article>);

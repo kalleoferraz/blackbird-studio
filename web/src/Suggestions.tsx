@@ -1,6 +1,6 @@
 // The changes an assistant suggests, under its words: what would change, why, and accepting or rejecting it. In a private
 // chat nothing can be accepted: a suggestion is taken to a shared thread.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { MessageView } from '../../src/server/prompts.ts';
 import { REJECTION_LABEL, REJECTION_MAX, needsOf, withoutCodes, type Needs, type Suggestion } from '../../src/shared/suggestions.ts';
 import type { OpenPart, Refs } from './aiParts.tsx';
@@ -29,8 +29,8 @@ function RejectRow({ what, was, busy, online, onReject, onBack, onClose }: { wha
     </form>);
 }
 
-export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }: {
-  m: MessageView; refs: Refs; can?: Record<Needs, boolean>; people?: Record<string, string>; onOpenPart: OpenPart; /** After a decision: reads the talk again. */ onDone?: () => Promise<unknown>; /** In a private chat: takes one, or all, to a thread. */ onTake?: (no?: number) => void;
+export function Suggestions({ m, aim, refs, can, people, onOpenPart, onDone, onTake }: {
+  m: MessageView; /** The code of a part: opens the list and marks what is suggested about it. */ aim?: string; refs: Refs; can?: Record<Needs, boolean>; people?: Record<string, string>; onOpenPart: OpenPart; /** After a decision: reads the talk again. */ onDone?: () => Promise<unknown>; /** In a private chat: takes one, or all, to a thread. */ onTake?: (no?: number) => void;
 }) {
   const ai = useAi(), online = useOnline();
   const [busy, setBusy] = useState<number | 'all' | null>(null);
@@ -38,6 +38,8 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
   const [opened, setOpened] = useState(false);
   const [error, setError] = useState<{ no: number; text: string } | null>(null);
   const nav = useNav();
+  const about = (s: Suggestion) => !!aim && [s.link, s.beside, s.created ?? ''].some((x) => x.endsWith(`${aim}]`));
+  useLayoutEffect(() => { if (m.suggestions.some(about)) setOpened(true); }, [aim]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The script goes to the cue a suggestion is about, unless it is there. */
   const focus = (s: Suggestion) => {
     const p = refs[(s.action === 'add' ? s.created ?? s.beside : s.link).slice(1, -1)];
@@ -82,7 +84,7 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
           : mine.length > 1 && rejecting !== 'all' && <span><button type="button" disabled={!!busy || !online} onClick={() => setRejecting('all')}>Reject all</button><button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send(mine, 'accept', 'all')}>{busy === 'all' ? 'Working…' : 'Accept all'}</button></span>)}</header>
       {opened && rejecting === 'all' && <RejectRow what={`all ${mine.length} open suggestions`} busy={busy === 'all'} online={online} onBack={() => setRejecting(null)} onClose={() => setRejecting(null)} onReject={(why) => void send(mine, 'reject', 'all', why)} />}
       {opened && m.suggestions.map((s) => (
-        <article key={s.no} className={`ai-suggestion ${s.state}`}>
+        <article key={s.no} className={`ai-suggestion ${s.state}${about(s) ? ' aimed' : ''}`}>
           <div className="ai-suggestion-head"><span className="muted ai-num">{s.no}</span><span>{head(s)}</span></div>
           {s.reason && <p>{withoutCodes(s.reason)}</p>}
           {s.action === 'edit' && s.was !== null && <del>{shown(s, s.was) || '(empty)'}</del>}
