@@ -37,3 +37,5 @@ if (typeof window !== 'undefined') setInterval(() => { if (!online) void probe()
 
 /** The tooltip and hint of a control that needs the server. */
 export const NEEDS_ONLINE = 'Needs a connection to the server';
+/** For a button that needs the server: off, with the reason, while there is no connection; otherwise off when `also`. */
+export const needsOnline = (online: boolean, also = false): { disabled: boolean; title?: string } => (online ? { disabled: also } : { disabled: true, title: NEEDS_ONLINE });

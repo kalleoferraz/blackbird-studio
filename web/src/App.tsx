@@ -1,3 +1,4 @@
+import { keepFor } from './aiKeep.ts';
 import { loadEnv } from './env.ts';
 import { refreshVoiceStatus } from './voiceStatus.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -65,7 +66,7 @@ export function App() {
   if (me.user.mustChangePassword) return <ChangePassword forced onDone={setMe} />;
   const logout = async () => { if (!mayLeave()) return;
     const waiting = waitingCount();
-    if (waiting && !window.confirm(`${waiting === 1 ? 'An edit made offline has' : `${waiting} edits made offline have`} not reached the server yet. Logging out deletes ${waiting === 1 ? 'it' : 'them'}. Log out anyway?`)) return; unsaved.docs.clear(); await api('POST', '/api/logout', {}); await wipeOffline(); refreshVoiceStatus(); setMe(null); setAccount(false); go('/'); };
+    if (waiting && !window.confirm(`${waiting === 1 ? 'An edit made offline has' : `${waiting} edits made offline have`} not reached the server yet. Logging out deletes ${waiting === 1 ? 'it' : 'them'}. Log out anyway?`)) return; unsaved.docs.clear(); await api('POST', '/api/logout', {}); await wipeOffline(); keepFor(''); refreshVoiceStatus(); setMe(null); setAccount(false); go('/'); };
   if (account) return <ChangePassword onDone={(m) => { setMe(m); setAccount(false); }} onCancel={() => setAccount(false)} />;
 
   if (me.user.isAdmin) return <Admin me={me} onLogout={logout} />;

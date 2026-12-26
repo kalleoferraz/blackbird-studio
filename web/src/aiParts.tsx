@@ -9,6 +9,7 @@ import type { Estimate, MessageView } from '../../src/server/prompts.ts';
 import { CostsIcon } from './icons.tsx';
 import type { PartRef } from '../../src/llm/refs.ts';
 import { TraceDialog, type Side } from './AiTrace.tsx';
+import { needsOnline, useOnline } from './offline/status.ts';
 import { PartLinks, renderMd } from './md.tsx';
 import { useNav, useStoreValue } from './playback.ts';
 import type { Story } from './types.ts';
@@ -111,10 +112,15 @@ export function EstimateCoin({ each }: { each: Estimate[] }) {
 }
 const sumUp = (each: Estimate[]) => { const m = new Map<Currency, { currency: Currency; low: number; high: number }>(); for (const e of each) { const s = m.get(e.currency) ?? { currency: e.currency, low: 0, high: 0 }; m.set(e.currency, { currency: e.currency, low: s.low + e.low, high: s.high + e.high }); } return [...m.values()]; };
 
+/** At the top of the panel while there is no connection: said once, not at every button. */
+export function OfflineNote() {
+  return useOnline() ? null : <p className="ai-offline small muted" role="status">No connection: you can read what was already loaded. The rest comes back with the connection.</p>;
+}
+
 export function Foot({ m, name, onStop, onRetry }: { m: MessageView; name: string; onStop?: () => void; onRetry?: () => void }) {
-  const [stopping, setStopping] = useState(false);
+  const [stopping, setStopping] = useState(false), online = useOnline();
   const [side, setSide] = useState<Side | null>(null);
-  if (pending(m)) return onStop ? <div className="ai-foot small muted"><button type="button" className="linklike" disabled={stopping} onClick={() => { setStopping(true); onStop(); }}>{stopping ? 'Stopping…' : 'Stop'}</button></div> : null;
+  if (pending(m)) return onStop ? <div className="ai-foot small muted"><button type="button" className="linklike" {...needsOnline(online, stopping)} onClick={() => { setStopping(true); onStop(); }}>{stopping ? 'Stopping…' : 'Stop'}</button></div> : null;
   const why = m.state === 'failed' ? m.error ?? 'It failed.' : m.state === 'stopped' ? 'Stopped.' : m.state === 'interrupted' ? 'The server stopped while this was being answered.'
     : m.ending === 'length' ? 'Cut off: it reached the longest answer allowed.' : m.ending === 'refused' ? 'The provider declined to go on.' : '';
   const u = m.used;
@@ -122,8 +128,8 @@ export function Foot({ m, name, onStop, onRetry }: { m: MessageView; name: strin
   return (
     <div className="ai-foot small muted">
       {why && <span className={m.state === 'done' || m.state === 'stopped' ? '' : 'ai-problem'}>{why}</span>}
-      {m.state !== 'done' && !m.movedAt && onRetry && <button type="button" className="linklike" onClick={onRetry}>Try again</button>}
-      {m.traced && <span className="ai-raw"><button type="button" className="linklike" onClick={() => setSide('request')}>Input</button><button type="button" className="linklike" onClick={() => setSide('response')}>Output</button></span>}
+      {m.state !== 'done' && !m.movedAt && onRetry && <button type="button" className="linklike" {...needsOnline(online)} onClick={onRetry}>Try again</button>}
+      {m.traced && <span className="ai-raw"><button type="button" className="linklike" {...needsOnline(online)} onClick={() => setSide('request')}>Input</button><button type="button" className="linklike" {...needsOnline(online)} onClick={() => setSide('response')}>Output</button></span>}
       {u && <Cost u={u} />}
       {side && <TraceDialog messageId={m.id} name={name} side={side} onSide={setSide} onClose={() => setSide(null)} />}
     </div>);

@@ -14,10 +14,11 @@ import { LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './ico
 import { ContextPicker } from './ContextPicker.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
-import { AnswerText, Dot, Foot, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin } from './aiParts.tsx';
+import { AnswerText, Dot, Foot, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin, OfflineNote } from './aiParts.tsx';
 import { useAi, type ThreadSeed } from './aiThreads.tsx';
 import { UsageDialog } from './AiUsage.tsx';
-import { useOnline } from './offline/status.ts';
+import { NEEDS_ONLINE, isOnline, needsOnline, useOnline } from './offline/status.ts';
+import { keep, keepFor, keptOf } from './aiKeep.ts';
 import type { Edition, Story } from './types.ts';
 import { ColourPicker, Confirm, Dialog, MenuButton, Message, errorText, useIsMobile, useLocalState } from './ui.tsx';
 
@@ -26,9 +27,12 @@ type View = { kind: 'list'; of?: string } | { kind: 'chat' | 'thread'; id: strin
 
 /** The last request from outside that was carried out; the panel comes and goes with its tab. */
 let handled = 0;
+const chatKey = (assistantId: string, projectId: string) => `chat:${assistantId}${editionParam(projectId)}`;
 
 export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, onIntegrations }: { projectId: string; meId: string; story: Story; edition: Edition | null; onOpenPart: OpenPart; onIntegrations: () => void }) {
-  const [view, setView] = useState<Overview | null>(null);
+  keepFor(meId);
+  const listKey = `list:${projectId}${editionParam(projectId)}`, online = useOnline();
+  const [view, setView] = useState<Overview | null>(() => keptOf<Overview>(listKey));
   const [error, setError] = useState('');
   const [at, setAt] = useLocalState<View>(`rs.aiView.${projectId}`, { kind: 'list' });
   const [dialog, setDialog] = useState<null | 'new' | 'prompts' | 'usage' | AssistantView>(null);
@@ -36,13 +40,16 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const [seed, setSeed] = useState<ThreadSeed | null>(null);
   const ai = useAi();
   const url = `/api/projects/${projectId}/assistants`;
-  const load = useCallback(async () => { try { setView(await api<Overview>('GET', url + editionParam(projectId))); } catch (e) { setError(errorText(e)); } }, [url, projectId]);
+  const load = useCallback(async () => { if (!isOnline()) return; try { setView(await api<Overview>('GET', url + editionParam(projectId))); } catch (e) { if (isOnline()) setError(errorText(e)); } }, [url, projectId]);
   useEffect(() => {
+    if (!online) return;
+    setError('');
     void load();
     const again = () => void load();
     window.addEventListener('ai-changed', again);
     return () => window.removeEventListener('ai-changed', again);
-  }, [load, edition?.id]);
+  }, [load, edition?.id, online]);
+  useEffect(() => { if (view) keep(listKey, view); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (fn: () => Promise<Overview>) => { try { setView(await fn()); } catch (e) { setError(errorText(e)); } };
   // Asked for from the script, a note or a thread: open one, or start one.
   const wish = ai.request;
@@ -64,26 +71,27 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   return (
     <div className="panel-body ai-list">
       <Message text={error} onClose={() => setError('')} />
-      {!view && !error && <p className="muted small">Loading…</p>}
+      <OfflineNote />
+      {!view && !error && online && <p className="muted small">Loading…</p>}
       {view?.owner && <div className="ai-actions">
-        <RoundButton title="Prompts for all assistants" onClick={() => setDialog('prompts')}><PromptsIcon /></RoundButton>
-        <RoundButton title="AI costs and monthly limit" onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>
-        {!noModels && <button type="button" className="primary" onClick={() => setDialog('new')}>New assistant</button>}
+        <RoundButton title="Prompts for all assistants" off={!online} onClick={() => setDialog('prompts')}><PromptsIcon /></RoundButton>
+        <RoundButton title="AI costs and monthly limit" off={!online} onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>
+        {!noModels && <button type="button" className="primary" {...needsOnline(online)} onClick={() => setDialog('new')}>New assistant</button>}
       </div>}
       {view && !view.assistants.length && !noModels && <p className="muted">{view.owner ? 'No assistants yet. An assistant has a nickname, a model and what you tell it to be.' : 'This project has no assistants yet. Its owner sets them up.'}</p>}
       {view?.assistants.map((a) => (
         <div key={a.id} className="ai-row">
           <Dot colour={a.colour} />
           <div className="ai-row-name"><b>{a.nickname}</b><span className="muted small">{a.model?.name ?? 'No model'}</span>{a.problem && <span className="ai-problem small">{a.problem}</span>}</div>
-          <RoundButton title={`Private chat with ${a.nickname}`} onClick={() => setAt({ kind: 'chat', id: a.id })}><LockIcon /></RoundButton>
+          <RoundButton title={`Private chat with ${a.nickname}`} off={!online && !keptOf(chatKey(a.id, projectId))} onClick={() => setAt({ kind: 'chat', id: a.id })}><LockIcon /></RoundButton>
           <RoundButton title={of?.id === a.id ? 'Show all threads' : `Threads with ${a.nickname}: ${countOf(a.id)}`} on={of?.id === a.id} count={countOf(a.id)} onClick={() => setAt({ kind: 'list', of: of?.id === a.id ? undefined : a.id })}><ThreadsIcon /></RoundButton>
-          {view.owner && <RoundButton title={`Edit ${a.nickname}`} onClick={() => setDialog(a)}><PencilIcon /></RoundButton>}
+          {view.owner && <RoundButton title={`Edit ${a.nickname}`} off={!online} onClick={() => setDialog(a)}><PencilIcon /></RoundButton>}
         </div>))}
-      {noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? 'None of your AI models can be used now.' : 'Assistants work with your own account at an AI provider.'} Set a key and choose the models in Integrations.</p><button type="button" onClick={onIntegrations}>Open Integrations</button></div>}
+      {noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? 'None of your AI models can be used now.' : 'Assistants work with your own account at an AI provider.'} Set a key and choose the models in Integrations.</p><button type="button" {...needsOnline(online)} onClick={onIntegrations}>Open Integrations</button></div>}
       {view?.owner && !view.assistants.length && !!view.others?.length && <label className="ai-copy small muted">Or take them over from another project
-        <select value="" onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>}
+        <select value="" {...needsOnline(online)} onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>}
       {view && (view.assistants.length > 0 || ai.threads.length > 0) && <section className="ai-threads">
-        <div className="ai-threads-head"><h3>Threads{of ? ` with ${of.nickname}` : ''}</h3><button type="button" onClick={() => setSeed({ about: '', assistantIds: of ? [of.id] : undefined })}>New thread</button></div>
+        <div className="ai-threads-head"><h3>Threads{of ? ` with ${of.nickname}` : ''}</h3><button type="button" {...needsOnline(online)} onClick={() => setSeed({ about: '', assistantIds: of ? [of.id] : undefined })}>New thread</button></div>
         {!threads.length && <p className="muted small">{of ? 'None yet.' : 'None yet. In a thread, everyone who may use the assistants talks with one or more of them. You can also start one from a cue, a scene, a note or the messages of a private chat.'}</p>}
         <ThreadList threads={threads} assistants={view.assistants} onOpen={(id) => setAt({ kind: 'thread', id })} />
       </section>}
@@ -97,14 +105,14 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
 }
 
 /** A round icon button with its meaning in the tooltip and for screen readers. */
-function RoundButton({ title, on, count, children, onClick }: { title: string; on?: boolean; count?: number; children: ReactNode; onClick: () => void }) {
-  return <button type="button" className={'ai-ic' + (on ? ' on' : '')} title={title} aria-label={title} aria-pressed={on} onClick={onClick}>{children}{!!count && <span className="ai-ic-count" aria-hidden="true">{count}</span>}</button>;
+function RoundButton({ title, on, off, count, children, onClick }: { title: string; on?: boolean; /** Needs the server, which cannot be reached. */ off?: boolean; count?: number; children: ReactNode; onClick: () => void }) {
+  return <button type="button" className={'ai-ic' + (on ? ' on' : '')} title={off ? `${title}. ${NEEDS_ONLINE}` : title} aria-label={title} aria-pressed={on} disabled={off} onClick={onClick}>{children}{!!count && <span className="ai-ic-count" aria-hidden="true">{count}</span>}</button>;
 }
 
 // ---- settings (the owner's) ------------------------------------------------------------------------
 
 function PromptsDialog({ url, prompts, onClose, onSaved }: { url: string; prompts: { general: string; project: string }; onClose: () => void; onSaved: (v: Overview) => void }) {
-  const [general, setGeneral] = useState(prompts.general);
+  const [general, setGeneral] = useState(prompts.general), online = useOnline();
   const [own, setOwn] = useState(prompts.project);
   const [error, setError] = useState('');
   const save = async () => { try { onSaved(await api('PUT', `${url}/prompts`, { general, project: own })); } catch (e) { setError(errorText(e)); } };
@@ -115,7 +123,7 @@ function PromptsDialog({ url, prompts, onClose, onSaved }: { url: string; prompt
         <label>In this project<textarea rows={6} value={own} maxLength={15000} placeholder="What it is about, for whom, its style…" onChange={(e) => setOwn(e.target.value)} /></label>
         <p className="muted small">Every assistant reads both before its own prompt. Only you see them.</p>
         <Message text={error} onClose={() => setError('')} />
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary">Save</button></div>
+        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" {...needsOnline(online)}>Save</button></div>
       </form>
     </Dialog>);
 }
@@ -130,7 +138,7 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
   projectId: string; view: Overview; assistant: AssistantView | null; /** A copy just made: its name is what one changes first. */ naming: boolean;
   onClose: () => void; onSaved: (v: Overview) => void; onCopied: (v: Overview) => void;
 }) {
-  const nameInput = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null), online = useOnline();
   useEffect(() => { const el = nameInput.current; if (naming && el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, [naming]);
   const models = view.models ?? [];
   const [nickname, setNickname] = useState(assistant?.nickname ?? '');
@@ -163,8 +171,8 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
         <label>Its prompt<textarea rows={6} maxLength={15000} value={prompt} placeholder="Who it is and what it is good for. For example: a strict line editor who prefers the smallest change." onChange={(e) => setPrompt(e.target.value)} /></label>
         </div>
         <Message text={error} onClose={() => setError('')} />
-        <div className="row end">{assistant && <div className="row ai-remove"><button type="button" className="danger solid" onClick={() => setRemoving(true)}>Remove</button><button type="button" disabled={!modelId} onClick={() => void duplicate()}>Duplicate</button></div>}
-          <button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!nickname.trim() || !modelId}>Save</button></div>
+        <div className="row end">{assistant && <div className="row ai-remove"><button type="button" className="danger solid" {...needsOnline(online)} onClick={() => setRemoving(true)}>Remove</button><button type="button" {...needsOnline(online, !modelId)} onClick={() => void duplicate()}>Duplicate</button></div>}
+          <button type="button" onClick={onClose}>Cancel</button><button className="primary" {...needsOnline(online, !nickname.trim() || !modelId)}>Save</button></div>
       </form>
       {removing && <Confirm title="Remove assistant" danger confirmLabel="Remove" message={`Remove ${assistant!.nickname}? Everyone's private chats with it are deleted. What it cost stays recorded.`}
         onConfirm={async () => { try { onSaved(await api('DELETE', `/api/assistants/${assistant!.id}`)); } catch (e) { setError(errorText(e)); } }} onClose={() => setRemoving(false)} />}
@@ -176,7 +184,7 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
 interface ChatData { messages: MessageView[]; threads: ThreadLink[]; refs: Refs; answerId?: string; /** What the assistant reads here; null until chosen. */ reads?: Choice | null }
 
 function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { assistant: AssistantView; models: ModelView[]; projectId: string; story: Story; onBack: () => void; onOpenPart: OpenPart }) {
-  const [data, setData] = useState<ChatData | null>(null);
+  const [data, setData] = useState<ChatData | null>(() => keptOf<ChatData>(chatKey(assistant.id, projectId)));
   const [error, setError] = useState('');
   const [text, setText] = useLocalState(`rs.aiDraft.${assistant.id}`, '');
   const [withCue, setWithCue] = useLocalState('rs.aiCue', true);
@@ -190,8 +198,9 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
   const contextKey = JSON.stringify(context ?? null);
   const url = `/api/assistants/${assistant.id}/chat`;
   const edition = () => ({ edition: new URLSearchParams(editionParam(projectId)).get('edition') ?? undefined });
-  const load = useCallback(async () => { try { setData(await api<ChatData>('GET', url + editionParam(projectId))); } catch (e) { setError(errorText(e)); } }, [url, projectId]);
-  useEffect(() => { void load(); }, [load]);
+  const load = useCallback(async () => { if (!isOnline()) return; try { setData(await api<ChatData>('GET', url + editionParam(projectId))); } catch (e) { if (isOnline()) setError(errorText(e)); } }, [url, projectId]);
+  useEffect(() => { if (online) { setError(''); void load(); } }, [load, online]);
+  useEffect(() => { if (data) keep(chatKey(assistant.id, projectId), data); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // While an answer is being written, only that message is asked for.
   const writing = data?.messages.find(pending);
@@ -237,15 +246,16 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
         <button type="button" className="linklike" aria-label="Back to the assistants" onClick={onBack}>←</button>
         <Dot colour={assistant.colour} /><div className="ai-row-name"><b>{assistant.nickname}</b><span className="muted small">{assistant.model?.name ?? 'No model'} · only you read this chat</span></div>
         {spent && <span className="muted small ai-num" title="What this chat cost so far">{spent}</span>}
-        <MenuButton className="more show" title="Chat" items={[{ label: 'Chat settings', disabled: !data, onClick: () => setSettings(own ?? first()) }, { label: 'New topic', hint: 'stops reading what is above', disabled: !!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic', onClick: () => void act(() => api('POST', `${url}/topic`, {})) }, { label: 'New thread from messages…', disabled: !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
+        <MenuButton className="more show" title="Chat" items={[{ label: 'Chat settings', disabled: !data || !online, onClick: () => setSettings(own ?? first()) }, { label: 'New topic', hint: 'stops reading what is above', disabled: !online || !!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic', onClick: () => void act(() => api('POST', `${url}/topic`, {})) }, { label: 'New thread from messages…', disabled: !online || !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
       </header>
+      <OfflineNote />
       <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
         {data && !data.messages.length && !sending && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take a suggestion or messages to a thread.</p>}
         {items.map((m) => {
           if (m.event) return <button key={m.id} type="button" className="ai-event small" onClick={() => ai.open(m.id)}>Thread: {m.title || 'open it'}</button>;
           if (m.kind === 'topic') return <div key={m.id} className="ai-topic">New topic: {assistant.nickname} no longer reads what is above</div>;
           const stop = () => void api('POST', `/api/ai-messages/${m.id}/stop`, {}).catch((e) => setError(errorText(e)));
-          if (silent(m)) return <Loading key={`${m.id}:loading`} name={assistant.nickname} colour={assistant.colour} onStop={picked ? undefined : stop} />;
+          if (silent(m)) return <Loading key={`${m.id}:loading`} name={assistant.nickname} colour={assistant.colour} onStop={picked || !online ? undefined : stop} />;
           const chosen = picked?.includes(m.id);
           return (
             <article key={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
@@ -260,7 +270,7 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
       {picked ? <PickedBar n={picked.length} onCancel={() => setPicked(null)} onStart={() => { const ids = data!.messages.filter((m) => picked.includes(m.id)).map((m) => m.id); setPicked(null); ai.start({ messageIds: ids, assistantIds: [assistant.id], about: `${ids.length} message${ids.length === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} /> : (
       <form className="ai-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Message text={error} onClose={() => setError('')} />
-        {assistant.problem ? <p className="ai-problem small">{assistant.problem}</p> : !online ? <p className="muted small">The assistants need a connection to the server.</p> : estimate?.tooLong ? <p className="ai-problem small">Too much to read for this model: choose less.</p> : null}
+        {assistant.problem ? <p className="ai-problem small">{assistant.problem}</p> : estimate?.tooLong ? <p className="ai-problem small">Too much to read for this model: choose less.</p> : null}
         <textarea rows={3} maxLength={30000} value={sending ? '' : text} readOnly={!!sending} aria-label={`Message to ${assistant.nickname}`} placeholder={`Message to ${assistant.nickname}`} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="ai-bar">
@@ -270,13 +280,13 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
         </div>
         <div className="ai-send">
           <EstimateCoin each={estimate ? [estimate] : []} />
-          <button className="primary" disabled={!text.trim() || !!sending || !!writing || !online || !!assistant.problem}>Send</button>
+          <button className="primary" {...needsOnline(online, !text.trim() || !!sending || !!writing || !!assistant.problem)}>Send</button>
         </div>
         </div>
       </form>)}
       {settings && <Dialog title="Chat settings" wide onClose={() => setSettings(null)}>
         <form className="ai-form ai-edit" onSubmit={(e) => { e.preventDefault(); void api<{ reads: Choice }>('PATCH', url, { reads: settings }).then((r) => { setData((d) => d && { ...d, reads: r.reads }); setSettings(null); }, (x) => setError(errorText(x))); }}>
           <div className="ai-edit-body"><ContextPicker projectId={projectId} value={settings} onChange={setSettings} prices={pricesOf(models, [assistant])} own={0} /></div>
-          <div className="row end"><button type="button" onClick={() => setSettings(null)}>Cancel</button><button className="primary">Save</button></div></form></Dialog>}
+          <div className="row end"><button type="button" onClick={() => setSettings(null)}>Cancel</button><button className="primary" {...needsOnline(online)}>Save</button></div></form></Dialog>}
     </div>);
 }

@@ -5,7 +5,7 @@ import type { ThreadView } from '../../src/server/threads.ts';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
 import { AssistantIcon } from './icons.tsx';
-import { isOnline } from './offline/status.ts';
+import { isOnline, needsOnline, onOnlineChange, useOnline } from './offline/status.ts';
 import { Menu, type MenuItem } from './ui.tsx';
 
 /** What a new thread begins with. */
@@ -47,7 +47,8 @@ export function useAiThreads(projectId: string, editionId: string | null, on: bo
     const t = window.setInterval(() => { if (!document.hidden) reload(); }, 25_000);
     const back = () => { if (!document.hidden) reload(); };
     document.addEventListener('visibilitychange', back);
-    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', back); };
+    const online = onOnlineChange(reload);
+    return () => { online(); window.clearInterval(t); document.removeEventListener('visibilitychange', back); };
   }, [reload]);
   return useMemo<AiInfo>(() => {
     if (!on) return NONE;
@@ -81,11 +82,11 @@ export function ThreadMark({ threads, words }: { threads: ThreadView[] | undefin
 
 /** While cues are being chosen: how many, and what to do with them. */
 export function PickBar() {
-  const ai = useAi(), n = ai.picked?.size ?? 0;
+  const ai = useAi(), n = ai.picked?.size ?? 0, online = useOnline();
   if (!n) return null;
   const about = `${n} cue${n === 1 ? '' : 's'}`;
   return (
     <div className="ai-pickbar" role="toolbar" aria-label="Chosen cues"><span>{about} chosen</span>
-      <button type="button" className="primary" onClick={() => ai.start({ cueIds: [...ai.picked!], about })}>Start a thread</button>
+      <button type="button" className="primary" {...needsOnline(online)} onClick={() => ai.start({ cueIds: [...ai.picked!], about })}>Start a thread</button>
       <button type="button" onClick={ai.stopPicking}>Cancel</button></div>);
 }

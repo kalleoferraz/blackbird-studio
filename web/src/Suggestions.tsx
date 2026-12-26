@@ -6,7 +6,7 @@ import { needsOf, withoutCodes, type Needs, type Suggestion } from '../../src/sh
 import type { OpenPart, Refs } from './aiParts.tsx';
 import { api } from './api.ts';
 import { useAi } from './aiThreads.tsx';
-import { useOnline } from './offline/status.ts';
+import { needsOnline, useOnline } from './offline/status.ts';
 import { undoGroup } from './undo/history.ts';
 import { errorText } from './ui.tsx';
 
@@ -46,7 +46,7 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
       <header className="small">
         <button type="button" className="ai-fold" aria-expanded={opened} onClick={() => setOpened(!opened)}><span className="ai-caret" aria-hidden="true">›</span><b>{m.suggestions.length === 1 ? '1 suggestion' : `${m.suggestions.length} suggestions`}</b>
           {open.length < m.suggestions.length && <span className="muted">{open.length ? `${open.length} open` : 'all decided'}</span>}</button>
-        {opened && (onTake ? open.length > 1 && <button type="button" onClick={() => onTake()}>Take all to a thread</button>
+        {opened && (onTake ? open.length > 1 && <button type="button" {...needsOnline(online)} onClick={() => onTake()}>Take all to a thread</button>
           : mine.length > 1 && <span><button type="button" disabled={!!busy || !online} onClick={() => void send(mine, 'reject', 'all')}>Reject all</button><button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send(mine, 'accept', 'all')}>{busy === 'all' ? 'Working…' : 'Accept all'}</button></span>)}</header>
       {opened && m.suggestions.map((s) => (
         <article key={s.no} className={`ai-suggestion ${s.state}`}>
@@ -56,7 +56,7 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
           {(s.action === 'add' || s.action === 'edit') && <ins>{s.character && <b>{s.character}: </b>}{shown(s, s.value) || (s.part === 'scene' ? '(without a title)' : '(empty)')}</ins>}
           {error?.no === s.no && <p className="ai-problem small" role="alert">{error.text}</p>}
           <div className="ai-suggestion-foot small">
-            {s.state === 'open' ? onTake ? <button type="button" onClick={() => onTake(s.no)}>Take to a thread</button> : allowed(s) ? <>
+            {s.state === 'open' ? onTake ? <button type="button" {...needsOnline(online)} onClick={() => onTake(s.no)}>Take to a thread</button> : allowed(s) ? <>
               <button type="button" disabled={!!busy || !online} onClick={() => void send([s], 'reject', s.no)}>Reject</button>
               <button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send([s], 'accept', s.no)}>{busy === s.no ? 'Working…' : 'Accept'}</button></> : <span className="muted">Your role cannot make this change.</span>
               : s.state === 'applying' ? <span className="muted">Being made…</span> : s.state === 'invalid' ? <span className="ai-problem">{s.problem ?? 'It cannot be made.'}</span>
