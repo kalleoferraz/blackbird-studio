@@ -12,11 +12,11 @@ export const accountItems = (onAccount: () => void, onLogout: () => void, onInte
   ...envItem(),
 ];
 
-/** Outside the live app, and in it for developers: where this is and which commit it runs, by its end. A click copies the whole hash. */
+/** Outside the live app, and in it for developers: where this is and which commit it runs, by its short form as git writes it. A click copies the whole hash. */
 function envItem(): MenuItem[] {
   const { env, commit } = envInfo();
   if (env === 'live' && commit === undefined) return [];
-  return ['sep', { label: `${{ local: 'Local', preview: 'Preview', live: 'Live' }[env]} ${commit ? commit.slice(-7) : ''}`.trim(), hint: commit ? 'copy' : 'commit unknown', disabled: !commit, onClick: () => { if (commit) void navigator.clipboard?.writeText(commit); } }];
+  return ['sep', { label: `${{ local: 'Local', preview: 'Preview', live: 'Live' }[env]} ${commit ? commit.slice(0, 7) : ''}`.trim(), hint: commit ? 'copy' : 'commit unknown', disabled: !commit, onClick: () => { if (commit) void navigator.clipboard?.writeText(commit); } }];
 }
 
 /** The signed-in person's name, with a menu: account settings (password), integrations and sign out. */
