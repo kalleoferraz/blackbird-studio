@@ -8,6 +8,7 @@ import { parseVoiceSettings, voiceName } from '../src/voice/character-voice.js';
 import { ElevenLabs } from '../src/voice/elevenlabs.js';
 import { firstSeconds, parseVoiceFilters } from '../src/server/voices.js';
 import { ACCOUNT_FILTERS, PUBLIC_FILTERS } from '../src/shared/voice.js';
+import { voiceCost } from '../src/shared/voice-cost.js';
 import { parseSfxSettings } from '../src/voice/sfx.js';
 import { parseWav } from '../src/audio/wav.js';
 import { HttpError } from '../src/server/http.js';
@@ -31,6 +32,17 @@ describe('voice text', () => {
     assert.deepEqual(parseVoiceSettings({ stability: 0.333, speed: 1.1, speakerBoost: false, style: null }), { stability: 0.33, speed: 1.1, speakerBoost: false });
     assert.equal(parseVoiceSettings({}), null);
     assert.throws(() => parseVoiceSettings({ speed: 2 }), HttpError);
+  });
+});
+
+describe('what a generation costs', () => {
+  it('adds up by characters or seconds, with credits only where takes have shown them', () => {
+    const rates = { 'speech:eleven_v4': { credits: 0.5, takes: 3 } };
+    const a = voiceCost('speech', 'eleven_v4', [['3 cues', 900], ['Directions', 100], ['Nothing', 0]], rates);
+    assert.deepEqual([a.rows.length, a.total.map((x) => x.toFixed(4)), a.credits, a.takes], [2, ['0.0800', '0.0800'], [500, 500], 3]);
+    assert.equal(voiceCost('speech', 'eleven_v4_turbo', [['x', 1000]], rates).total[0].toFixed(4), '0.0400');
+    assert.equal(voiceCost('speech', 'eleven_v4_turbo', [['x', 1000]], rates).credits, null);
+    assert.deepEqual(voiceCost('music', 'music_v2_5', [['Length', 60, 120]], {}).total.map((x) => x.toFixed(3)), ['0.150', '0.300']);
   });
 });
 

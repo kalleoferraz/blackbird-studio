@@ -9,6 +9,8 @@ import { AudioIcon, takeShape } from './Writing.tsx';
 import { LibPlayContext } from './libplayer.ts';
 import { takeLabel } from './TakeInfo.tsx';
 import { formatTakeTime } from './format.ts';
+import { VoiceCoin, useVoiceCosts } from './VoiceCost.tsx';
+import { audioTags, voiceCost } from '../../src/shared/voice-cost.ts';
 import { ContentSink } from './contentSink.ts';
 import type { Character, Clip, LibFile, SegmentContent, VoiceSettings } from './types.ts';
 import { Dialog, MenuButton, errorText, useLocalState, Message, type MenuItem } from './ui.tsx';
@@ -44,7 +46,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   const [played, setPlayed] = useState('');
   const playInBar = useContext(LibPlayContext);
   const [context] = useLocalState('rs.genContext', true);
-  const [model, setModel] = useState('');
+  const costs = useVoiceCosts();
   const [states, setStates] = useState<Record<string, State>>({});
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
@@ -65,7 +67,6 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   }, [played]);
   useEffect(() => {
     void api<{ cues: SpeechCue[] }>('GET', `/api/characters/${character.id}/speech-cues${editionParam(projectId)}`).then((r) => { setCues(r.cues); setPicked(new Set(r.cues.map((c) => c.cueId))); }).catch((e) => setError(errorText(e)));
-    void api<{ model: string }>('GET', `/api/projects/${projectId}/voices/settings`).then((r) => setModel(r.model)).catch(() => undefined);
   }, [projectId, character.id]);
 
   const shown = cues ?? [];
@@ -76,7 +77,8 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   }, [cues]);
   const chosen = shown.filter((c) => picked.has(c.cueId));
   const chars = chosen.reduce((s, c) => s + c.chars, 0);
-  const credits = Math.ceil(chars * (/turbo|flash/.test(model) ? 0.5 : 1));
+  const tags = audioTags(direction); // spoken before each cue, and charged with it
+  const cost = costs && voiceCost('speech', costs.model, [[`${chosen.length} cue${chosen.length === 1 ? '' : 's'}`, chars], ['Directions', tags ? chosen.length * (tags.length + 1) : 0]], costs.rates);
   const done = Object.values(states).filter((x) => x.s === 'done').length;
   const failed = Object.values(states).filter((x) => x.s === 'failed').length;
   const total = Object.keys(states).length;
@@ -193,13 +195,14 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
       </div>}
       <Message text={fatal && `Stopped: ${fatal}`} onClose={() => setFatal('')} />
       <Message text={error} onClose={() => { if (cues) setError(''); else onClose(); }} />
-      <p className="muted small rg-sum">{chosen.length} cue{chosen.length === 1 ? '' : 's'} · {chars.toLocaleString()} characters · about {credits.toLocaleString()} credits</p>
+      <p className="muted small rg-sum">{chosen.length} cue{chosen.length === 1 ? '' : 's'} · {chars.toLocaleString()} characters</p>
       <div className="row rg-foot">
         <span className="grow" />
         {running
           ? <button type="button" className="danger" onClick={() => { stop.current = true; }}>Stop</button>
           : <button type="button" onClick={onClose}>Close</button>}
         <button type="button" className="primary" disabled={running || !chosen.length || !character.voice} onClick={() => void start()}>Generate selected</button>
+        <VoiceCoin cost={cost} />
       </div>
     </Dialog>);
 }

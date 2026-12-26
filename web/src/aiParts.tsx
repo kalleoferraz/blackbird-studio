@@ -70,14 +70,21 @@ function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
 }
 
 const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n < 99_950 ? 1 : 0)}k` : String(n));
-/** What asking will about cost: only the coin; pointing at it (or tapping it) opens the amounts, by model and kind of tokens. */
-export function EstimateCoin({ each }: { each: Estimate[] }) {
+/** A bare coin; pointing at it (or tapping it) opens the amounts above it. */
+export function Coin({ label, children }: { label: string; children: ReactNode }) {
   const [at, setAt] = useState<CSSProperties | null>(null);
   const shut = () => setAt(null);
   const show = (e: { currentTarget: HTMLElement }) => {
     const r = e.currentTarget.getBoundingClientRect(), bottom = window.innerHeight - r.top + 6;
     setAt(window.innerWidth < 520 ? { left: 8, right: 8, bottom } : { right: Math.max(8, window.innerWidth - r.right - 4), bottom });
   };
+  return <>
+    <button type="button" className="ai-coin" aria-label={label} onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(e); }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') shut(); }} onFocus={show} onBlur={shut} onClick={show}><CostsIcon /></button>
+    {at && createPortal(<div className="ai-cost-pop ai-estimate" role="tooltip" style={at}>{children}</div>, document.body)}
+  </>;
+}
+/** What asking will about cost: only the coin; pointing at it (or tapping it) opens the amounts, by model and kind of tokens. */
+export function EstimateCoin({ each }: { each: Estimate[] }) {
   if (!each.length) return null;
   const models = new Map<string, Estimate[]>();
   for (const e of each) models.set(e.model, [...(models.get(e.model) ?? []), e]);
@@ -87,9 +94,8 @@ export function EstimateCoin({ each }: { each: Estimate[] }) {
   };
   const ends = (l: Estimate[], name: string) => { const of = (k: 'low' | 'high') => { const sums: Partial<Record<Currency, number>> = {}; for (const e of l) sums[e.currency] = (sums[e.currency] ?? 0) + e[k]; return formatSum(sums); };
     return <tr className="total"><th>{name}</th><td>{of('low')}</td><td>{of('high')}</td></tr>; };
-  return <>
-    <button type="button" className="ai-coin" aria-label={`Estimated cost: ${rangeText(sumUp(each))}`} onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(e); }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') shut(); }} onFocus={show} onBlur={shut} onClick={show}><CostsIcon /></button>
-    {at && createPortal(<div className="ai-cost-pop ai-estimate" role="tooltip" style={at}>
+  return (
+    <Coin label={`Estimated cost: ${rangeText(sumUp(each))}`}>
       <table><thead><tr><th>Estimated cost</th><td>At least</td><td>At most</td></tr></thead>
         {[...models].map(([name, l]) => <tbody key={name}>
           <tr className="model"><th colSpan={3}>{name}{l.length > 1 && <span className="muted"> · {l.length} assistants</span>}</th></tr>
@@ -101,8 +107,7 @@ export function EstimateCoin({ each }: { each: Estimate[] }) {
         {models.size > 1 && <tbody className="all">{ends(each, 'All models')}</tbody>}
       </table>
       <div className="muted ai-estimate-note"><span><b>At least:</b> all of it still cached, short answers.</span> <span><b>At most:</b> nothing cached yet, long answers.</span></div>
-    </div>, document.body)}
-  </>;
+    </Coin>);
 }
 const sumUp = (each: Estimate[]) => { const m = new Map<Currency, { currency: Currency; low: number; high: number }>(); for (const e of each) { const s = m.get(e.currency) ?? { currency: e.currency, low: 0, high: 0 }; m.set(e.currency, { currency: e.currency, low: s.low + e.low, high: s.high + e.high }); } return [...m.values()]; };
 

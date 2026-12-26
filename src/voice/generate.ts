@@ -8,8 +8,8 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
 import { asset, chapter, character, clip, cue, edition, lane, project, scene, segment } from '../db/schema.js';
 import { HttpError, badRequest } from '../server/http.js';
-import { stripMarkdown } from '../shared/estimate.js';
 import { MUSIC_MAX_MS, MUSIC_MIN_MS, SFX_MAX_MS, SFX_MIN_MS, type VoiceSettings } from '../shared/voice.js';
+import { audioTags, spokenText } from '../shared/voice-cost.js';
 import { assetAudio } from '../server/voices.js';
 import { elevenLabs, type Audio } from './elevenlabs.js';
 
@@ -25,20 +25,7 @@ export interface Generated {
     settings: unknown; sourceClipId: string | null; sourceAssetId?: string | null; outputFormat: string; context: boolean; requestId: string | null; characterCost: number | null };
 }
 
-/** The spoken text of a cue: Markdown removed, and the leading dash of dialogue. */
-export const spokenText = (md: string) => stripMarkdown(md ?? '').replace(/^\s*[—–-]\s*/, '').trim();
-
-/** Directions written as "calm, warm" or "[calm] [warm]" become audio tags: "[calm] [warm]". */
-export function audioTags(...directions: (string | null | undefined)[]): string {
-  const tags: string[] = [];
-  for (const d of directions) {
-    if (!d?.trim()) continue;
-    const bracketed = d.match(/\[[^\]]+\]/g);
-    const parts = bracketed ? bracketed.map((t) => t.slice(1, -1)) : d.split(/[,;\n]+/);
-    for (const p of parts) { const t = p.trim(); if (t) tags.push(`[${t}]`); }
-  }
-  return tags.join(' ');
-}
+export { audioTags, spokenText };
 
 /** PCM from ElevenLabs is raw 16-bit little-endian mono: give it a WAV header so the pipeline takes it as a master. */
 export function pcmToWav(pcm: Buffer, sampleRate: number): Buffer {

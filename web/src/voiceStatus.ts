@@ -17,6 +17,8 @@ export function voiceProject(id: string): void {
   cached = null;
 }
 
+export const openProject = () => project;
+
 /** After the key was saved or removed, or another person signed in: every view asks again. */
 export function refreshVoiceStatus(): void {
   cached = null;

@@ -1,11 +1,12 @@
 import { rememberVoice } from './editions.js';
 import type { FastifyInstance } from 'fastify';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { inTransaction, withDb } from '../db/client.js';
 import { touchProject } from '../db/touch.js';
-import { asset, character, characterEdition, characterVoice, cue, membership, project, voiceExclusion } from '../db/schema.js';
+import { asset, character, characterEdition, characterVoice, clip, cue, generation, membership, project, voiceExclusion } from '../db/schema.js';
 import { audioTags, spokenText } from '../voice/generate.js';
 import { projectVoiceSettings } from '../voice/settings.js';
+import { rateKey, type VoiceRates } from '../shared/voice-cost.js';
 import { ACCOUNT_FILTERS, DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL, OUTPUT_FORMATS, PUBLIC_FILTERS, SPEECH_MODELS, isOutputFormat, type FilterDef } from '../shared/voice.js';
 import { blobStore } from '../storage/blob-store.js';
 import { voiceSamplesFolder } from '../library/managed.js';
@@ -497,6 +498,23 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
     const projectId = checkId((request.params as { id: string }).id);
     const access = await withDb((db) => accessTo(db, request.account!.id, projectId));
     return { ...(await projectVoiceSettings(projectId)), canEdit: access.canEdit, defaults: { model: DEFAULT_SPEECH_MODEL, outputFormat: DEFAULT_OUTPUT_FORMAT }, formats: OUTPUT_FORMATS, models: SPEECH_MODELS };
+  });
+
+  /** For the estimate of a generation: the speech model, and what the project's latest takes really cost in credits. */
+  app.get('/api/projects/:id/voices/costs', auth, async (request): Promise<{ model: string; rates: VoiceRates }> => {
+    const projectId = checkId((request.params as { id: string }).id);
+    await withDb((db) => accessTo(db, request.account!.id, projectId));
+    const rows = await withDb((db) => db.select({ kind: generation.kind, model: generation.model, sent: generation.textSent, credits: generation.characterCost, info: asset.mediaInfo })
+      .from(generation).innerJoin(clip, eq(clip.id, generation.clipId)).innerJoin(asset, eq(asset.id, clip.assetId))
+      .where(and(eq(generation.projectId, projectId), isNotNull(generation.characterCost))).orderBy(desc(generation.createdAt)).limit(400));
+    const sums = new Map<string, { credits: number; amount: number; takes: number }>();
+    for (const r of rows) {
+      const ms = (r.info as { durationMs?: unknown } | null)?.durationMs, amount = r.kind === 'speech' ? r.sent?.length ?? 0 : typeof ms === 'number' ? ms / 1000 : 0;
+      if (!amount || !r.credits) continue;
+      const key = rateKey(r.kind, r.model), x = sums.get(key) ?? { credits: 0, amount: 0, takes: 0 };
+      if (x.takes < 50) sums.set(key, { credits: x.credits + r.credits, amount: x.amount + amount, takes: x.takes + 1 }); // a plan may have changed since the older ones
+    }
+    return { model: (await projectVoiceSettings(projectId)).model, rates: Object.fromEntries([...sums].map(([k, x]) => [k, { credits: x.credits / x.amount, takes: x.takes }])) };
   });
 
   /** `model` and `outputFormat`: a value, or null for the default. Authors only. */

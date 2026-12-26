@@ -1565,3 +1565,5 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .accounts-table th.acc-dev { display: none; } .accounts-table tbody td.acc-dev { order: 2; width: auto; } .accounts-table td.acc-dev label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .85rem; } .accounts-table td.acc-dev span { display: inline; } }
 .ai-composer { container-type: inline-size; } .ai-cue-word { display: inline-block; } .ai-cue-word::first-letter { text-transform: capitalize; }
 @container (max-width: 400px) { .ai-cue-word > span { display: none; } .ai-bar { gap: 8px; } .ai-bar .ai-options { gap: 8px; } .ai-bar .ai-send { gap: 8px; } }
+
+.row > .ai-coin { align-self: center; } .ai-estimate-note > span + span { margin-left: 4px; } @media (max-width: 720px) { .ai-estimate-note > span + span { margin-left: 0; } }

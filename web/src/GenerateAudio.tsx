@@ -6,6 +6,9 @@ import type { Character, Cue, SegmentContent } from './types.ts';
 import { Dialog, errorText, useLocalState, Message, Slider } from './ui.tsx';
 import { takeLabel } from './TakeInfo.tsx';
 import { formatTakeTime } from './format.ts';
+import { VoiceCoin, useVoiceCosts } from './VoiceCost.tsx';
+import { audioTags, spokenText, voiceCost } from '../../src/shared/voice-cost.ts';
+import { MUSIC_MAX_MS, MUSIC_MIN_MS, SFX_MAX_MS, SFX_MIN_MS } from '../../src/shared/voice.ts';
 
 export type GeneratePreset = 'default' | 'custom' | 'take' | 'sfx';
 
@@ -33,6 +36,15 @@ function TextOrTakeDialog({ cue, characters, preset, onContent, onClose }: {
   const started = useRef(false);
   const speech = cue.type === 'speech';
   const takes = cue.clips.filter((k) => k.status === 'ready');
+  const costs = useVoiceCosts(), cost = () => {
+    if (!costs) return null;
+    if (mode === 'take') { const ms = takes.find((k) => k.id === source)?.assetDurationMs; return ms ? voiceCost('voice_change', 'eleven_multilingual_sts_v2', [['The take', ms / 1000]], costs.rates) : null; }
+    const text = spokenText(cue.text);
+    if (!text) return null;
+    if (speech) { const tags = audioTags(ch?.voiceDirection, direction); return voiceCost('speech', costs.model, [["The cue's text", text.length], ['Directions', tags ? tags.length + 1 : 0]], costs.rates); }
+    const [lo, hi] = cue.type === 'sfx' ? [SFX_MIN_MS, SFX_MAX_MS] : [MUSIC_MIN_MS, MUSIC_MAX_MS], ms = Math.min(hi, Math.max(lo, cue.lengthMs));
+    return voiceCost(cue.type === 'sfx' ? 'sfx' : 'music', cue.type === 'sfx' ? 'eleven_text_to_sound_v3' : 'music_v2_5', [['Length', (cue.lengthAuto ? lo : ms) / 1000, (cue.lengthAuto ? hi : ms) / 1000]], costs.rates);
+  };
   const go = async () => {
     setBusy(true); setError('');
     try {
@@ -84,6 +96,7 @@ function TextOrTakeDialog({ cue, characters, preset, onContent, onClose }: {
       <div className="row end">
         <button type="button" disabled={busy} onClick={onClose}>{error ? 'Close' : 'Cancel'}</button>
         <button type="button" className="primary" disabled={busy || (mode === 'take' && !source)} onClick={() => void go()}>{error ? 'Try again' : 'Generate'}</button>
+        <VoiceCoin cost={cost()} note={mode === 'take' && noise ? 'Whether removing noise costs extra is not published.' : undefined} />
       </div>
     </Dialog>);
 }
@@ -122,7 +135,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
   const [busy, setBusy] = useState<'' | 'gen' | 'keep' | 'save'>('');
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const n = useRef(0);
+  const n = useRef(0), costs = useVoiceCosts();
   useEffect(() => { api<SfxSettings>('GET', `/api/cues/${cue.id}/sfx`).then(setS).catch((e) => setError(errorText(e))); }, [cue.id]);
   if (!s) return error ? <Message text={error} onClose={onClose} /> : <Dialog title="Generate a sound effect" onClose={onClose}><p className="muted">Loading…</p></Dialog>;
   const set = (p: Partial<SfxSettings>) => setS({ ...s, ...p });
@@ -147,6 +160,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
     onClose();
   });
   const auto = s.durationMs === null;
+  const cost = costs && voiceCost('sfx', s.model, [[`${count} variation${count === 1 ? '' : 's'}`, count * (s.durationMs ?? SFX_MIN_MS) / 1000, count * (s.durationMs ?? SFX_MAX_MS) / 1000]], costs.rates);
   const valid = s.prompt.trim().length > 0 && s.prompt.length <= PROMPT_MAX;
   return (
     <Dialog title="Generate a sound effect" wide onClose={() => { if (!busy) onClose(); }}>
@@ -170,6 +184,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
         <span className="muted small grow">Each variation is a separate generation and uses credits.</span>
         <button type="button" disabled={!!busy || !valid} onClick={() => void save()}>Save settings</button>
         <button type="button" className="primary" disabled={!!busy || !valid} onClick={() => void generate()}>{busy === 'gen' ? 'Generating…' : vars.length ? 'Generate more' : 'Generate'}</button>
+        <VoiceCoin cost={cost} />
       </div>
       {vars.length > 0 && <>
         <h3 className="voice-sub">Variations <span className="muted small">(kept for 30 minutes; tick the ones to keep as takes, and pick the one the cue plays)</span></h3>
