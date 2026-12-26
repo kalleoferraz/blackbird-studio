@@ -31,7 +31,7 @@ export function VoiceCoin({ cost, note }: { cost: VoiceCost | null; note?: strin
           <tr className="total"><th>Price</th>{cost.total ? cells(pair(cost.total, money)) : <td colSpan={2} className="muted">not known for this model</td>}</tr>
           <tr><th>Credits</th>{cost.credits ? cells(pair(cost.credits, (n) => `about ${whole(n)}`)) : <td colSpan={2} className="muted">not known yet</td>}</tr></tbody>
       </table>
-      <div className="muted ai-estimate-note"><span><b>Price:</b> as set in Integrations, without taxes.</span> <span><b>Credits:</b> {cost.credits ? `measured on ${cost.takes === 1 ? 'your last take' : `your last ${cost.takes} takes`} with this model.` : 'known after the first take with this model.'}</span>
+      <div className="muted ai-estimate-note lines"><span><b>Price:</b> set in Integrations, without taxes.</span> <span><b>Credits:</b> {cost.credits ? `measured on ${cost.takes === 1 ? 'your last take' : `your last ${cost.takes} takes`}.` : 'known after the first take.'}</span>
         {range && <span><b>Range:</b> the model chooses the length.</span>}{note && <span>{note}</span>}</div>
     </Coin>);
 }
