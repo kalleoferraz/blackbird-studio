@@ -181,6 +181,8 @@ describe('private chats', () => {
     const e = (await p.call('eva', 'POST', `/api/assistants/${quill}/chat/estimate`, { text: 'Quantas cenas?' })).body;
     assert.equal(e.currency, 'USD');
     assert.ok(e.low > 0 && e.high > e.low && !e.tooLong, JSON.stringify(e));
+    for (const [side, whole] of [['least', e.low], ['most', e.high]] as const) assert.ok(Math.abs(Object.values(e[side].parts as Record<string, number>).reduce((x, y) => x + y, 0) - whole) < 1e-9, 'its parts add up');
+    assert.ok(e.model === 'Test' && e.least.written === 0 && e.most.read === 0 && e.most.written === e.least.read);
   });
 
   it('marks what a restart cut off and never repeats it', async () => {

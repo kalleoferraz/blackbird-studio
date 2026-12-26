@@ -14,7 +14,7 @@ import { LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './ico
 import { ContextPicker } from './ContextPicker.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
-import { AnswerText, Dot, Foot, Loading, pending, silent, rangeText, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs } from './aiParts.tsx';
+import { AnswerText, Dot, Foot, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin } from './aiParts.tsx';
 import { useAi, type ThreadSeed } from './aiThreads.tsx';
 import { UsageDialog } from './AiUsage.tsx';
 import { useOnline } from './offline/status.ts';
@@ -237,7 +237,7 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
         <button type="button" className="linklike" aria-label="Back to the assistants" onClick={onBack}>←</button>
         <Dot colour={assistant.colour} /><div className="ai-row-name"><b>{assistant.nickname}</b><span className="muted small">{assistant.model?.name ?? 'No model'} · only you read this chat</span></div>
         {spent && <span className="muted small ai-num" title="What this chat cost so far">{spent}</span>}
-        <MenuButton className="more show" title="Chat" items={[{ label: 'Chat settings', disabled: !data, onClick: () => setSettings(own ?? first()) }, { label: 'New thread from messages…', disabled: !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
+        <MenuButton className="more show" title="Chat" items={[{ label: 'Chat settings', disabled: !data, onClick: () => setSettings(own ?? first()) }, { label: 'New topic', hint: 'stops reading what is above', disabled: !!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic', onClick: () => void act(() => api('POST', `${url}/topic`, {})) }, { label: 'New thread from messages…', disabled: !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
       </header>
       <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
         {data && !data.messages.length && !sending && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take a suggestion or messages to a thread.</p>}
@@ -260,18 +260,16 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
       {picked ? <PickedBar n={picked.length} onCancel={() => setPicked(null)} onStart={() => { const ids = data!.messages.filter((m) => picked.includes(m.id)).map((m) => m.id); setPicked(null); ai.start({ messageIds: ids, assistantIds: [assistant.id], about: `${ids.length} message${ids.length === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} /> : (
       <form className="ai-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Message text={error} onClose={() => setError('')} />
-        {assistant.problem ? <p className="ai-problem small">{assistant.problem}</p> : !online ? <p className="muted small">The assistants need a connection to the server.</p> : null}
+        {assistant.problem ? <p className="ai-problem small">{assistant.problem}</p> : !online ? <p className="muted small">The assistants need a connection to the server.</p> : estimate?.tooLong ? <p className="ai-problem small">Too much to read for this model: choose less.</p> : null}
         <textarea rows={3} maxLength={30000} value={sending ? '' : text} readOnly={!!sending} aria-label={`Message to ${assistant.nickname}`} placeholder={`Message to ${assistant.nickname}`} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="ai-bar">
         <div className="ai-options small">
           {control}
-          <label title="Tells the assistant which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> Current cue</label>
+          <label title="Tells the assistant which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> <span className="ai-cue-word"><span>Current </span>cue</span></label>
         </div>
         <div className="ai-send">
-          <span className={'small ' + (estimate?.tooLong ? 'ai-problem' : 'muted')} title={estimate ? `About ${estimate.input.toLocaleString()} tokens to read` : undefined}>
-            {estimate ? estimate.tooLong ? 'Too much to read for this model: choose less.' : rangeText([estimate]) : ''}</span>
-          <button type="button" className="linklike small" title={`${assistant.nickname} stops reading what was said so far; you still can`} disabled={!!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic'} onClick={() => void act(() => api('POST', `${url}/topic`, {}))}>New topic</button>
+          <EstimateCoin each={estimate ? [estimate] : []} />
           <button className="primary" disabled={!text.trim() || !!sending || !!writing || !online || !!assistant.problem}>Send</button>
         </div>
         </div>

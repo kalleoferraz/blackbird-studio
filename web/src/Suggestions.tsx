@@ -2,7 +2,7 @@
 // chat nothing can be accepted: a suggestion is taken to a shared thread.
 import { useState, type ReactNode } from 'react';
 import type { MessageView } from '../../src/server/prompts.ts';
-import { needsOf, type Needs, type Suggestion } from '../../src/shared/suggestions.ts';
+import { needsOf, withoutCodes, type Needs, type Suggestion } from '../../src/shared/suggestions.ts';
 import type { OpenPart, Refs } from './aiParts.tsx';
 import { api } from './api.ts';
 import { useAi } from './aiThreads.tsx';
@@ -19,10 +19,11 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
 }) {
   const ai = useAi(), online = useOnline();
   const [busy, setBusy] = useState<number | 'all' | null>(null);
+  const [opened, setOpened] = useState(false);
   const [error, setError] = useState<{ no: number; text: string } | null>(null);
   if (!m.suggestions.length) return null;
   const name = (link: string): ReactNode => {
-    if (/^N\d+$/.test(link)) { const by = m.suggestions.find((s) => s.newCode === link); return by ? `the new ${by.part} of S${by.no}` : link; }
+    if (/^N\d+$/.test(link)) { const by = m.suggestions.find((s) => s.newCode === link); return by ? `the new ${by.part} of suggestion ${by.no}` : link; }
     const p = refs[link.slice(1, -1)];
     return p ? <button type="button" className={`ai-ref ${p.kind}`} title={`Go to this ${p.kind}`} disabled={!p.segmentId} onClick={() => onOpenPart({ segmentId: p.segmentId!, cueId: p.cueId })}>{p.name}</button> : 'a part that is gone';
   };
@@ -42,13 +43,15 @@ export function Suggestions({ m, refs, can, people, onOpenPart, onDone, onTake }
   };
   return (
     <section className="ai-suggestions" aria-label="Suggested changes">
-      <header className="small"><b>{m.suggestions.length === 1 ? '1 suggestion' : `${m.suggestions.length} suggestions`}</b>
-        {onTake ? open.length > 1 && <button type="button" onClick={() => onTake()}>Take all to a thread</button>
-          : mine.length > 1 && <span><button type="button" disabled={!!busy || !online} onClick={() => void send(mine, 'reject', 'all')}>Reject all</button><button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send(mine, 'accept', 'all')}>{busy === 'all' ? 'Working…' : 'Accept all'}</button></span>}</header>
-      {m.suggestions.map((s) => (
+      <header className="small">
+        <button type="button" className="ai-fold" aria-expanded={opened} onClick={() => setOpened(!opened)}><span className="ai-caret" aria-hidden="true">›</span><b>{m.suggestions.length === 1 ? '1 suggestion' : `${m.suggestions.length} suggestions`}</b>
+          {open.length < m.suggestions.length && <span className="muted">{open.length ? `${open.length} open` : 'all decided'}</span>}</button>
+        {opened && (onTake ? open.length > 1 && <button type="button" onClick={() => onTake()}>Take all to a thread</button>
+          : mine.length > 1 && <span><button type="button" disabled={!!busy || !online} onClick={() => void send(mine, 'reject', 'all')}>Reject all</button><button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send(mine, 'accept', 'all')}>{busy === 'all' ? 'Working…' : 'Accept all'}</button></span>)}</header>
+      {opened && m.suggestions.map((s) => (
         <article key={s.no} className={`ai-suggestion ${s.state}`}>
-          <div className="ai-suggestion-head"><span className="muted ai-num">S{s.no}</span><span>{head(s)}</span></div>
-          {s.reason && <p>{s.reason}</p>}
+          <div className="ai-suggestion-head"><span className="muted ai-num">{s.no}</span><span>{head(s)}</span></div>
+          {s.reason && <p>{withoutCodes(s.reason)}</p>}
           {s.action === 'edit' && s.was !== null && <del>{shown(s, s.was) || '(empty)'}</del>}
           {(s.action === 'add' || s.action === 'edit') && <ins>{s.character && <b>{s.character}: </b>}{shown(s, s.value) || (s.part === 'scene' ? '(without a title)' : '(empty)')}</ins>}
           {error?.no === s.no && <p className="ai-problem small" role="alert">{error.text}</p>}

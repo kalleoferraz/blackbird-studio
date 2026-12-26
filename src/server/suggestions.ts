@@ -85,7 +85,7 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
       if (!/^N\d+$/.test(link)) return link;
       const maker = all.find((x) => x.action === 'add' && x.newCode === link);
       if (maker?.created) return maker.created;
-      throw new HttpError(409, 'needs_other', maker ? `This belongs to what S${maker.no} adds: accept that one first.` : 'It names a part that is not in the script.');
+      throw new HttpError(409, 'needs_other', maker ? `This belongs to what suggestion ${maker.no} adds: accept that one first.` : 'It names a part that is not in the script.');
     };
     const link = real(s.link), beside = real(s.beside), refs = await withDb((db) => partRefs(db, projectId, [link, beside]));
     const find = (code: string): PartRef => refs[code.slice(1, -1)] ?? (() => { throw new HttpError(409, 'gone', 'The part it names is no longer in the script.'); })();

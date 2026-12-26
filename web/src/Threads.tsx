@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSPro
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { ThreadEstimate, ThreadPage as Page, ThreadView } from '../../src/server/threads.ts';
-import { AnswerText, Dot, Foot, LeadIcon, Loading, pending, silent, rangeText, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart } from './aiParts.tsx';
+import { AnswerText, Dot, EstimateCoin, Foot, LeadIcon, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart } from './aiParts.tsx';
 import { ContextPicker } from './ContextPicker.tsx';
 import type { Choice } from '../../src/shared/contextTree.ts';
 import type { ModelView } from '../../src/server/models.ts';
@@ -73,13 +73,13 @@ export function NewThread({ models, projectId, story, seed, assistants, onClose,
         <SetupFields value={setup} onChange={setSetup} assistants={assistants} projectId={projectId} models={models} />
         </div>
         <Message text={error} onClose={() => setError('')} />
-        <div className="row end"><span className="muted small ai-remove">{estimate.text}</span><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || (!carries && !text.trim())}>{text.trim() && setup.assistantIds.length ? 'Start and ask' : 'Start'}</button></div>
+        <div className="row end"><span className="ai-problem small ai-remove">{estimate.note}</span><EstimateCoin each={estimate.each} /><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || (!carries && !text.trim())}>{text.trim() && setup.assistantIds.length ? 'Start and ask' : 'Start'}</button></div>
       </form>
     </Dialog>);
 }
 
 /** The estimate of a prompt, asked for a moment after the last change. */
-function useEstimate(url: string, body: object, on: boolean): { text: string; each: ThreadEstimate['each'] } {
+function useEstimate(url: string, body: object, on: boolean): { /** Why it cannot be asked like this. */ note: string; each: ThreadEstimate['each'] } {
   const [e, setE] = useState<ThreadEstimate | null>(null);
   const [problem, setProblem] = useState('');
   const key = JSON.stringify(body), online = useOnline();
@@ -90,8 +90,7 @@ function useEstimate(url: string, body: object, on: boolean): { text: string; ea
     const t = window.setTimeout(() => { void api<ThreadEstimate>('POST', url, JSON.parse(key)).then((r) => { if (!gone) setE(r); }, (x) => { if (!gone) { setE(null); setProblem(errorText(x)); } }); }, 700);
     return () => { gone = true; window.clearTimeout(t); };
   }, [url, key, on, online]);
-  if (problem) return { text: problem, each: [] };
-  return e ? { text: e.each.some((x) => x.tooLong) ? 'Too much to read for one of the models: choose less.' : rangeText(e.totals), each: e.each } : { text: '', each: [] };
+  return { note: problem || (e?.each.some((x) => x.tooLong) ? 'Too much to read for one of the models: choose less.' : ''), each: problem || !e ? [] : e.each };
 }
 
 // ---- a thread -------------------------------------------------------------------------------------
@@ -211,13 +210,15 @@ export function ThreadPane({ id, models, projectId, meId, story, assistants, onB
         <Message text={error} onClose={() => setError('')} />
         {broken && <p className="ai-problem small">{broken.nickname}: {broken.problem}</p>}
         {!online && <p className="muted small">Threads need a connection to the server.</p>}
+        {to.length > 0 && answering && <p className="muted small">You can send a comment meanwhile: choose nobody.</p>}
+        {estimate.note && <p className="ai-problem small">{estimate.note}</p>}
         <div className="ai-chips" role="group" aria-label="Who answers">{team.map((a) => <Chip key={a.id} a={a} lead={a.id === t.leadId} on={to.includes(a.id)} onClick={() => flip(a.id)} />)}
           {others.filter((a) => to.includes(a.id)).map((a) => <Chip key={a.id} a={a} on onClick={() => flip(a.id)} />)}
           {others.some((a) => !to.includes(a.id)) && <MenuButton className="ai-chip" title="Invite another assistant" items={others.filter((a) => !to.includes(a.id)).map((a) => ({ label: a.nickname, hint: a.model?.name, onClick: () => flip(a.id) }))}>+</MenuButton>}</div>
         <textarea rows={3} maxLength={30000} value={sending ? '' : text} readOnly={!!sending} aria-label="Message to the thread" placeholder={to.length ? 'Ask, or say what should change' : 'Write a comment for everyone here'} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
-        <div className="ai-bar">{to.length > 0 && <div className="ai-options small">{control}<label title="Tells the assistants which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> Current cue</label></div>}
-        <div className="ai-send"><span className="small muted" title={estimate.each.map((x) => `${assistants.find((a) => a.id === x.assistantId)?.nickname}: ${rangeText([x])}`).join('\n') || undefined}>{to.length ? (answering ? 'You can send a comment meanwhile: choose nobody.' : estimate.text) : 'A comment costs nothing.'}</span>
+        <div className="ai-bar">{to.length > 0 && <div className="ai-options small">{control}<label title="Tells the assistants which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> <span className="ai-cue-word"><span>Current </span>cue</span></label></div>}
+        <div className="ai-send"><EstimateCoin each={estimate.each} />
           <button className="primary" disabled={!text.trim() || !!sending || !online || (to.length > 0 && (answering || !!broken))}>{to.length ? `Ask ${to.length === 1 ? assistants.find((a) => a.id === to[0])!.nickname : to.length}` : 'Comment'}</button></div></div>
       </form>)}
       {settings && <Dialog title="Thread settings" wide onClose={() => setSettings(null)}>

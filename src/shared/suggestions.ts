@@ -8,7 +8,7 @@ export type SuggestedPart = (typeof PARTS)[number];
 /** `[K3F9QZ]`: a part of the script by its code; `N1`: a part that another suggestion of the same answer adds. */
 export type PartLink = string;
 export interface Suggestion {
-  /** S1, S2 … within the talk; people and assistants speak of it by this. */
+  /** 1, 2 … within the talk; people and assistants speak of it by this. */
   no: number;
   action: (typeof ACTIONS)[number]; part: SuggestedPart;
   /** What is changed, moved or removed; empty for an addition. */
@@ -32,6 +32,11 @@ export interface Suggestion {
   /** What accepting it added. */
   created?: PartLink | null;
 }
+/** A reason without the codes of parts: what a suggestion is about stands above it as a link. */
+export const withoutCodes = (text: string): string => text
+  // "Depois de [2XV77B], ouvir …": the words that only lead to the code go with it.
+  .replace(/^[^[\].!?]{0,30}\[[0-9A-HJKMNP-TV-Z]{6,26}\]\s*[,:;–—-]\s*(\p{L})/u, (_, first: string) => first.toUpperCase())
+  .replace(/\s*\(?\[[0-9A-HJKMNP-TV-Z]{6,26}\]\)?/g, '').replace(/^[\s,;:.–—-]+/, '').replace(/[ \t]{2,}/g, ' ').trim();
 /** What accepting takes: a title or text is also a translator's to change, a note a reviewer's to write. */
 export type Needs = 'text' | 'script' | 'notes';
 export const needsOf = (s: Pick<Suggestion, 'action' | 'part' | 'property'>): Needs =>

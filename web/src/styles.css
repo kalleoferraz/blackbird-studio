@@ -1536,16 +1536,24 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .trace-group { flex: 1 1 100%; min-width: 0; display: grid; gap: 7px; } .trace-group .trace-group { padding-left: 14px; border-left: 2px solid var(--line); } .trace-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; min-width: 0; } .trace-key { color: var(--primary); font-size: .86rem; } .trace-group.list > .trace-row > .trace-key { color: var(--muted); } .trace-lit { color: var(--green); } .trace-str { overflow-wrap: anywhere; }
 .ai-cost-pop .part > * { color: var(--muted); } .ai-cost-pop .part th { padding-left: 12px; }
 /* Below the message: what is read on the left, the price and the button on the right; on a narrow panel they stand in two rows. */
-.ai-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .ai-bar > * { margin: 0; } .ai-bar .ai-send { flex: 1 1 auto; justify-content: flex-end; } .ai-bar .ai-send > .small:first-child { flex: 0 1 auto; margin-left: auto; text-align: right; }
+.ai-composer > .ai-bar { min-width: 0; } .ai-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; } .ai-bar > * { margin: 0; }
+/* One row at any width: the choice gives way first, then the button's name. */
+.ai-bar .ai-options { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; gap: 10px; } .ai-bar .ai-options label { white-space: nowrap; flex: none; } .ai-bar .ai-options label:has(select) { flex: 0 1 auto; min-width: 0; } .ai-bar .ai-options select { flex: 0 1 auto; min-width: 44px; text-overflow: ellipsis; }
+.ai-bar .ai-send { flex: 0 0 auto; flex-wrap: nowrap; } .ai-bar .ai-send .primary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+.ai-coin { flex: none; display: grid; place-items: center; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); cursor: default; } .ai-coin:hover, .ai-coin:focus-visible { color: var(--primary); } .ai-coin svg { width: 22px; height: 22px; }
+.ai-estimate { max-height: calc(100vh - 100px); overflow: hidden; } .ai-estimate table { width: 100%; margin: 0 0 6px; } .ai-estimate thead > tr > * { color: var(--muted); padding-bottom: 4px; } .ai-estimate .model th { padding-top: 8px; font-weight: 600; } .ai-estimate tr:nth-last-child(2) > * { padding-bottom: 2px; } .ai-estimate .all .total > * { color: var(--primary); }
+.ai-estimate-note { white-space: nowrap; } @media (max-width: 720px) { .ai-estimate-note { white-space: normal; } .ai-estimate-note > span { display: block; } }
 
 /* Suggested changes under an answer */
 .ai-suggestions { display: grid; gap: 7px; margin-top: 7px; } .ai-suggestions > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px; } .ai-suggestions > header span { display: flex; gap: 6px; }
-.ai-suggestions button:not(.ai-ref) { min-height: 0; padding: 3px 10px; font-size: .92em; }
+.ai-suggestions button:not(.ai-ref):not(.ai-fold) { min-height: 0; padding: 3px 10px; font-size: .92em; }
 .ai-suggestion { display: grid; gap: 5px; padding: 8px 11px; border: 1px solid var(--line); border-left: 3px solid var(--primary); border-radius: 6px; background: var(--panel); overflow-wrap: anywhere; line-height: 1.45; } .ai-suggestion.accepted { border-left-color: var(--green); } .ai-suggestion.rejected, .ai-suggestion.invalid { border-left-color: var(--line); }
 .ai-suggestion.rejected > :not(.ai-suggestion-foot) { opacity: .6; }
 .ai-suggestion p { margin: 0; } .ai-suggestion-head { display: flex; gap: 8px; align-items: baseline; } .ai-suggestion del, .ai-suggestion ins { white-space: pre-wrap; text-decoration: none; padding: 3px 8px; border-radius: 5px; }
 .ai-suggestion del { background: color-mix(in srgb, var(--danger) 13%, var(--panel)); } .ai-suggestion ins { background: color-mix(in srgb, var(--green) 20%, var(--panel)); }
 .ai-suggestion-foot { display: flex; justify-content: flex-end; gap: 6px; } .ai-yes { color: var(--green); }
+button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-height: 32px; padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; } .ai-suggestions > header .ai-fold span { display: inline; }
+.ai-caret { color: var(--primary); font-size: 1.25em; line-height: 1; transition: transform .15s; } .ai-fold[aria-expanded=true] .ai-caret { transform: rotate(90deg); }
 /* What was sent: the part the provider keeps, apart from the rest */
 .trace-half { display: grid; gap: 10px; margin-top: 12px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; } .trace-half > header { display: flex; justify-content: space-between; gap: 12px; } .trace-half > p { margin: -6px 0 0; }
 .trace-half.kept { border-color: color-mix(in srgb, var(--green) 65%, var(--panel)); background: color-mix(in srgb, var(--green) 15%, var(--panel)); } .trace-half.kept > header { color: var(--green); }
@@ -1555,3 +1563,5 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 
 .accounts-table .acc-dev { width: 1%; white-space: nowrap; text-align: center; } .accounts-table td.acc-dev span { display: none; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .accounts-table th.acc-dev { display: none; } .accounts-table tbody td.acc-dev { order: 2; width: auto; } .accounts-table td.acc-dev label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .85rem; } .accounts-table td.acc-dev span { display: inline; } }
+.ai-composer { container-type: inline-size; } .ai-cue-word { display: inline-block; } .ai-cue-word::first-letter { text-transform: capitalize; }
+@container (max-width: 400px) { .ai-cue-word > span { display: none; } .ai-bar { gap: 8px; } .ai-bar .ai-options { gap: 8px; } .ai-bar .ai-send { gap: 8px; } }

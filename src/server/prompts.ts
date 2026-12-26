@@ -5,7 +5,7 @@ import { roughTokens } from '../llm/context.js';
 import { MAX_OUTPUT, correction } from '../llm/jobs.js';
 import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
-import { CURRENCIES, costOf, formatMoney, type CostParts, type Currency, type Price } from '../shared/llm.js';
+import { CURRENCIES, costParts, formatMoney, type CostParts, type Currency, type Price } from '../shared/llm.js';
 import type { Suggestion } from '../shared/suggestions.js';
 import { checkId, projectOf } from './access.js';
 import { NO_CONTEXT, readiness, type AssistantRow } from './assistants.js';
@@ -79,7 +79,10 @@ export async function focusOf(q: Q, projectId: string, v: unknown): Promise<stri
 /** Everything that may name a part of the script in a message. */
 export const textsIn = (m: Pick<MessageRow, 'text' | 'suggestions'>): string[] => [m.text, ...(m.suggestions ?? []).flatMap((s) => [s.link, s.beside, s.created ?? '', s.reason])];
 
-export interface Estimate { input: number; currency: Currency; low: number; high: number; tooLong: boolean }
+/** One end of an estimate, by token category. */
+export interface EstimateSide { read: number; written: number; input: number; output: number; parts: CostParts }
+/** `least` and `most`: what `low` and `high` are made of. */
+export interface Estimate { model: string; input: number; currency: Currency; low: number; high: number; least: EstimateSide; most: EstimateSide; tooLong: boolean }
 /**
  * What a prompt will about cost, before it is sent: at least with everything kept in the provider's cache and a short
  * answer, at most with nothing kept and a long one, by what this model's answers were like. `kept`: what may be in the
@@ -91,10 +94,11 @@ export async function estimateOf(q: Q, { model, price }: Ready, kept: number, te
   const cap = Math.min(MAX_OUTPUT, model.maxOutput ?? MAX_OUTPUT);
   const at = (share: number, none: number) => Math.min(cap, outputs.length >= 5 ? outputs[Math.min(outputs.length - 1, Math.floor(share * outputs.length))]! : none);
   const old = Math.round(kept * factor), said = Math.max(1, Math.round((roughTokens(text) + fresh) * factor)), few = said + others * 150, many = said + others * 2000;
-  const none = { reasoning: null, webSearches: 0 }, long = at(0.9, 4000);
+  const side = (read: number, written: number, input: number, output: number): EstimateSide => ({ read, written, input, output, parts: costParts(price, { input, cached: read, cacheWrite: written, output, reasoning: null, webSearches: 0 }) });
+  const sum = (x: EstimateSide) => x.parts.input + x.parts.cacheRead + x.parts.cacheWrite + x.parts.output, long = at(0.9, 4000);
   // Written to the cache or not, whichever costs more.
-  const plain = costOf(price, { ...none, input: old + many, cached: 0, cacheWrite: 0, output: long }), written = costOf(price, { ...none, input: many, cached: 0, cacheWrite: old, output: long });
-  return { input: old + few, currency: price.currency, low: costOf(price, { ...none, input: few, cached: old, cacheWrite: 0, output: at(0.1, 150) }), high: Math.max(plain, written), tooLong: model.contextTokens !== null && old + many + cap > model.contextTokens };
+  const plain = side(0, 0, old + many, long), written = side(0, old, many, long), least = side(old, 0, few, at(0.1, 150)), most = sum(plain) > sum(written) ? plain : written;
+  return { model: model.name, input: old + few, currency: price.currency, low: sum(least), high: sum(most), least, most, tooLong: model.contextTokens !== null && old + many + cap > model.contextTokens };
 }
 
 // ---- consumption -----------------------------------------------------------------------------------

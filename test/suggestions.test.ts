@@ -26,6 +26,8 @@ describe('an answer', () => {
     assert.deepEqual(readAnswer('Só texto.'), { text: 'Só texto.', suggestions: [] });
     assert.deepEqual(readAnswer('{"response-text":"Cortado aq'), { text: 'Cortado aq', suggestions: [] });
     const a = readAnswer('```json\n{"response-text":"Sim.","suggestions":[{"action":"edit","part":"cue","code":"k3f9qz","property":"text","value":"X"},{"action":"dance","part":"cue"},7]}\n```');
+    const why = (reason: string) => readAnswer(JSON.stringify({ 'response-text': '', suggestions: [{ action: 'remove', part: 'cue', code: 'K3F9QZ', reason }] })).suggestions[0]!.reason;
+    assert.deepEqual([why('[K3F9QZ]: repete a fala anterior ([XQFH1B]).'), why('Corta a digressão [05NJ9K] e respira.'), why('Depois de [2XV77B], ouvir o ar sair completa.')], ['Repete a fala anterior.', 'Corta a digressão e respira.', 'Ouvir o ar sair completa.']);
     assert.deepEqual([a.text, a.suggestions.length, a.suggestions[0]!.link], ['Sim.', 1, '[K3F9QZ]']);
   });
 });
@@ -125,7 +127,7 @@ describe('suggestions', () => {
     assert.ok(JSON.stringify((await p.call('ann', 'GET', `/api/projects/${book}/notes`)).body).includes('Gravar no porto?'));
     says({ action: 'remove', part: 'segment', code: code(story.chapters[1].segments[0].id) });
     const gone = await ask();
-    assert.match((asked.at(-1)!.turns[0] as any).text, /<decisions>\nAuthor 1 accepted S3\. It is now \[\w{6}\]\./);
+    assert.match((asked.at(-1)!.turns[0] as any).text, /<decisions>\nAuthor 1 accepted suggestion 3\. It is now \[\w{6}\]\./);
     assert.equal((await decide('ann', gone.id, gone.suggestions[0].no)).status, 200);
     assert.equal((await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[1].segments.length, 1);
   });

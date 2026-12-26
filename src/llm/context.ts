@@ -224,7 +224,7 @@ export function threadPlace(story: Story, crew: Crew): string {
 function suggestionText(s: Suggestion): string {
   const where = s.place !== 'none' && s.beside ? ` ${s.place} ${s.beside}` : '', kind = [s.type, s.character].filter(Boolean).join(', ');
   const what = s.action === 'add' ? `${s.part}${s.newCode ? ` ${s.newCode}` : ''}${where}${kind ? ` (${kind})` : ''}: ${s.value}` : s.action === 'edit' ? `${s.part} ${s.link}, ${s.property}: ${s.value}` : `${s.part} ${s.link}${where}`;
-  return `<suggestion number="S${s.no}">\n${s.reason ? `Reason: ${s.reason}\n` : ''}${s.action} ${what}\n</suggestion>`;
+  return `<suggestion number="${s.no}">\n${s.reason ? `Reason: ${s.reason}\n` : ''}${s.action} ${what}\n</suggestion>`;
 }
 
 /** The people who decided or wrote, in the order they first appear. */
@@ -255,7 +255,7 @@ export function talkParts(said: Said[], promptId: string, asLead: boolean, peopl
   let decisions: string[] = [];
   const flush = () => { if (decisions.length) out.push({ title: 'Decisions', text: `<decisions>\n${decisions.join('\n')}\n</decisions>` }); decisions = []; };
   for (const e of talk) {
-    if ('decided' in e) { decisions.push(`${name(e.userId)} ${e.decided.state} S${e.decided.no}.${e.decided.created ? ` It is now ${e.decided.created}.` : ''}`); continue; }
+    if ('decided' in e) { decisions.push(`${name(e.userId)} ${e.decided.state} suggestion ${e.decided.no}.${e.decided.created ? ` It is now ${e.decided.created}.` : ''}`); continue; }
     flush();
     const s = e.message, from = s.kind === 'assistant' ? `${plain(nicknames.get(s.assistantId ?? '') ?? 'An assistant')} (assistant)` : name(s.userId), focus = s.focus && refs.get(s.focus);
     out.push({ title: `Conversation: ${from}`, prompt: s === prompt || asked.has(s.id), text: `${out.length ? '' : '# Conversation\n'}<message from="${plain(from)}">\n${[focus && `(Looking at cue [${focus}])`, s.text.trim(), ...(s.suggestions ?? []).map(suggestionText)].filter(Boolean).join('\n')}\n</message>` });
