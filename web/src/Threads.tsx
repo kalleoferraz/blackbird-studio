@@ -7,6 +7,7 @@ import { AnswerText, Dot, Foot, LeadIcon, Loading, pending, silent, rangeText, s
 import { ContextPicker } from './ContextPicker.tsx';
 import type { Choice } from '../../src/shared/contextTree.ts';
 import type { ModelView } from '../../src/server/models.ts';
+import { Suggestions } from './Suggestions.tsx';
 import { ThreadMark, threadName, useAi, type ThreadSeed } from './aiThreads.tsx';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
@@ -56,8 +57,8 @@ export function NewThread({ models, projectId, story, seed, assistants, onClose,
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const carries = !!(seed.messageIds?.length || seed.noteId);
-  const base = { cueIds: seed.cueIds, noteId: seed.noteId, messageIds: seed.messageIds, assistantIds: setup.assistantIds, leadId: setup.leadId, prompt: setup.prompt, title: setup.title, reads: setup.reads, edition: editionOf(projectId) };
+  const carries = !!(seed.messageIds?.length || seed.noteId || seed.suggestion);
+  const base = { cueIds: seed.cueIds, noteId: seed.noteId, messageIds: seed.messageIds, suggestion: seed.suggestion, assistantIds: setup.assistantIds, leadId: setup.leadId, prompt: setup.prompt, title: setup.title, reads: setup.reads, edition: editionOf(projectId) };
   const estimate = useEstimate(`/api/projects/${projectId}/ai-threads/estimate`, { ...base, title: undefined, text, to: setup.assistantIds }, setup.assistantIds.length > 0 && !!text.trim());
   const start = async () => {
     setBusy(true);
@@ -144,7 +145,7 @@ export function ThreadPane({ id, owner, models, projectId, meId, story, assistan
   const last = page?.messages.filter((m) => m.kind === 'assistant' && !m.movedAt).at(-1)?.promptId;
   const usual = page ? (last ? page.messages.filter((m) => m.promptId === last).map((m) => m.assistantId!) : page.thread.assistantIds) : [];
   const to = (asked ?? usual).filter((x) => assistants.some((a) => a.id === x));
-  const estimate = useEstimate(`${url}/estimate`, { text, to, context, n: page?.messages.length, reads: page?.thread.reads }, !!page && !answering && to.length > 0);
+  const estimate = useEstimate(`${url}/estimate`, { text, to, context, focusCueId: withCue && cueId ? cueId : undefined, n: page?.messages.length, reads: page?.thread.reads }, !!page && !answering && to.length > 0);
   const broken = assistants.find((a) => to.includes(a.id) && a.problem);
   const send = async () => {
     const t = text.trim();
@@ -184,7 +185,7 @@ export function ThreadPane({ id, owner, models, projectId, meId, story, assistan
           const who = bot ? bot.nickname : m.kind === 'user' ? (mine ? 'You' : page.people[m.userId ?? ''] ?? 'Someone who left') : 'Assistant';
           if (m.removed) return <div key={m.id} className="ai-topic plain">A message by {who === 'You' ? 'you' : who} was removed</div>;
           const stop = canStop(m) ? () => void act(() => api('POST', `/api/ai-messages/${m.id}/stop`, {})) : undefined;
-          if (silent(m)) return <Loading key={`${m.id}:loading`} name={who} colour={bot?.colour ?? '#8a7d76'} by lead={m.asLead} others={m.asLead && m.state === 'waiting'} onStop={picked ? undefined : stop} />;
+          if (silent(m)) return <Loading key={`${m.id}:loading`} name={who} colour={bot?.colour ?? '#8a7d76'} by lead={m.asLead} onStop={picked ? undefined : stop} />;
           const chosen = picked?.includes(m.id);
           return (
             <article key={m.id} className={`ai-msg ${m.kind}${mine ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} style={bot ? ({ '--c': bot.colour } as CSSProperties) : undefined}
@@ -194,6 +195,7 @@ export function ThreadPane({ id, owner, models, projectId, meId, story, assistan
                 {bot && <Dot colour={bot.colour} />}<b>{who}</b>{m.asLead && <LeadIcon />}<span className="muted" title={formatDateTime(m.movedAt ?? m.at)}>{ago(m.movedAt ?? m.at)}</span>
                 {!picked && !pending(m) && canRemove(m) && <MenuButton className="more show" title="Message" items={[{ label: 'Remove…', danger: true, onClick: () => setRemoving(m) }]}>⋯</MenuButton>}</div>
               {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />}</div>}
+              {!picked && <Suggestions m={m} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={who} owner={owner} onStop={stop}
                 onRetry={answering || bot?.removed ? undefined : () => void act(async () => { await api('POST', `/api/ai-messages/${m.id}/retry`, {}); return api('GET', url); }, true)} />}
             </article>);
@@ -201,7 +203,7 @@ export function ThreadPane({ id, owner, models, projectId, meId, story, assistan
         {sending && <>
           <article className="ai-msg user mine"><div className="ai-by small"><b>You</b></div><div className="ai-bubble"><div className="ai-text said">{sending.text}</div></div></article>
           {/* The lead answers last, as it will stand once the server has it. */}
-          {[...sending.to].sort((a, b) => Number(a === t.leadId) - Number(b === t.leadId)).map((x) => { const a = assistants.find((y) => y.id === x)!, lead = x === t.leadId && sending.to.length > 1; return <Loading key={x} name={a.nickname} colour={a.colour} by lead={lead} others={lead} />; })}
+          {[...sending.to].sort((a, b) => Number(a === t.leadId) - Number(b === t.leadId)).map((x) => { const a = assistants.find((y) => y.id === x)!, lead = x === t.leadId && sending.to.length > 1; return <Loading key={x} name={a.nickname} colour={a.colour} by lead={lead} />; })}
         </>}
       </div>
       {picked ? <PickedBar n={picked.length} onCancel={() => setPicked(null)} onStart={() => { const ids = page.messages.filter((m) => picked.includes(m.id)).map((m) => m.id); setPicked(null); ai.start({ messageIds: ids, assistantIds: t.assistantIds, about: plural(ids.length, 'message') }); }} /> : (

@@ -52,6 +52,7 @@ after(async () => {
   await app.close();
 });
 
+const talk = (r: AskRequest) => r.turns.map((t) => (t.role === 'tool' ? '' : t.text)).join('\n');
 describe('private chats', () => {
   it('keeps what was sent and received for the owner, never in the live app', async () => {
     const live = { host: 'studio.example.com' }, last = async (who: string) => (await chat(who)).at(-1)!;
@@ -83,7 +84,7 @@ describe('private chats', () => {
     assert.ok(Math.abs(Object.values(m[1].used.parts as Record<string, number>).reduce((x, y) => x + y, 0) - 0.006) < 1e-9, 'the parts add up');
     await say('eva', 'E agora?');
     await promptsIdle();
-    assert.deepEqual(asked[1]!.turns.map((t) => t.role), ['user', 'assistant', 'user']);
+    assert.match(talk(asked[1]!), /Oi\n<\/message>\n\n<message from="Quill \(assistant\)">\nOlá\.\n<\/message>\n\n<message from="The person">\nE agora\?/);
     const row = (await withDb((db) => db.select().from(aiRun).where(eq(aiRun.model, `ch-${run}`)).orderBy(asc(aiRun.createdAt))))[0]!;
     assert.deepEqual([row.userId, row.payerId, row.state], [p.ids.eva, p.ids.ann, 'done']);
   });
@@ -130,11 +131,12 @@ describe('private chats', () => {
     assert.notEqual(twice.at(-2).kind, 'topic');
     await say('eva', 'Outra coisa');
     await promptsIdle();
-    assert.deepEqual(asked[0]!.turns, [{ role: 'user', text: 'Outra coisa' }]);
+    assert.equal(talk(asked[0]!).match(/<message /g)!.length, 1);
+    assert.ok(talk(asked[0]!).includes('Outra coisa'));
   });
 
   it('reads what is chosen for this chat, by its own person', async () => {
-    const url = `/api/assistants/${quill}/chat`, system = () => asked[0]!.system.map((x) => x.text).join('\n'), reads = async (who: string) => (await p.call(who, 'GET', url)).body.reads;
+    const url = `/api/assistants/${quill}/chat`, system = () => asked[0]!.system.map((x) => x.text).join('\n') + talk(asked[0]!), reads = async (who: string) => (await p.call(who, 'GET', url)).body.reads;
     assert.equal((await p.call('eva', 'PATCH', url, { reads: { parts: [{ kind: 'cue', id: newUlid() }] } })).status, 400);
     assert.equal((await p.call('vic', 'PATCH', url, { reads: { script: true } })).status, 404);
     assert.equal(await reads('ann'), null, 'nothing chosen');

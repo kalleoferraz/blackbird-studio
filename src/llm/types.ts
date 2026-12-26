@@ -6,7 +6,7 @@ import type { Currency, LlmProviderId, Usage } from '../shared/llm.js';
  */
 
 /** A part of the instructions. `cache`: up to here the text stays the same between prompts and is worth keeping in the provider's cache. */
-export interface SystemPart { text: string; cache?: boolean }
+export interface SystemPart { text: string; cache?: boolean; /** What it is, for showing it to people; not sent. */ title?: string }
 
 export interface ToolCall { id: string; name: string; args: unknown }
 /** A tool the model may call; `schema` is a JSON Schema object. */
@@ -19,7 +19,8 @@ export interface Tool { name: string; description: string; schema: Record<string
 export interface RawTurn { provider: LlmProviderId; content: unknown }
 
 export type Turn =
-  | { role: 'user'; text: string }
+  /** `parts`: the same text in pieces, some of them marked for the cache. */
+  | { role: 'user'; text: string; parts?: SystemPart[] }
   | { role: 'assistant'; text: string; calls?: ToolCall[]; raw?: RawTurn }
   /** The results of all calls of the turn before, in their order. */
   | { role: 'tool'; results: { id: string; name: string; text: string; failed?: boolean }[] };
@@ -31,10 +32,14 @@ export interface AskRequest {
   tools?: Tool[];
   /** The most tokens the answer may take, hidden reasoning included. */
   maxOutput: number;
+  /** The form the answer must have: a JSON Schema in which every property is required. */
+  format?: { name: string; schema: Record<string, unknown> };
   /** Prompts with the same key share their beginning (OpenAI routes them to the same cache by it). */
   cacheKey?: string;
   /** Called with each piece of the answer's text as it arrives. */
   onText?: (piece: string) => void;
+  /** Called once, when the answer begins: from then on the prompt's beginning is in the provider's cache. */
+  onBegin?: () => void;
   /** Called with the body exactly as it goes to the provider (no key in it). */
   onSent?: (body: unknown) => void;
   signal?: AbortSignal;

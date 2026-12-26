@@ -60,7 +60,7 @@ const threads = (who: string) => p.call(who, 'GET', `/api/projects/${book}/ai-th
 const start = (who: string, body: object) => p.call(who, 'POST', `/api/projects/${book}/ai-threads`, body);
 const open = async (who: string, id: string) => (await p.call(who, 'GET', `/api/ai-threads/${id}`)).body;
 const said = (r: AskRequest) => r.turns.map((t) => (t.role === 'tool' ? '' : t.text)).join('\n');
-const system = (r: AskRequest) => r.system.map((s) => s.text).join('\n');
+const system = (r: AskRequest) => `${r.system.map((s) => s.text).join('\n')}\n${said(r)}`;
 
 describe('shared threads', () => {
   let id = '';
@@ -76,11 +76,41 @@ describe('shared threads', () => {
     assert.deepEqual(m.map((x: any) => [x.kind, x.text, x.asLead]), [['user', 'Onde cortar?', false], ['assistant', 'Sou Moss.', false], ['assistant', 'Sou Quill.', true]]);
     assert.ok(!said(asked[0]!).includes('Sou'));
     assert.match(said(asked[1]!), /<message from="Moss \(assistant\)">\nSou Moss\./);
-    assert.match(said(asked[1]!), /As the lead, answer now/);
+    assert.match(said(asked[1]!), /You lead: answer the last request/);
     // Moss reads no script by itself, but the thread's cue is always there; people go by their role.
     assert.match(system(asked[0]!), /O relógio de sal\./);
     assert.match(said(asked[0]!), /<message from="Editor 1">/);
     assert.ok(!said(asked[0]!).includes('eva'));
+  });
+
+  it('lets the first assistant of a model go ahead; the others of it follow together once its answer begins', async () => {
+    const more = await Promise.all(['Wren', 'Flint'].map(async (nickname) => (await p.call('ann', 'POST', `/api/projects/${book}/assistants`, { nickname, colour: '#7FA7C9', modelId, prompt: '' })).body.id));
+    const started: string[] = [], go = new Map<string, () => void>();
+    reply = async (r) => { const who = system(r).match(/Your name is (\w+)/)![1]!; started.push(who); await new Promise<void>((x) => go.set(who, x)); r.onBegin?.(); await new Promise<void>((x) => go.set(who, x)); return { text: who }; };
+    const wait = () => new Promise((x) => setTimeout(x, 250));
+    const t = (await start('ann', { text: 'Todos?', assistantIds: [moss, ...more], to: [moss, ...more] })).body.thread.id;
+    await until(async () => started.length === 1); await wait();
+    assert.deepEqual(started, ['Moss']);
+    go.get('Moss')!(); // it begins
+    await until(async () => started.length === 3);
+    for (const who of ['Moss', 'Wren', 'Flint', 'Wren', 'Flint']) { go.get(who)!(); await wait(); }
+    await promptsIdle();
+    // The first one stopped before a word: the others do not wait for ever.
+    started.length = 0; reply = async (r) => { started.push(system(r).match(/Your name is (\w+)/)![1]!); if (started.length === 1) return endless('')(r); return { text: 'Sim.' }; };
+    const again = (await p.call('ann', 'POST', `/api/ai-threads/${t}/messages`, { text: 'De novo?', to: [moss, ...more] })).body.messages;
+    await until(async () => started.length === 1); await wait();
+    assert.equal(started.length, 1);
+    await p.call('ann', 'POST', `/api/ai-messages/${again.find((m: any) => m.assistantId === moss && m.state !== 'done').id}/stop`, {});
+    await until(async () => started.length === 3);
+    await promptsIdle();
+    // Those who waited never read the answer of the one before them, not even when it was finished by then.
+    asked = []; reply = async (r) => ({ text: `Resposta de ${system(r).match(/Your name is (\w+)/)![1]}.` });
+    await p.call('ann', 'POST', `/api/ai-threads/${t}/messages`, { text: 'Mais uma?', to: [moss, ...more] });
+    await promptsIdle();
+    assert.equal(asked.length, 3);
+    for (const r of asked) assert.ok(!said(r).includes('Resposta de'));
+    await p.call('ann', 'DELETE', `/api/ai-threads/${t}`);
+    for (const x of more) await p.call('ann', 'DELETE', `/api/assistants/${x}`);
   });
 
   it('is open to everyone who may use the assistants, and to nobody else', async () => {
@@ -110,8 +140,8 @@ describe('shared threads', () => {
     assert.match(talk, /<message from="Reviewer 1">\nO fim está bom\./);
     assert.match(talk, /<message from="Moss \(assistant\)">\nHum/);
     assert.equal(asked[0]!.turns.at(-1)!.role, 'user');
-    assert.ok(asked[0]!.turns.some((t) => t.role === 'assistant' && t.text === 'Sou Quill.'));
-    assert.ok(!talk.includes('As the lead')); // asked alone
+    assert.match(talk, /<message from="Quill \(assistant\)">\nSou Quill\./);
+    assert.ok(!talk.includes('You lead:')); // asked alone
   });
 
   it('sends only what changed since', async () => {
@@ -210,7 +240,7 @@ describe('shared threads', () => {
     const sc = made.body.created, c = await p.call('ann', 'POST', `/api/scenes/${sc}/cues`, { type: 'speech', text: 'Ninguém sabe.' });
     assert.equal(c.status, 201, JSON.stringify(c.body));
     await p.call('ann', 'PATCH', `/api/scenes/${sc}`, { hidden: true });
-    const begin = async (reads: object) => { asked = []; const r = await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { text: 'E isto?', assistantIds: [quill], to: [quill], cueIds: [c.body.created], reads }); assert.equal(r.status, 201, JSON.stringify(r.body)); await promptsIdle(); await p.call('ann', 'DELETE', `/api/ai-threads/${r.body.thread.id}`); return JSON.stringify(asked[0]!.system); };
+    const begin = async (reads: object) => { asked = []; const r = await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { text: 'E isto?', assistantIds: [quill], to: [quill], cueIds: [c.body.created], reads }); assert.equal(r.status, 201, JSON.stringify(r.body)); await promptsIdle(); await p.call('ann', 'DELETE', `/api/ai-threads/${r.body.thread.id}`); return JSON.stringify([asked[0]!.system, asked[0]!.turns]); };
     assert.ok((await begin({ hidden: [sc], notes: true })).includes('Ninguém sabe.'));
     assert.ok(!(await begin({ script: true })).includes('Ninguém sabe.'), 'its cues alone do not open it');
     await p.call('ann', 'DELETE', `/api/scenes/${sc}`);

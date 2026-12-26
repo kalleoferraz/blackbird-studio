@@ -1,5 +1,6 @@
 import type { ReviewInfo } from '../shared/review.js';
 import type { CostParts } from '../shared/llm.js';
+import type { Suggestion } from '../shared/suggestions.js';
 /**
  * Blackbird Script Studio: Drizzle schema (MySQL).
  *
@@ -832,6 +833,7 @@ export const aiMessage = mysqlTable(
     removedAt: ts('removed_at'), // the text is gone, a trace stays
     removedBy: ulid('removed_by').references(() => user.id, { onDelete: 'set null' }),
     text: mediumtext('text').notNull(),
+    suggestions: json('suggestions').$type<Suggestion[]>(), // an answer: the changes it suggests, each with what was decided
     focusCueId: ulid('focus_cue_id'), // the cue in view when a person wrote; it may be gone
     state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('done'),
     ending: asciiVarchar('ending', { length: 16 }), // a finished answer that is not a plain one: length, refused
@@ -861,6 +863,8 @@ export const aiRun = mysqlTable(
     model: asciiVarchar('model', { length: 128 }).notNull(),
     context: json('context').$type<AssistantContext>().notNull(),
     after: ulid('after_prompt_id'), // the lead: waits until every other answer to this message has ended
+    follows: ulid('follows_run_id'), // asked together with this one, on the same model: waits until its answer begins, then reads what it left in the cache
+    begunAt: ts('begun_at'), // the provider began to answer
     state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('waiting'),
     traced: boolean('traced').notNull().default(false), // asked outside the live app: what goes and comes is kept for a while (ai_trace)
     roughInput: int('rough_input', { unsigned: true }), // our own estimate, to correct the next ones by
@@ -887,6 +891,7 @@ export const aiTrace = mysqlTable('ai_trace', {
   runId: ulid('run_id').primaryKey().references(() => aiRun.id, { onDelete: 'cascade' }),
   request: mediumtext('request'),
   response: mediumtext('response'),
+  parts: json('parts').$type<{ title: string; kept: boolean; mark: boolean }[]>(), // the pieces of the request's text, in their order
   createdAt: createdAt(),
 }, (t) => [index('ai_trace_created_idx').on(t.createdAt)]);
 

@@ -7,7 +7,7 @@ import { runMigrations } from '../src/db/migrate.js';
 import { withDb } from '../src/db/client.js';
 import { newUlid } from '../src/db/ids.js';
 import { llmModel, llmPrice } from '../src/db/schema.js';
-import { chosenScenes, loadStory, scriptText, shortRefs, systemFor, turnsOf, type Said } from '../src/llm/context.js';
+import { chosenScenes, loadStory, scriptText, shortRefs, promptFor, talkParts, type PromptParts, type Said, type Story } from '../src/llm/context.js';
 import { resolveEdition } from '../src/server/editions.js';
 import { readContext } from '../src/server/assistants.js';
 import { buildSnapshotFiles } from '../src/snapshot/build.js';
@@ -46,6 +46,7 @@ after(async () => {
 
 const quill = () => ({ nickname: 'Quill', colour: '#7FA7C9', modelId, prompt: 'Prefer the smallest edit.' });
 
+const all = (p: PromptParts) => [...p.system, ...p.talk, ...p.fresh];
 describe('setting up assistants', () => {
   let id = '';
   it('needs a model that the owner can use', async () => {
@@ -147,27 +148,46 @@ describe('what an assistant reads', () => {
     const docId = doc;
     await p.call('ann', 'PATCH', `/api/documents/${docId}`, { textMd: 'Fatos do porto.', revision: 0 });
     const c = { script: true, parts: [], documents: [docId] };
-    const a = systemFor(await story(), c, who), b = systemFor(await story(), c, { ...who, nickname: 'Wren', prompt: 'Sound first.' });
-    assert.deepEqual(a.map((x) => !!x.cache), [false, true, true]);
-    assert.deepEqual(a.slice(0, 2), b.slice(0, 2), 'two assistants share the project');
-    assert.ok(a[0]!.text.endsWith('No plot.'));
-    assert.ok(a[1]!.text.includes('1950s harbour.') && a[1]!.text.includes('script in pt-BR') && a[1]!.text.includes('<document title="Porto"'));
-    assert.ok(a[2]!.text.includes('Your name is Quill.\nSmall edits.') && a[2]!.text.includes('Nothing can be changed'));
-    assert.ok(!systemFor(await story(), { ...c, documents: [] }, who)[1]!.text.includes('<document'));
+    const st = await story(), talk = [{ text: 'Q', cache: true }], o = { general: 'No plot.', talk };
+    const a = promptFor(st, c, who, o), b = promptFor(st, c, { nickname: 'Wren', prompt: 'Sound first.' }, o);
+    assert.deepEqual([a.system, a.talk], [b.system, b.talk], 'all assistants of a talk share everything up to its end');
+    assert.deepEqual(a.system.map((x) => [x.title, !!x.cache]), [['Rules', false], ['Project', false], ['Characters', false], ['Document: Porto', true], ['Script', true], ['Details of the talk', false]]);
+    assert.ok(a.system[0]!.text.endsWith('No plot.') && a.system[1]!.text.includes('1950s harbour.') && a.system[1]!.text.includes('script in pt-BR') && a.system[3]!.text.includes('<document title="Porto"'));
+    assert.deepEqual(a.fresh.map((x) => [x.title, !!x.cache]), [['Assistant', false], ['Chapter being worked on', false], ['Request', false]]);
+    assert.ok(a.fresh[0]!.text.includes('Your name is Quill.') && a.fresh[0]!.text.endsWith('Small edits.'));
+    assert.ok(promptFor(st, { ...c, documents: [] }, who, o).system.some((x) => x.title === 'Characters' && x.cache));
+    // The only chapter that is read is the one being worked on: an edit in it leaves the beginning whole.
+    assert.ok(!a.system[4]!.text.includes('chuva') && a.fresh[1]!.text.includes('chuva'));
+    const edited: Story = structuredClone(st); edited.chapters[0]!.segments[0]!.scenes[0]!.cues[0]!.text = 'Outra coisa.';
+    const e = promptFor(edited, c, who, o);
+    assert.deepEqual(e.system, a.system);
+    assert.ok(e.fresh[1]!.text.includes('Outra coisa.'));
   });
 
-  it('sends the talk since the last new topic, with the cue in view', () => {
-    const say = (kind: Said['kind'], text: string, focus: string | null = null): Said => ({ kind, text, focus });
-    const refs = new Map([['c1', 'K3F9QZ']]);
-    assert.deepEqual(turnsOf([say('user', 'old'), say('assistant', 'x'), say('topic', ''), say('user', 'Why?', 'c1'), say('assistant', ''), say('user', 'So?', 'gone')], refs),
-      [{ role: 'user', text: '(Looking at cue [K3F9QZ])\nWhy?' }, { role: 'user', text: 'So?' }]);
-    const long = Array.from({ length: 130 }, (_, i) => say(i % 2 ? 'assistant' : 'user', String(i)));
-    const starts = [120, 121, 130].map((n) => (turnsOf(long.slice(0, n), refs)[0] as { text: string }).text);
-    assert.deepEqual(starts, ['60', '80', '80']);
+  it('sends the talk since the last new topic, one block a message; the next request begins with exactly this one', () => {
+    let n = 0;
+    const say = (kind: Said['kind'], text: string, more: Partial<Said> = {}): Said => ({ id: `m${++n}`, at: n * 10, kind, text, focus: null, assistantId: kind === 'assistant' ? 'a' : null, userId: kind === 'user' ? 'u' : null, promptId: null, asLead: false, removed: false, ...more });
+    const refs = new Map([['c1', 'K3F9QZ']]), of = (l: Said[], id: string) => talkParts(l, id, false, new Map([['u', 'Editor 1']]), new Map([['a', 'Quill']]), refs);
+    const first = [say('user', 'old'), say('assistant', 'x'), say('topic', ''), say('user', 'Why?', { focus: 'c1' })];
+    const one = of(first, 'm4');
+    assert.deepEqual(one.map((x) => [x.text, !!x.cache]), [['# Conversation\n<message from="Editor 1">\n(Looking at cue [K3F9QZ])\nWhy?\n</message>', true]]);
+    // What it suggested stays as it was said; the decision is an entry of its own.
+    const s = { no: 1, action: 'edit', part: 'cue', link: '[K3F9QZ]', property: 'text', value: 'Chove.', type: '', character: '', place: 'none', beside: '', newCode: '', reason: 'Shorter.', was: 'A chuva.', state: 'open' } as const;
+    const answer = (x: object) => say('assistant', 'So.', { id: 'm5', at: 50, promptId: 'm4', suggestions: [{ ...s, ...x }] }), ask = say('user', 'And?', { id: 'm6', at: 60 }), later = say('user', 'Then?', { id: 'm8', at: 80 });
+    const two = of([...first, answer({}), ask], 'm6'), three = of([...first, answer({ state: 'accepted', by: 'u', at: new Date(70).toISOString() }), ask, say('assistant', 'Yes.', { id: 'm7', at: 65, promptId: 'm6' }), later], 'm8');
+    const texts = (l: { text: string }[]) => l.map((x) => x.text);
+    assert.deepEqual(texts(two).slice(0, 1), texts(one));
+    assert.deepEqual(texts(three).slice(0, two.length), texts(two));
+    assert.match(texts(two)[1]!, /So\.\n<suggestion number="S1">\nedit cue \[K3F9QZ\], text: Chove\.\nReason: Shorter\./);
+    assert.equal(three.at(-2)!.text, '<decisions>\nEditor 1 accepted S1.\n</decisions>');
+    assert.deepEqual(three.map((x) => !!x.cache), [false, false, true, false, false, true], 'marked where the request before ended, and at the end');
+    n = 0;
+    const long = Array.from({ length: 131 }, (_, i) => say(i % 2 ? 'assistant' : 'user', String(i)));
+    assert.deepEqual([121, 123, 131].map((k) => /\n(\d+)\n/.exec(of(long, `m${k}`)[0]!.text)![1]), ['80', '80', '80']);
   });
 
   it('knows nothing of a hidden scene, and neither do the Markdown files of a snapshot', async () => {
-    const read = async () => { const st = await story(); return { st, text: systemFor(st, { script: true, parts: [], documents: [], notes: true }, who).map((x) => x.text).join('\n') }; };
+    const read = async () => { const st = await story(); return { st, text: all(promptFor(st, { script: true, parts: [], documents: [], notes: true }, who, { general: '' })).map((x) => x.text).join('\n') }; };
     const files = async () => buildSnapshotFiles((await readProjectRows(book))!.rows), md = async () => Object.entries(await files()).filter(([f]) => f.endsWith('.md')).map(([, t]) => t).join('\n');
     const n = await p.call('ann', 'POST', `/api/projects/${book}/notes`, { type: 'comment', textMd: 'Nota escondida.', target: { kind: 'scene', id: two } });
     assert.equal(n.status, 201, JSON.stringify(n.body));
@@ -184,7 +204,7 @@ describe('what an assistant reads', () => {
     assert.ok((await files())['Project.json']!.includes('Segredo do cais.'), 'nothing is lost');
     // Chosen on the scene itself: that one is read, and no other hidden scene.
     const own = readContext({ hidden: [two] }), st = await withDb(async (db) => loadStory(db, await resolveEdition(db, book, undefined), own.hidden));
-    const text = systemFor(st, own, who).map((x) => x.text).join('\n');
+    const text = all(promptFor(st, own, who, { general: '' })).map((x) => x.text).join('\n');
     assert.ok(text.includes('Segredo do cais.') && text.includes('(hidden: not played)') && !text.includes('chuva'));
     const sizes = (await p.call('ann', 'GET', `/api/projects/${book}/assistants/context?hidden=${two}`)).body;
     assert.deepEqual(sizes.opened.map((x: any) => x.id), [two]);
@@ -194,7 +214,7 @@ describe('what an assistant reads', () => {
 
   it('leaves out the characters\' profiles and the index when told to', async () => {
     const story = await withDb(async (db) => loadStory(db, await resolveEdition(db, book, undefined)));
-    const text = (more: object) => systemFor(story, { script: false, parts: [], documents: [], ...more }, { nickname: 'Q', prompt: '', general: '' }).map((x) => x.text).join('\n');
+    const text = (more: object) => all(promptFor(story, { script: false, parts: [], documents: [], ...more }, { nickname: 'Q', prompt: '' }, { general: '' })).map((x) => x.text).join('\n');
     const title = story.chapters[0]!.segments[0]!.title, scene = story.chapters[0]!.segments[0]!.scenes[0]!.id;
     assert.ok(text({}).includes('# Characters') && text({}).includes(title));
     assert.ok(!text({ characters: false }).includes('# Characters'));

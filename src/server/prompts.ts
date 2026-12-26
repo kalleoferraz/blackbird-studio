@@ -6,6 +6,7 @@ import { MAX_OUTPUT, correction } from '../llm/jobs.js';
 import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
 import { CURRENCIES, costOf, formatMoney, type CostParts, type Currency, type Price } from '../shared/llm.js';
+import type { Suggestion } from '../shared/suggestions.js';
 import { checkId, projectOf } from './access.js';
 import { NO_CONTEXT, readiness, type AssistantRow } from './assistants.js';
 import { HttpError, asBody, badRequest, notFound } from './http.js';
@@ -17,6 +18,8 @@ import { projectOwner } from './owner.js';
 export type MessageRow = typeof aiMessage.$inferSelect;
 export type RunRow = typeof aiRun.$inferSelect;
 export interface MessageView {
+  /** The changes an answer suggests, with what was decided about each. */
+  suggestions: Suggestion[];
   id: string; kind: 'user' | 'assistant' | 'topic'; text: string; focusCueId: string | null; state: MessageRow['state']; ending: string | null; error: string | null; at: string;
   userId: string | null; assistantId: string | null; promptId: string | null; asLead: boolean;
   /** Taken from another talk, where it was written then and its cost is counted. */
@@ -30,7 +33,7 @@ export const TEXT_MAX = 30_000;
 
 export function viewMessage(m: MessageRow, r: RunRow | undefined): MessageView {
   return {
-    id: m.id, kind: m.kind, text: m.text, focusCueId: m.focusCueId, state: m.state, ending: m.ending, error: m.error, at: m.createdAt.toISOString(),
+    id: m.id, kind: m.kind, text: m.text, suggestions: m.suggestions ?? [], focusCueId: m.focusCueId, state: m.state, ending: m.ending, error: m.error, at: m.createdAt.toISOString(),
     userId: m.userId, assistantId: m.assistantId, promptId: m.promptId, asLead: m.asLead, movedAt: m.movedAt?.toISOString() ?? null, removed: !!m.removedAt,
     used: r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, cacheWrite: r.cacheWrite ?? 0, output: r.output ?? 0, reasoning: r.reasoning, webSearches: r.webSearches ?? 0, provider: r.provider, currency: r.currency as Currency, cost: r.cost, parts: r.costParts, guessed: r.guessed } : null,
     traced: !!r?.traced,
@@ -73,18 +76,21 @@ export async function focusOf(q: Q, projectId: string, v: unknown): Promise<stri
   return (await q.select({ id: cue.id }).from(cue).where(eq(cue.id, id)).limit(1)).length && (await projectOf(q, 'cue', id)) === projectId ? id : null;
 }
 
+/** Everything that may name a part of the script in a message. */
+export const textsIn = (m: Pick<MessageRow, 'text' | 'suggestions'>): string[] => [m.text, ...(m.suggestions ?? []).flatMap((s) => [s.link, s.beside, s.created ?? '', s.reason])];
+
 export interface Estimate { input: number; currency: Currency; low: number; high: number; tooLong: boolean }
 /**
  * What a prompt will about cost, before it is sent: at least with everything kept in the provider's cache and a short
  * answer, at most with nothing kept and a long one, by what this model's answers were like. `kept`: what may be in the
- * cache already, in rough tokens; `others`: how many answers of others a lead reads as well.
+ * cache already, in rough tokens; `others`: how many answers of others a lead reads as well; `fresh`: what is sent anew each time.
  */
-export async function estimateOf(q: Q, { model, price }: Ready, kept: number, text: string, others = 0): Promise<Estimate> {
+export async function estimateOf(q: Q, { model, price }: Ready, kept: number, text: string, others = 0, fresh = 0): Promise<Estimate> {
   const factor = await correction(model.id);
   const outputs = (await q.select({ o: aiRun.output }).from(aiRun).where(and(eq(aiRun.modelId, model.id), eq(aiRun.state, 'done'))).orderBy(desc(aiRun.createdAt)).limit(30)).map((r) => r.o ?? 0).filter((n) => n > 0).sort((x, y) => x - y);
   const cap = Math.min(MAX_OUTPUT, model.maxOutput ?? MAX_OUTPUT);
   const at = (share: number, none: number) => Math.min(cap, outputs.length >= 5 ? outputs[Math.min(outputs.length - 1, Math.floor(share * outputs.length))]! : none);
-  const old = Math.round(kept * factor), said = Math.max(1, Math.round(roughTokens(text) * factor)), few = said + others * 150, many = said + others * 2000;
+  const old = Math.round(kept * factor), said = Math.max(1, Math.round((roughTokens(text) + fresh) * factor)), few = said + others * 150, many = said + others * 2000;
   const none = { reasoning: null, webSearches: 0 }, long = at(0.9, 4000);
   // Written to the cache or not, whichever costs more.
   const plain = costOf(price, { ...none, input: old + many, cached: 0, cacheWrite: 0, output: long }), written = costOf(price, { ...none, input: many, cached: 0, cacheWrite: old, output: long });

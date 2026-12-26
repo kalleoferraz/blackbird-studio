@@ -58,11 +58,13 @@ describe('Claude', () => {
   it('marks the stable parts for the cache and reads text and tokens as they arrive', async () => {
     next.events = [...answer, ...end('end_turn')];
     const pieces: string[] = [];
-    const a = await claude().ask(ask({ onText: (p) => pieces.push(p) }));
+    let begun = 0;
+    const a = await claude().ask(ask({ onText: (p) => pieces.push(p), onBegin: () => { begun++; } }));
+    assert.equal(begun, 1);
     const b = seen[0]!.body;
     assert.equal(seen[0]!.headers['x-api-key'], 'k1');
     assert.deepEqual(b.system.map((s: any) => !!s.cache_control), [false, true, true]);
-    assert.ok(b.cache_control && b.stream && b.max_tokens === 1000);
+    assert.ok(!b.cache_control && b.stream && b.max_tokens === 1000);
     assert.equal(b.temperature, undefined);
     assert.equal(a.text, 'Não é.');
     assert.deepEqual(pieces, ['Não ', 'é.']);
@@ -131,6 +133,22 @@ describe('Claude', () => {
 
 const stable = [{ text: 'General.' }, { text: 'Script.', cache: true }, { text: 'You are Quill.', cache: true }];
 const followUp = (a: Answer): Turn[] => [{ role: 'user', text: 'Olá' }, { role: 'assistant', text: a.text, calls: a.calls, raw: a.raw }, { role: 'tool', results: a.calls.map((c) => ({ id: c.id, name: c.name, text: 'ok' })) }];
+
+describe('the pieces of a prompt', () => {
+  const parts = [{ text: 'Q1', cache: true }, { text: 'A1' }, { text: 'Q2', cache: true }, { text: 'You are Quill.' }, { text: '' }];
+  const format = { name: 'answer', schema: { type: 'object', properties: {}, required: [], additionalProperties: false } };
+  const sent = async (c: { ask: (r: AskRequest) => Promise<unknown> }, model: string) => { await c.ask(ask({ model, system: stable, turns: [{ role: 'user', text: 'x', parts }], format })).catch(() => undefined); return seen.at(-1)!.body; };
+  it('go to every provider in one order, with at most four marks and none after the talk, and with the form of the answer', async () => {
+    next.events = [];
+    const a = await sent(new Anthropic('k', url), 'claude-x'), o = await sent(new OpenAi('k', url), 'gpt-6-luna'), g = await sent(new Google('k', url), 'gemini-x'), r = await sent(new OpenRouter('k', url), 'x/y');
+    assert.deepEqual(a.messages[0].content.map((x: any) => [x.text, !!x.cache_control]), [['Q1', true], ['A1', false], ['Q2', true], ['You are Quill.', false]]);
+    assert.deepEqual(o.input[1].content.map((x: any) => [x.text, !!x.prompt_cache_breakpoint]), [['Q1', true], ['A1', false], ['Q2', true], ['You are Quill.', false]]);
+    assert.equal(o.prompt_cache_options.mode, 'explicit');
+    assert.deepEqual(g.contents[0].parts.map((x: any) => x.text), ['Q1', 'A1', 'Q2', 'You are Quill.']);
+    assert.equal(r.messages[1].content.filter((x: any) => x.cache_control).length, 2);
+    assert.deepEqual([a.output_config.format.schema, o.text.format.schema, g.generationConfig.responseFormat.text.schema, r.response_format.json_schema.schema], Array(4).fill(format.schema));
+  });
+});
 
 describe('OpenAI', () => {
   const gpt = () => new OpenAi('k2', url);

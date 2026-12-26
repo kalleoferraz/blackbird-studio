@@ -7,7 +7,7 @@ const HERE = 'google' as const;
 const OURS = 'call-';
 
 function content(t: Turn): { role: 'user' | 'model'; parts: Part[] } {
-  if (t.role === 'user') return { role: 'user', parts: [{ text: t.text }] };
+  if (t.role === 'user') return { role: 'user', parts: t.parts ? t.parts.filter((p) => p.text).map((p) => ({ text: p.text })) : [{ text: t.text }] };
   if (t.role === 'tool') return { role: 'user', parts: t.results.map((r) => ({ functionResponse: { ...(r.id.startsWith(OURS) ? {} : { id: r.id }), name: r.name, response: r.failed ? { error: r.text } : { result: r.text } } })) };
   if (t.raw?.provider === HERE) return { role: 'model', parts: t.raw.content as Part[] };
   return { role: 'model', parts: [{ text: t.text || '(no text)' }] };
@@ -36,12 +36,14 @@ export class Google implements LlmClient {
   }
 
   async ask(r: AskRequest): Promise<Answer> {
-    const body = { ...this.body(r), generationConfig: { maxOutputTokens: r.maxOutput } };
+    const body = { ...this.body(r), generationConfig: { maxOutputTokens: r.maxOutput, ...(r.format ? { responseFormat: { text: { mimeType: 'application/json', schema: r.format.schema } } } : {}) } };
     r.onSent?.({ model: r.model, ...body }); // the model goes in the address
     const res = await call(HERE, `${this.path(r.model, 'streamGenerateContent')}?alt=sse`, { headers: this.headers(), signal: r.signal, json: body });
     const parts: Part[] = [];
     let u: Record<string, any> = {}, finish: string | null = null, blocked = false, searches = 0;
+    let begun = false;
     for await (const e of events(HERE, res, r.signal)) {
+      if (!begun && !e.error) { begun = true; r.onBegin?.(); }
       if (e.error) throw errorOf(HERE, Number(e.error.code) || 502, String(e.error.message ?? ''));
       if (e.promptFeedback?.blockReason) blocked = true;
       const c = e.candidates?.[0];

@@ -22,9 +22,9 @@ export const pending = (m: Pick<MessageView, 'state'>) => m.state === 'waiting' 
 /** Asked, but no word of the answer is there yet: a balloon of its own shows instead (Loading). */
 export const silent = (m: Pick<MessageView, 'state' | 'text' | 'kind'>) => m.kind === 'assistant' && pending(m) && !m.text;
 /** The balloon that stands for an answer until its first words come; then it goes, and the answer's own balloon takes its place. */
-export function Loading({ name, colour, by, lead, others, onStop }: { name: string; colour: string; /** Names it above the balloon (not in a private chat). */ by?: boolean; lead?: boolean; /** The lead, while the others still answer. */ others?: boolean; onStop?: () => void }) {
+export function Loading({ name, colour, by, lead, onStop }: { name: string; colour: string; /** Names it above the balloon (not in a private chat). */ by?: boolean; lead?: boolean; onStop?: () => void }) {
   const [stopping, setStopping] = useState(false);
-  const what = stopping ? 'Stopping…' : others ? 'Waiting for the others…' : '';
+  const what = stopping ? 'Stopping…' : '';
   return (
     <article className="ai-msg assistant loading" style={{ '--c': colour } as CSSProperties} role="status" aria-label={what || `${name} is answering`}>
       {by && <div className="ai-by small"><Dot colour={colour} /><b>{name}</b>{lead && <LeadIcon />}</div>}

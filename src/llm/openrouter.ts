@@ -1,12 +1,13 @@
 import { call, count0, cutOff, errorOf, events, parseArgs } from './http.js';
-import type { Answer, AskRequest, LlmClient, Turn } from './types.js';
+import { marksOf } from './marks.js';
+import type { Answer, AskRequest, LlmClient, SystemPart, Turn } from './types.js';
 
 type Item = Record<string, any>;
 const HERE = 'openrouter' as const;
-const MARKS = 3;
+const part = (p: SystemPart, marks: ReadonlySet<SystemPart>) => ({ type: 'text', text: p.text, ...(marks.has(p) ? { cache_control: { type: 'ephemeral' } } : {}) });
 
-function messages(t: Turn): Item[] {
-  if (t.role === 'user') return [{ role: 'user', content: t.text }];
+function messages(t: Turn, marks: ReadonlySet<SystemPart>): Item[] {
+  if (t.role === 'user') return [{ role: 'user', content: t.parts ? t.parts.filter((p) => p.text).map((p) => part(p, marks)) : t.text }];
   if (t.role === 'tool') return t.results.map((r) => ({ role: 'tool', tool_call_id: r.id, name: r.name, content: r.failed ? `Error: ${r.text}` : r.text }));
   if (t.raw?.provider === HERE) return [t.raw.content as Item];
   return [{ role: 'assistant', content: t.text || '(no text)' }];
@@ -24,12 +25,13 @@ export class OpenRouter implements LlmClient {
   async count(): Promise<null> { return null; }
 
   async ask(r: AskRequest): Promise<Answer> {
-    const marked = r.system.filter((p) => p.cache).slice(-MARKS);
+    const marks = marksOf(r);
     const body = {
-      model: r.model, max_tokens: r.maxOutput, stream: true, provider: { data_collection: 'deny' }, cache_control: { type: 'ephemeral' },
+      model: r.model, max_tokens: r.maxOutput, stream: true, provider: { data_collection: 'deny' },
+      ...(r.format ? { response_format: { type: 'json_schema', json_schema: { name: r.format.name, strict: true, schema: r.format.schema } } } : {}),
       messages: [
-        { role: 'system', content: r.system.filter((p) => p.text).map((p) => ({ type: 'text', text: p.text, ...(marked.includes(p) ? { cache_control: { type: 'ephemeral' } } : {}) })) },
-        ...r.turns.flatMap(messages),
+        { role: 'system', content: r.system.filter((p) => p.text).map((p) => part(p, marks)) },
+        ...r.turns.flatMap((t) => messages(t, marks)),
       ],
       ...(r.tools?.length ? { tools: r.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })) } : {}),
     };
@@ -38,7 +40,9 @@ export class OpenRouter implements LlmClient {
     let text = '', finish: string | null = null, u: Record<string, any> | null = null;
     const calls: { id: string; name: string; args: string }[] = [];
     const reasoning: Item[] = [];
+    let begun = false;
     for await (const e of events(HERE, res, r.signal)) {
+      if (!begun && !e.error) { begun = true; r.onBegin?.(); }
       if (e.usage) u = e.usage;
       const c = e.choices?.[0], err = e.error ?? c?.error;
       if (err) throw errorOf(HERE, Number(err.code) || 502, String(err.message ?? ''));

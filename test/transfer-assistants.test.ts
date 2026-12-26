@@ -52,7 +52,8 @@ before(async () => {
     const paid = (messageId: string, n: number) => db.insert(aiRun).values({ id: newUlid(), projectId: book, messageId, assistantId: id('Quill'), userId: p.ids.ann!, payerId: p.ids.ann!, editionId: edition, modelId: models[0]!, provider: 'anthropic', model: 'm', context: { script: true, parts: [], documents: [] }, state: 'done', input: 100, output: 20, currency: 'USD', cost: 0.5, costParts: { input: 0.1, cacheRead: 0, cacheWrite: 0, output: 0.4, webSearch: 0 }, createdAt: at(n), finishedAt: at(n) });
     const mine = await talk({ userId: p.ids.ann!, assistantId: id('Quill'), context: { script: true, parts: [], documents: [], notes: true, characters: false } }, 0);
     const q = await say(mine, 1, { userId: p.ids.ann!, text: 'Ann in private.', focusCueId: ids.cue });
-    await paid(await say(mine, 2, { kind: 'assistant', assistantId: id('Quill'), promptId: q, text: `See [${ids.cue!.slice(-6)}] and [${ids.scene!.slice(-6)}], not [ZZZZZZ].` }), 2);
+    await paid(await say(mine, 2, { kind: 'assistant', assistantId: id('Quill'), promptId: q, text: `See [${ids.cue!.slice(-6)}] and [${ids.scene!.slice(-6)}], not [ZZZZZZ].`,
+      suggestions: [{ no: 1, action: 'edit', part: 'cue', link: `[${ids.cue!.slice(-6)}]`, property: 'text', value: 'Now.', type: '', character: '', place: 'none', beside: '', newCode: '', reason: 'Short.', was: 'Then.', state: 'accepted', by: p.ids.ann, at: '2026-12-20T10:00:00.000Z' }] }), 2);
     await say(mine, 3, { kind: 'topic', userId: p.ids.ann! });
     const hers = await talk({ userId: p.ids.bea!, assistantId: id('Quill') }, 0);
     await say(hers, 1, { userId: p.ids.bea!, text: 'Bea in private.' });
@@ -94,6 +95,8 @@ describe('assistants in an exported project', () => {
     assert.equal(file.ai.threads.length, 2);
     assert.equal(mine.with, 0);
     assert.match(mine.messages[1].text, /^See \[cue:0\/[\d.]+\] and \[scene:0\/[\d.]+\], not \[ZZZZZZ\]\.$/);
+    assert.match(mine.messages[1].suggestions[0].link, /^\[cue:0\/[\d.]+\]$/);
+    assert.ok(!('by' in JSON.parse(JSON.stringify(mine.messages[1].suggestions[0]))), 'members are not in the file');
     assert.deepEqual([shared.team, shared.lead, shared.from, shared.about.length], [[0, 1], 1, 0, 1]);
     assert.deepEqual(shared.messages.map((m: any) => m.mine), [false, undefined, undefined, true]);
     assert.equal(shared.messages[2].state, 'interrupted', 'an answer still under way');
@@ -123,6 +126,8 @@ describe('assistants in an exported project', () => {
     assert.deepEqual(chat.messages.map((m: any) => m.kind), ['user', 'assistant', 'topic']);
     assert.equal(chat.messages[0].userId, p.ids.cy);
     assert.equal(chat.messages[1].used.cost, 0.5);
+    const [change] = chat.messages[1].suggestions;
+    assert.deepEqual([change.value, change.state, chat.refs[change.link.slice(1, -1)]?.kind], ['Now.', 'accepted', 'cue']);
     assert.equal(chat.messages[1].used.parts.output, 0.4);
     assert.deepEqual(Object.values(chat.refs).map((x: any) => x.kind).sort(), ['cue', 'scene'], chat.messages[1].text);
     const { threads } = await ok('cy', 'GET', `/api/projects/${copy}/ai-threads`);

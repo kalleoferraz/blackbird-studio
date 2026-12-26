@@ -1536,3 +1536,18 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-cost-pop .part > * { color: var(--muted); } .ai-cost-pop .part th { padding-left: 12px; }
 /* Below the message: what is read on the left, the price and the button on the right; on a narrow panel they stand in two rows. */
 .ai-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .ai-bar > * { margin: 0; } .ai-bar .ai-send { flex: 1 1 auto; justify-content: flex-end; } .ai-bar .ai-send > .small:first-child { flex: 0 1 auto; margin-left: auto; text-align: right; }
+
+/* Suggested changes under an answer */
+.ai-suggestions { display: grid; gap: 7px; margin-top: 7px; } .ai-suggestions > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px; } .ai-suggestions > header span { display: flex; gap: 6px; }
+.ai-suggestions button:not(.ai-ref) { min-height: 0; padding: 3px 10px; font-size: .92em; }
+.ai-suggestion { display: grid; gap: 5px; padding: 8px 11px; border: 1px solid var(--line); border-left: 3px solid var(--primary); border-radius: 6px; background: var(--panel); overflow-wrap: anywhere; line-height: 1.45; } .ai-suggestion.accepted { border-left-color: var(--green); } .ai-suggestion.rejected, .ai-suggestion.invalid { border-left-color: var(--line); }
+.ai-suggestion.rejected > :not(.ai-suggestion-foot) { opacity: .6; }
+.ai-suggestion p { margin: 0; } .ai-suggestion-head { display: flex; gap: 8px; align-items: baseline; } .ai-suggestion del, .ai-suggestion ins { white-space: pre-wrap; text-decoration: none; padding: 3px 8px; border-radius: 5px; }
+.ai-suggestion del { background: color-mix(in srgb, var(--danger) 13%, var(--panel)); } .ai-suggestion ins { background: color-mix(in srgb, var(--green) 20%, var(--panel)); }
+.ai-suggestion-foot { display: flex; justify-content: flex-end; gap: 6px; } .ai-yes { color: var(--green); }
+/* What was sent: the part the provider keeps, apart from the rest */
+.trace-half { display: grid; gap: 10px; margin-top: 12px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; } .trace-half > header { display: flex; justify-content: space-between; gap: 12px; } .trace-half > p { margin: -6px 0 0; }
+.trace-half.kept { border-color: color-mix(in srgb, var(--green) 65%, var(--panel)); background: color-mix(in srgb, var(--green) 15%, var(--panel)); } .trace-half.kept > header { color: var(--green); }
+.trace-part { display: grid; gap: 4px; min-width: 0; } .trace-json mark { color: inherit; background: color-mix(in srgb, var(--green) 24%, var(--panel)); }
+.trace-settings > summary { cursor: pointer; color: var(--muted); } .trace-settings > .trace-group { margin-top: 8px; }
+.trace-sums { width: 100%; margin-top: 10px; padding-top: 8px; border-collapse: collapse; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; font-size: .92rem; } .trace-sums th { text-align: left; font-weight: 600; padding: 3px 8px 3px 0; } .trace-sums td { text-align: right; padding: 3px 0 3px 12px; } .trace-sums thead td { color: var(--muted); } .trace-sums tbody td:last-child { font-weight: 600; }

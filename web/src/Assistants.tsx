@@ -12,6 +12,7 @@ import { api } from './api.ts';
 import { editionParam } from './edition.ts';
 import { LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './icons.tsx';
 import { ContextPicker } from './ContextPicker.tsx';
+import { Suggestions } from './Suggestions.tsx';
 import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
 import { AnswerText, Dot, Foot, Loading, pending, silent, rangeText, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs } from './aiParts.tsx';
 import { useAi, type ThreadSeed } from './aiThreads.tsx';
@@ -214,7 +215,7 @@ function Chat({ assistant, owner, models, projectId, story, onBack, onOpenPart }
   useEffect(() => {
     if (!online || assistant.problem || !data || writing) { setEstimate(null); return; }
     let gone = false;
-    const t = window.setTimeout(() => { void api<Estimate>('POST', `${url}/estimate`, { text: text.slice(0, 30000), context, ...edition() }).then((e) => { if (!gone) setEstimate(e); }, () => { if (!gone) setEstimate(null); }); }, 700);
+    const t = window.setTimeout(() => { void api<Estimate>('POST', `${url}/estimate`, { text: text.slice(0, 30000), context, focusCueId: withCue && cueId ? cueId : undefined, ...edition() }).then((e) => { if (!gone) setEstimate(e); }, () => { if (!gone) setEstimate(null); }); }, 700);
     return () => { gone = true; window.clearTimeout(t); };
   }, [text, contextKey, count, !!writing, online, !!data, own]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -239,7 +240,7 @@ function Chat({ assistant, owner, models, projectId, story, onBack, onOpenPart }
         <MenuButton className="more show" title="Chat" items={[{ label: 'Chat settings', disabled: !data, onClick: () => setSettings(own ?? first()) }, { label: 'New thread from messages…', disabled: !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
       </header>
       <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
-        {data && !data.messages.length && !sending && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take messages to a thread.</p>}
+        {data && !data.messages.length && !sending && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take a suggestion or messages to a thread.</p>}
         {items.map((m) => {
           if (m.event) return <button key={m.id} type="button" className="ai-event small" onClick={() => ai.open(m.id)}>Thread: {m.title || 'open it'}</button>;
           if (m.kind === 'topic') return <div key={m.id} className="ai-topic">New topic: {assistant.nickname} no longer reads what is above</div>;
@@ -250,6 +251,7 @@ function Chat({ assistant, owner, models, projectId, story, onBack, onOpenPart }
             <article key={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" /></div>}
               {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />}</div>}
+              {!picked && <Suggestions m={m} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: `${n} suggestion${n === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} />}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={assistant.nickname} owner={owner} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
             </article>);
         })}

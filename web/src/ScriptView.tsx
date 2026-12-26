@@ -625,7 +625,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       try { await api('POST', `/api/notes/${noteId}/done`, { done }); await loadNotes(); void loadProject(); } catch (e) { setError(errorText(e)); }
     },
     show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, perms, loadNotes, loadProject, showView, online]);
-  const ai = useAiThreads(projectId, editionNow ?? null, perms.can('assistants.use'), () => showView('assistants'));
+  const ai = useAiThreads(projectId, editionNow ?? null, perms.can('assistants.use'), () => showView('assistants'), () => { refreshAfterEdit(); reloadSegments(); void loadNotes(); });
   // The views, their places and scroll positions are saved in the browser.
   const saveViews = useRef(() => undefined as void);
   saveViews.current = () => {
@@ -875,7 +875,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 type MobileView = 'script' | 'index' | 'documents' | 'assistants' | 'characters' | 'flagged' | 'library' | 'notes';
 const MOBILE_VIEWS: { id: MobileView; label: string }[] = [
   { id: 'index', label: 'Index' }, { id: 'script', label: 'Script' }, { id: 'documents', label: 'Documents' },
-  { id: 'characters', label: 'Characters' }, { id: 'assistants', label: 'Assistants' }, { id: 'flagged', label: 'Flagged' }, { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
+  { id: 'assistants', label: 'Assistants' }, { id: 'characters', label: 'Characters' }, { id: 'flagged', label: 'Flagged' }, { id: 'library', label: 'Library' }, { id: 'notes', label: 'Notes' },
 ];
 
 /** The phone's menu: which panel fills the screen, then the actions the desktop top bar has. */
@@ -884,7 +884,7 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
 }): MenuItem[] {
   return [
     // The texts first, then the panels beside them.
-    ...MOBILE_VIEWS.filter((v) => v.id !== 'assistants' || o.assists).flatMap((v): MenuItem[] => [...(v.id === 'characters' ? ['sep' as const] : []), { label: v.label, checked: v.id === current, onClick: () => show(v.id) }]),
+    ...MOBILE_VIEWS.filter((v) => v.id !== 'assistants' || o.assists).flatMap((v): MenuItem[] => [{ label: v.label, checked: v.id === current, onClick: () => show(v.id) }, ...(v.id === 'documents' ? ['sep' as const] : [])]),
     'sep',
     { label: 'Project Overview', hint: o.workHint, onClick: o.onProject },
     { label: 'All projects', onClick: o.onProjects },

@@ -3,8 +3,9 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiTrace, assistant } from '../db/schema.js';
-import { loadStory, systemFor, systemTokens, turnsOf } from '../llm/context.js';
-import { kickPrompts, newRun, stopPrompt, turnTokens } from '../llm/jobs.js';
+import { loadStory, split, tokensOf, type Said } from '../llm/context.js';
+import { privatePrompt, saidOf } from '../llm/shared.js';
+import { kickPrompts, newRun, stopPrompt } from '../llm/jobs.js';
 import { partRefs } from '../llm/refs.js';
 import { getUserSetting } from '../settings/settings.js';
 import { checkId } from './access.js';
@@ -13,7 +14,8 @@ import { authenticate } from './auth-routes.js';
 import { envOf } from './env.js';
 import { projectOwner } from './owner.js';
 import { HttpError, asBody, notFound, optString, reqString } from './http.js';
-import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, messagesOf, ready, runsOf, viewMessage, withinLimit } from './prompts.js';
+import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, messagesOf, ready, runsOf, viewMessage, withinLimit, textsIn } from './prompts.js';
+import { traceView } from './trace.js';
 
 /** The private chats between a person and an assistant (Bible, decision log 2026-12-25). Only that person reads them. */
 
@@ -39,7 +41,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
     const messages = threadId ? await messagesOf(q, threadId) : [];
     const runs = await runsOf(q, messages.filter((m) => m.kind === 'assistant').map((m) => m.id));
     // The shared threads this assistant takes part in, and those made from this chat, stand in it as links.
-    return { messages: messages.map((m) => viewMessage(m, runs.get(m.id))), threads: [] as ThreadLink[], refs: await partRefs(q, projectId, messages.map((m) => m.text)) };
+    return { messages: messages.map((m) => viewMessage(m, runs.get(m.id))), threads: [] as ThreadLink[], refs: await partRefs(q, projectId, messages.flatMap(textsIn)) };
   };
 
   const withThreads = async <T extends { threads: ThreadLink[] }>(q: Q, view: T, assistantId: string, editionId: string): Promise<T> => ({
@@ -71,7 +73,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
   }
   app.get('/api/ai-messages/:id', auth, async (request) => withDb(async (db) => {
     const { m, t } = await own(db, me(request), idOf(request));
-    return { ...viewMessage(m, (await runsOf(db, [m.id])).get(m.id)), refs: await partRefs(db, t.projectId, [m.text]) };
+    return { ...viewMessage(m, (await runsOf(db, [m.id])).get(m.id)), refs: await partRefs(db, t.projectId, textsIn(m)) };
   }));
 
   /** For developing the prompts, never in the live app: what was sent for an answer and what came back. The owner's alone, as it holds their prompts. */
@@ -79,9 +81,9 @@ export function registerChatRoutes(app: FastifyInstance): void {
     if (envOf(request) === 'live') throw notFound();
     const { m, t } = await own(db, me(request), idOf(request));
     if ((await projectOwner(db, t.projectId)) !== me(request)) throw new HttpError(403, 'owner_only', 'Only the project\'s owner sees what is sent: it holds their prompts.');
-    const run = (await runsOf(db, [m.id])).get(m.id), row = run && (await db.select().from(aiTrace).where(eq(aiTrace.runId, run.id)).limit(1))[0];
-    if (!run || !row) throw new HttpError(404, 'not_kept', 'This is no longer kept: it stays for two weeks.');
-    return { provider: run.provider, model: run.model, at: row.createdAt.toISOString(), request: JSON.parse(row.request ?? 'null'), response: JSON.parse(row.response ?? 'null') };
+    const run = (await runsOf(db, [m.id])).get(m.id);
+    if (!run) throw notFound();
+    return traceView(db, run);
   }));
 
   app.post('/api/assistants/:id/chat', write, async (request, reply) => {
@@ -121,7 +123,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
       await withinLimit(tx, payerId, [price.currency]);
       await tx.select({ id: aiThread.id }).from(aiThread).where(eq(aiThread.id, t.id)).for('update');
       if (await busy(tx, t.id)) throw new HttpError(409, 'thread_busy', `${a.nickname} is still answering.`);
-      await tx.update(aiMessage).set({ text: '', state: 'waiting', ending: null, error: null, updatedAt: new Date() }).where(eq(aiMessage.id, id));
+      await tx.update(aiMessage).set({ text: '', suggestions: null, state: 'waiting', ending: null, error: null, updatedAt: new Date() }).where(eq(aiMessage.id, id));
       await tx.insert(aiRun).values(newRun({ projectId: a.projectId, messageId: id, assistantId: a.id, userId, payerId, editionId: edition.id, model, context: last.context, after: m.asLead ? m.promptId : null, traced: envOf(request) !== 'live' }));
       return { threadId: t.id, projectId: t.projectId, shared: t.kind === 'shared' };
     });
@@ -159,9 +161,9 @@ export function registerChatRoutes(app: FastifyInstance): void {
     const r = await ready(db, a);
     const context = await contextFor(db, a.projectId, (await chatOf(db, userId, a.id))?.context ?? null, b.context), text = optString(b, 'text', TEXT_MAX) ?? '';
     const story = await loadStory(db, edition, context.hidden);
-    const system = systemFor(story, context, { nickname: a.nickname, prompt: a.prompt, general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '' });
-    const thread = await chatOf(db, userId, a.id);
-    const said = thread ? (await messagesOf(db, thread.id)).map((m) => ({ kind: m.kind, text: m.text, focus: m.focusCueId })) : [];
-    return estimateOf(db, r, systemTokens(system) + turnTokens(turnsOf(said, story.refs)), text);
+    const thread = await chatOf(db, userId, a.id), focus = await focusOf(db, a.projectId, b.focusCueId);
+    const next: Said = { id: 'next', kind: 'user', assistantId: null, userId, promptId: null, asLead: false, text: '.', focus, removed: false, at: Date.now() };
+    const parts = split(privatePrompt(story, a, context, [...(thread ? (await messagesOf(db, thread.id)).map(saidOf) : []), next], { general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '', promptId: 'next' }));
+    return estimateOf(db, r, tokensOf(parts.kept), text, 0, tokensOf(parts.fresh));
   }));
 }

@@ -1,14 +1,15 @@
 import { call, count0, cutOff, errorOf, events, parseArgs } from './http.js';
-import type { Answer, AskRequest, LlmClient, ToolCall, Turn } from './types.js';
+import { NO_MARKS, marksOf } from './marks.js';
+import type { Answer, AskRequest, LlmClient, SystemPart, ToolCall, Turn } from './types.js';
 
 type Item = Record<string, any>;
 const HERE = 'openai' as const;
 /** GPT-5.6 and later keep a beginning only where a mark stands; older models find it themselves and do not know the mark. */
 export const takesMarks = (model: string): boolean => { const m = /^gpt-(\d+)(?:\.(\d+))?/.exec(model); return !!m && (Number(m[1]) > 5 || (m[1] === '5' && Number(m[2] ?? 0) >= 6)); };
-const MARKS = 3; // of four; OpenAI sets one at the end by itself
+const part = (p: SystemPart, marks: ReadonlySet<SystemPart>) => ({ type: 'input_text', text: p.text, ...(marks.has(p) ? { prompt_cache_breakpoint: { mode: 'explicit' } } : {}) });
 
-function items(t: Turn): Item[] {
-  if (t.role === 'user') return [{ role: 'user', content: [{ type: 'input_text', text: t.text }] }];
+function items(t: Turn, marks: ReadonlySet<SystemPart>): Item[] {
+  if (t.role === 'user') return [{ role: 'user', content: t.parts ? t.parts.filter((p) => p.text).map((p) => part(p, marks)) : [{ type: 'input_text', text: t.text }] }];
   if (t.role === 'tool') return t.results.map((r) => ({ type: 'function_call_output', call_id: r.id, output: r.failed ? `Error: ${r.text}` : r.text }));
   if (t.raw?.provider === HERE) return t.raw.content as Item[];
   return [{ role: 'assistant', content: [{ type: 'output_text', text: t.text || '(no text)' }] }];
@@ -21,13 +22,15 @@ export class OpenAi implements LlmClient {
   private headers() { return { authorization: `Bearer ${this.key}` }; }
 
   private body(r: Pick<AskRequest, 'model' | 'system' | 'turns' | 'tools'>, marks: boolean): Record<string, unknown> {
-    const marked = marks && takesMarks(r.model) ? r.system.filter((p) => p.cache).slice(-MARKS) : [];
+    const set = marks && takesMarks(r.model) ? marksOf(r) : NO_MARKS;
     return {
       model: r.model,
       input: [
-        { role: 'developer', content: r.system.filter((p) => p.text).map((p) => ({ type: 'input_text', text: p.text, ...(marked.includes(p) ? { prompt_cache_breakpoint: { mode: 'explicit' } } : {}) })) },
-        ...r.turns.flatMap(items),
+        { role: 'developer', content: r.system.filter((p) => p.text).map((p) => part(p, set)) },
+        ...r.turns.flatMap((t) => items(t, set)),
       ],
+      // Only at the marks: what stands after the last one is new every time, and writing it would cost more for nothing.
+      ...(set.size ? { prompt_cache_options: { mode: 'explicit' } } : {}),
       ...(r.tools?.length ? { tools: r.tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.schema, strict: false })) } : {}),
     };
   }
@@ -40,11 +43,14 @@ export class OpenAi implements LlmClient {
   }
 
   async ask(r: AskRequest): Promise<Answer> {
-    const body = { ...this.body(r, true), max_output_tokens: r.maxOutput, stream: true, store: false, include: ['reasoning.encrypted_content'], ...(r.cacheKey ? { prompt_cache_key: r.cacheKey.slice(0, 64) } : {}) };
+    const body = { ...this.body(r, true), max_output_tokens: r.maxOutput, stream: true, store: false, include: ['reasoning.encrypted_content'], ...(r.format ? { text: { format: { type: 'json_schema', name: r.format.name, strict: true, schema: r.format.schema } } } : {}), ...(r.cacheKey ? { prompt_cache_key: r.cacheKey.slice(0, 64) } : {}) };
     r.onSent?.(body);
     const res = await call(HERE, `${this.url}/v1/responses`, { headers: this.headers(), signal: r.signal, json: body });
     let last: Item | null = null;
+    let begun = false;
     for await (const e of events(HERE, res, r.signal)) {
+      // The first events only say that the prompt has arrived.
+      if (!begun && String(e.type).startsWith('response.output')) { begun = true; r.onBegin?.(); }
       if (e.type === 'response.output_text.delta') r.onText?.(e.delta);
       else if (e.type === 'response.completed' || e.type === 'response.incomplete') last = e.response;
       else if (e.type === 'response.failed' || e.type === 'error') {
