@@ -39,9 +39,16 @@ export const PencilIcon = () => <Line><path d="M4 20l1-4.200L16.300 4.500a1.700 
 export const PromptsIcon = () => <Line><path d="M7 3.500h10A1.500 1.500 0 0 1 18.500 5v14a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500zM9 8.500h6M9 12h6M9 15.500h3.500" /></Line>;
 /** What the assistants cost: a coin with a dollar sign. */
 export const CostsIcon = () => <Line><circle cx="12" cy="12" r="8.700" /><path d="M14.800 9.300c-.4-1-1.500-1.500-2.800-1.500-1.600 0-2.800.8-2.800 2.100 0 2.900 5.700 1.300 5.700 4.200 0 1.300-1.300 2.100-2.900 2.100-1.400 0-2.500-.6-2.900-1.600M12 6.200v11.600" /></Line>;
-/** The assistants: a chip with AI cut out of it, gray as the other icons, and a star at its corner in yolk (after Kalleo's picture, 2026-12-26). */
+/** The assistants: an outlined chat balloon, gray as the other icons, with a four-pointed star in yolk (after Kalleo's drawing, 2026-12-27). */
 export const AssistantIcon = () => (
-  <Flat name="vt-page assist-ic"><path fillRule="evenodd" d="M4.35 5.67H16.45A1.3 1.3 0 0 1 17.75 6.97V18.55A1.3 1.3 0 0 1 16.45 19.85H4.35A1.3 1.3 0 0 1 3.05 18.55V6.97A1.3 1.3 0 0 1 4.35 5.67zM5.65 16.39L7.81 9.48L9.36 9.48L11.52 16.39L10.01 16.39L9.58 14.92L7.59 14.92L7.16 16.39zM7.94 13.63L9.23 13.63L8.59 11.38zM12.91 9.48L14.38 9.48L14.38 16.39L12.91 16.39zM6.29 5.67V3.73A0.82 0.82 0 0 1 7.94 3.73V5.67zM7.94 19.85V21.79A0.82 0.82 0 0 1 6.29 21.79V19.85zM9.67 5.67V3.73A0.82 0.82 0 0 1 11.31 3.73V5.67zM11.31 19.85V21.79A0.82 0.82 0 0 1 9.67 21.79V19.85zM13.04 5.67V3.73A0.82 0.82 0 0 1 14.68 3.73V5.67zM14.68 19.85V21.79A0.82 0.82 0 0 1 13.04 21.79V19.85zM3.05 10.38H1.02A0.82 0.82 0 0 1 1.02 8.74H3.05zM17.75 8.74H19.87A0.82 0.82 0 0 1 19.87 10.38H17.75zM3.05 13.58H1.02A0.82 0.82 0 0 1 1.02 11.94H3.05zM17.75 11.94H19.87A0.82 0.82 0 0 1 19.87 13.58H17.75zM3.05 16.78H1.02A0.82 0.82 0 0 1 1.02 15.14H3.05zM17.75 15.14H19.87A0.82 0.82 0 0 1 19.87 16.78H17.75z" /><path className="assist-star" d="M20.34 1.35C20.79 3.36 21.79 4.36 23.8 4.81C21.79 5.26 20.79 6.26 20.34 8.27C19.89 6.26 18.89 5.26 16.88 4.81C18.89 4.36 19.89 3.36 20.34 1.35z" /></Flat>
+  <Flat name="vt-page assist-ic"><path fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinejoin="round" d="M11.700 2.300a9.300 9.300 0 1 0 4.600 17.400L21.700 21.700l-1.900-5.200A9.300 9.300 0 0 0 11.700 2.300z" /><path className="assist-star" d="M11.70 5.20C10.64 9.35 9.45 10.54 5.30 11.60C9.45 12.66 10.64 13.85 11.70 18.00C12.76 13.85 13.95 12.66 18.10 11.60C13.95 10.54 12.76 9.35 11.70 5.20z" /></Flat>
+);
+/** A suggestion about a cue: the assistants' star in gray, with a plus at its lower right while it is open, a check mark once accepted, a cross once rejected. */
+export const SuggestionIcon = ({ state }: { state: 'open' | 'accepted' | 'rejected' }) => (
+  <svg className={`sug-ic ${state}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path fill="currentColor" stroke="none" d="M9.80 1.00C8.08 6.14 6.14 8.08 1.00 9.80C6.14 11.52 8.08 13.46 9.80 18.60C11.52 13.46 13.46 11.52 18.60 9.80C13.46 8.08 11.52 6.14 9.80 1.00z" />
+    <path className="sug-sign" strokeWidth="2.800" d={{ open: 'M18.500 14.500v8M14.500 18.500h8', accepted: 'M14.300 18.800l2.900 2.900 5.300-6.500', rejected: 'M15.200 15.200l6.600 6.600M21.800 15.200l-6.600 6.600' }[state]} />
+  </svg>
 );
 export const NoteIcon = () => (
   <Flat name="flat-icon"><path fillRule="evenodd" d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 5v-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM7 7.400V9h10V7.400zM7 11.200v1.600h6.500v-1.600z" /></Flat>

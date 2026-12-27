@@ -17,7 +17,7 @@ import { keepsTrace, mayTrace } from './trace.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
 import { projectOwner } from './owner.js';
 import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, limitsOf, messagesOf, monthRange, ready, runsOf, setLimits, spentBy, viewMessage, withinLimit, type Estimate, type Limits, type MessageView, textsIn } from './prompts.js';
-import type { Needs } from '../shared/suggestions.js';
+import { withoutCodes, type Needs } from '../shared/suggestions.js';
 
 /**
  * Shared threads (Bible, decision log 2026-12-25): talks of the people of one edition with one or more assistants. Everyone
@@ -26,8 +26,12 @@ import type { Needs } from '../shared/suggestions.js';
  */
 
 type ThreadRow = typeof aiThread.$inferSelect;
-/** What an accepted suggestion did to a cue; the latest one for each. */
-export interface CueChange { /** The cue's code, the end of its ID. */ code: string; kind: 'add' | 'edit' | 'move' | 'remove'; threadId: string; messageId: string; no: number; /** One of its changes added or removed it. */ whole: boolean }
+/** The suggestion a cue is marked for: the latest one still open, else the one decided last. A cue that is only suggested marks the cue it would stand beside. */
+export interface CueChange { /** The cue's code, the end of its ID. */ code: string; kind: 'add' | 'edit' | 'move' | 'remove'; state: 'open' | 'accepted' | 'rejected'; threadId: string; messageId: string; no: number;
+  /** The assistant that suggested it, and when. */ by: string | null; at: string; reason: string;
+  /** Who accepted or rejected it ('you' for whoever asks), when, and why it was rejected. */ decided: { by: string | null; at: string; why: string | null } | null }
+/** Where a cue without suggestions was last spoken of: a message naming it, one written while looking at it, or only a thread about it. */
+export interface CueMention { threadId: string; messageId: string | null; how: 'named' | 'seen' | 'about'; by: string | null; at: string }
 export interface ThreadView {
   id: string; title: string | null; prompt: string | null; leadId: string | null; assistantIds: string[]; cueIds: string[]; noteId: string | null;
   /** What its assistants read unless a prompt says otherwise. */
@@ -93,19 +97,35 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     return missing.length ? { ...(await removedRefs(q, projectId, missing)), ...refs } : refs;
   }
 
-  async function changesIn(q: Q, editionId: string): Promise<CueChange[]> {
-    const rows = await q.select({ id: aiMessage.id, t: aiMessage.threadId, s: aiMessage.suggestions, made: aiMessage.createdAt, moved: aiMessage.movedAt }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId))
-      .where(and(eq(aiThread.editionId, editionId), eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt), sql`CAST(${aiMessage.suggestions} AS CHAR) LIKE '%"accepted"%'`));
-    const all = rows.flatMap((m) => (m.s ?? []).filter((s) => s.state === 'accepted' && s.part === 'cue' && s.at
-      // Decided before the message was copied here: it belongs to the thread it came from.
-      && !(m.moved && s.at === m.made.toISOString())).map((s) => ({ m, s, link: s.action === 'add' || /^N\d+$/.test(s.link) ? (s.action === 'add' ? s.created : m.s!.find((x) => x.newCode === s.link)?.created) : s.link })));
-    const out = new Map<string, CueChange>();
-    for (const { m, s, link } of all.sort((a, b) => a.s.at!.localeCompare(b.s.at!))) {
-      if (!link) continue;
-      const code = link.slice(1, -1).slice(-6);
-      out.set(code, { code, kind: s.action, threadId: m.t, messageId: m.id, no: s.no, whole: s.action === 'add' || s.action === 'remove' || !!out.get(code)?.whole });
+  const RANK = { accepted: 2, open: 1, rejected: 0 };
+  async function changesIn(q: Q, editionId: string, userId: string): Promise<CueChange[]> {
+    const rows = await q.select({ id: aiMessage.id, t: aiMessage.threadId, s: aiMessage.suggestions, made: aiMessage.createdAt, moved: aiMessage.movedAt, by: assistant.nickname }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId)).leftJoin(assistant, eq(assistant.id, aiMessage.assistantId))
+      .where(and(eq(aiThread.editionId, editionId), eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt), sql`JSON_LENGTH(${aiMessage.suggestions}) > 0`)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));
+    const all = rows.flatMap((m) => {
+      const list = m.s ?? [];
+      // A new cue is itself once it was made, before that what it would stand beside, which may be a new one too.
+      const cueOf = (link: string, depth = 0): string | null => {
+        const fresh = /^N\d+$/.test(link) ? list.find((x) => x.newCode === link) : undefined;
+        return fresh ? (depth < 20 ? fresh.created ?? cueOf(fresh.beside, depth + 1) : null) : link || null;
+      };
+      return list.filter((s) => s.part === 'cue').flatMap((s) => {
+        const state = s.state === 'accepted' || s.state === 'rejected' ? s.state : 'open' as const, made = m.made.toISOString();
+        // Decided before the message was copied here: it belongs to the thread it came from.
+        if (state !== 'open' && (!s.at || (m.moved && s.at === made))) return [];
+        const link = s.action === 'add' ? s.created ?? cueOf(s.beside) : cueOf(s.link);
+        return link ? [{ code: link.slice(1, -1).slice(-6), kind: s.action, state, threadId: m.t, messageId: m.id, no: s.no, by: m.by, at: made, reason: withoutCodes(s.reason), decided: state === 'open' ? null : { by: s.by ?? null, at: s.at!, why: s.rejection ?? null }, copy: !!m.moved }] : [];
+      });
+    });
+    const out = new Map<string, (typeof all)[number]>();
+    for (const c of all) {
+      const was = out.get(c.code), rank = RANK[c.state], open = c.state === 'open';
+      // Accepted once is accepted, then open, and rejected only if all were. Of the open ones the latest, an original before a copy of it; of the others the last decided.
+      const better = !was || (rank !== RANK[was.state] ? rank > RANK[was.state] : open && c.copy !== was.copy ? !c.copy : (c.decided ?? c).at >= (was.decided ?? was).at);
+      if (better) out.set(c.code, c);
     }
-    return [...out.values()];
+    const ids = [...new Set([...out.values()].flatMap((c) => c.decided?.by ?? []))];
+    const names = new Map(ids.length ? (await q.select({ id: user.id, n: user.displayName }).from(user).where(inArray(user.id, ids))).map((u) => [u.id, u.n]) : []);
+    return [...out.values()].map(({ copy: _copy, ...c }) => ({ ...c, decided: c.decided && { ...c.decided, by: c.decided.by === userId ? 'you' : names.get(c.decided.by ?? '') ?? null } }));
   }
 
   /** A thread's page. `since`: only the messages changed after that moment. Opening it marks it as read. */
@@ -175,20 +195,22 @@ export function registerThreadRoutes(app: FastifyInstance): void {
   app.get('/api/projects/:id/ai-threads', auth, async (request) => withDb(async (db) => {
     const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
     const rows = await db.select().from(aiThread).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'))).orderBy(desc(aiThread.updatedAt), desc(aiThread.id));
-    return { threads: await views(db, me(request), rows), changes: await changesIn(db, ed.id) };
+    return { threads: await views(db, me(request), rows), changes: await changesIn(db, ed.id, me(request)) };
   }));
 
   /** Where a cue was last mentioned in the shared threads: a message that names it, else one written while looking at it, else its newest thread. */
-  app.get('/api/projects/:id/ai-threads/mention', auth, async (request) => withDb(async (db) => {
+  app.get('/api/projects/:id/ai-threads/mention', auth, async (request) => withDb(async (db): Promise<CueMention> => {
     const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
     const cueId = checkId((request.query as Record<string, unknown>).cue), code = `%${cueId.slice(-6)}]%`;
-    const last = async (what: SQL | undefined) => (await db.select({ threadId: aiThread.id, messageId: aiMessage.id }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId))
-      .where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt), what)).orderBy(desc(aiMessage.createdAt), desc(aiMessage.id)).limit(1))[0];
-    const named = await last(or(like(aiMessage.text, code), sql`CAST(${aiMessage.suggestions} AS CHAR) LIKE ${code}`)) ?? await last(eq(aiMessage.focusCueId, cueId));
+    const you = (id: string | null, name: string | null) => (id === me(request) ? 'you' : name);
+    const last = async (how: 'named' | 'seen', what: SQL | undefined) => { const m = (await db.select({ threadId: aiThread.id, messageId: aiMessage.id, at: aiMessage.createdAt, a: assistant.nickname, u: aiMessage.userId, n: user.displayName }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId))
+      .leftJoin(assistant, eq(assistant.id, aiMessage.assistantId)).leftJoin(user, eq(user.id, aiMessage.userId)).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt), what)).orderBy(desc(aiMessage.createdAt), desc(aiMessage.id)).limit(1))[0];
+      return m && { threadId: m.threadId, messageId: m.messageId, how, by: m.a ?? you(m.u, m.n), at: m.at.toISOString() }; };
+    const named = await last('named', or(like(aiMessage.text, code), sql`CAST(${aiMessage.suggestions} AS CHAR) LIKE ${code}`)) ?? await last('seen', eq(aiMessage.focusCueId, cueId));
     if (named) return named;
-    const about = (await db.select({ threadId: aiThread.id }).from(aiThreadCue).innerJoin(aiThread, eq(aiThread.id, aiThreadCue.threadId)).where(and(eq(aiThreadCue.cueId, cueId), eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'))).orderBy(desc(aiThread.updatedAt)).limit(1))[0];
+    const about = (await db.select({ threadId: aiThread.id, at: aiThread.createdAt, u: aiThread.startedBy, n: user.displayName }).from(aiThreadCue).innerJoin(aiThread, eq(aiThread.id, aiThreadCue.threadId)).leftJoin(user, eq(user.id, aiThread.startedBy)).where(and(eq(aiThreadCue.cueId, cueId), eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'))).orderBy(desc(aiThread.updatedAt)).limit(1))[0];
     if (!about) throw notFound();
-    return { ...about, messageId: null };
+    return { threadId: about.threadId, messageId: null, how: 'about', by: you(about.u, about.n), at: about.at.toISOString() };
   }));
 
   /** The messages a new thread begins with: copies, so the talk they come from stays as it was. */
