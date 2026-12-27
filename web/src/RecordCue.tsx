@@ -234,6 +234,8 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
   };
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      // Ctrl+R starts a recording; pressed again it must not reload the page and lose the take.
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); return; }
       const act = keys.current[e.key];
       if (!act || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       e.preventDefault(); e.stopPropagation(); // no click on a focused button, nothing underneath reacts

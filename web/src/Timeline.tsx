@@ -34,6 +34,9 @@ import { DuckDialog, type DuckResult, type DuckRun } from './DuckDialog.tsx';
 import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } from './BalanceDialog.tsx';
 import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
 import { RemoveCuesDialog } from './CueVersions.tsx';
+import { cueAt, cueBeside } from './keys/moves.ts';
+import { currentSection, timelineKeys } from './keys/useKeyboard.ts';
+import { wrongSound } from './keys/wrong.ts';
 
 const LANE_H = 54;
 /** A finger, not a mouse: the lane of the cue being edited is taller, so its envelope points are easier to reach. */
@@ -144,7 +147,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     return () => document.removeEventListener('keydown', key);
   }, [multi.length]);
 
-  // Ctrl (or Cmd) with Up/Down or +/-: the level of the selected cue's take (or the one playing) in 0.5 dB steps; with Shift
+  // Ctrl (or Cmd) with + or -, while the timeline is in use: zoom, around the playhead when it is in view; with 0: fit the scene.
+  // Ctrl (or Cmd) with Up/Down: the level of the selected cue's take (or the one playing) in 0.5 dB steps; with Shift
   // also, a point of its volume envelope at the playhead. Presses are applied one after another, each on the latest content.
   const keyState = useRef({ content, scene, selId, curCue, readOnly, multi, expanded: audioEdit?.cueId ?? null });
   keyState.current = { content, scene, selId, curCue, readOnly, multi, expanded: audioEdit?.cueId ?? null };
@@ -153,16 +157,26 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const el = e.target as HTMLElement | null;
+      const closer = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' || (e.code === 'BracketRight' && e.key === '*'); // * : Shift with the + key of a German keyboard
+      const fitAll = e.key === '0' || e.code === 'Numpad0';
+      if (closer || fitAll || e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+        const box = scroller.current;
+        if (!box || currentSection() !== 'timeline' || el?.closest('input:not([type=range]), textarea, select, [contenteditable="true"]') || document.querySelector('.backdrop')) return;
+        e.preventDefault(); // not the browser's zoom
+        if (fitAll) { setZoom(null); return; }
+        const pos = store?.pos, px = pos && store?.currentSceneId() === keyState.current.scene.id ? labelRef.current + (pos.ms / 1000) * ppsRef.current - box.scrollLeft : -1;
+        zoomAt(closer ? 1.5 : 1 / 1.5, px >= labelRef.current && px <= box.clientWidth ? px : (labelRef.current + box.clientWidth) / 2);
+        return;
+      }
       if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      const up = e.key === 'ArrowUp' || e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' || (e.code === 'BracketRight' && e.key === '*'); // * : Shift with the + key of a German keyboard
-      const down = e.key === 'ArrowDown' || e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract';
+      const up = e.key === 'ArrowUp', down = e.key === 'ArrowDown';
       if (!up && !down) return;
       const k = keyState.current;
       if (k.readOnly) return;
       const cueOf = (c: SegmentContent) => c.scenes.flatMap((s) => s.cues).find((q) => q.id === (k.selId ?? k.curCue)) ?? null;
       const first = cueOf(k.content);
       if (!first?.clipId) return;
-      e.preventDefault(); // not the browser's zoom
+      e.preventDefault();
       const step = up ? 0.5 : -0.5, envelope = e.shiftKey;
       keyQueue.current = keyQueue.current.then(async () => {
         const cue = cueOf(keyState.current.content);
@@ -218,6 +232,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (currentSection() !== 'timeline' && currentSection() !== 'script') return; // the keyboard is in another panel
       const el = e.target as HTMLElement | null;
       if (el?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('.backdrop')) return;
       const k = keyState.current;
@@ -321,12 +336,34 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const laneH = lanes.map((l) => (editCue && l.id === editCue.laneId ? editLaneH : LANE_H));
   const laneTop = laneH.map((_, i) => RULER_H + laneH.slice(0, i).reduce((a, b) => a + b, 0));
   const totalH = RULER_H + laneH.reduce((a, b) => a + b, 0);
+  const editLane = editCue ? lanes.findIndex((l) => l.id === editCue.laneId) : -1;
+  const editPlace = useRef<{ top: number; height: number } | null>(null);
+  editPlace.current = editLane < 0 ? null : { top: laneTop[editLane]!, height: laneH[editLane]! };
   // Opened from the script's menu for a cue of another scene: the playhead goes there, which shows that scene.
   useEffect(() => {
     if (!editId || editCue) return;
     const si = content.scenes.findIndex((s) => s.cues.some((c) => c.id === editId));
     if (si >= 0) store?.seek({ segmentId: content.segment.id, scene: si, ms: content.scenes[si]!.cues.find((c) => c.id === editId)!.startMs });
   }, [editId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The lane it is on grows, and is brought into view with its whole height (its top, when that is more than fits), while it grows.
+  const editOn = !!editCue;
+  useEffect(() => {
+    if (!editOn) return;
+    let raf = 0;
+    const until = performance.now() + 350; // the transition's 0.25 s and a little more
+    const follow = () => {
+      const el = scroller.current, g = editPlace.current;
+      if (!el || !g) return;
+      const top = g.top - RULER_H; // under the ruler, which stays at the top
+      const to = Math.min(top, Math.max(el.scrollTop, g.top + g.height - el.clientHeight));
+      if (Math.abs(to - el.scrollTop) >= 1) el.scrollTop = to;
+      if (performance.now() < until) raf = requestAnimationFrame(follow);
+    };
+    raf = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(raf);
+  }, [editId, editOn]);
+  /** Ends the audio editing and leaves the keyboard in the timeline. */
+  const endEdit = () => { onAudioEdit(null); setTimeout(() => sectionRef.current?.focus({ preventScroll: true }), 0); };
   // A press outside the edited cue, its panel and the menus ends the editing; the lane shrinks back.
   useEffect(() => {
     if (!editId) return;
@@ -338,7 +375,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   }, [editId, onAudioEdit]);
   useEffect(() => {
     if (!editId) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea, .backdrop')) onAudioEdit(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input:not([type=range]), textarea, .backdrop')) endEdit(); };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [editId, onAudioEdit]);
@@ -729,6 +766,115 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
 
+  // The keys of the timeline when it is the part in use (Bible, section 13, Keyboard). A lane reached with Up or Down stays
+  // highlighted until Esc or a click; while it is, Left and Right go from cue to cue on it.
+  const [laneOn, setLaneOn] = useState<string | null>(null);
+  useEffect(() => setLaneOn(null), [scene.id]);
+  /** Scrolls the lanes until this one shows. */
+  const showLane = (i: number) => {
+    const el = scroller.current;
+    if (!el || laneTop[i] === undefined) return;
+    const top = laneTop[i]! - RULER_H, bottom = laneTop[i]! + laneH[i]!;
+    if (top < el.scrollTop) el.scrollTop = top; else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+  };
+  // Ctrl with a letter (not Cmd, whose letters are the browser's and the system's): what the buttons of a lane do, for the
+  // highlighted lane. Compression and level take the selected cue's lane when none is highlighted.
+  const [levelAsk, setLevelAsk] = useState<{ laneId: string; n: number } | null>(null);
+  const onCtrl = (key: string): boolean => {
+    const on = lanes.find((l) => l.id === laneOn), lane = on ?? lanes.find((l) => l.id === target?.laneId);
+    const dialog = () => setTimeout(() => document.querySelector<HTMLElement>('.backdrop .dialog :is(input, select, button):not(:disabled)')?.focus(), 30);
+    const no = () => { wrongSound(); return true; };
+    if (key === 'b') {
+      if (!staff || readOnly || !scene.cues.length) return no();
+      setBalance(on ? { laneIds: [on.id], scope: `Lane ${on.title}, in the whole segment` } : { laneIds: null, scope: 'All lanes of this segment' });
+      dialog();
+    } else if (key === 'c') {
+      if (!staff || readOnly || !lane || !laneGains(content, lane.id).length) return no();
+      setDucking(lane); dialog();
+    } else if (key === 'l') {
+      if (!staff || !lane || !laneGains(content, lane.id).length) return no();
+      showLane(lanes.indexOf(lane));
+      setLevelAsk({ laneId: lane.id, n: Date.now() });
+    } else if (key === 'm') {
+      if (readOnly || (!on && !target?.clipId)) return no();
+      if (on) void runOnCue('PATCH', `/api/lanes/${on.id}`, { muted: !on.muted });
+      else void runOnCue('PATCH', `/api/cues/${target!.id}`, { muted: !target!.muted });
+    } else if (key === 's') {
+      if (readOnly || !on) return no();
+      void runOnCue('PATCH', `/api/lanes/${on.id}`, { solo: !on.solo });
+    } else if (key === 'r') {
+      if (!canRecord || !online || !target) return no(); // as the Record button
+      nav?.record(target.id, true);
+    } else return false;
+    return true;
+  };
+  const ctrlRef = useRef(onCtrl); ctrlRef.current = onCtrl;
+  useEffect(() => {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const key = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || currentSection() !== 'timeline') return;
+      const t = e.target as HTMLElement | null, k = e.key.toLowerCase();
+      if (!/^[bclmrs]$/.test(k) || t?.closest('input:not([type=range]), textarea, select, [contenteditable="true"], [role=dialog]') || document.querySelector('.backdrop, body > .menu')) return;
+      if (store?.rec || (k === 'c' && !mac && !getSelection()?.isCollapsed)) return; // elsewhere than on a Mac Ctrl+C copies what is marked
+      e.preventDefault(); e.stopPropagation(); // Ctrl+S would save a document that stands beside
+      if (!e.repeat) ctrlRef.current(k);
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [store]);
+  const onKeys = (e: KeyboardEvent): boolean => {
+    const el = scroller.current, pos = store?.pos;
+    if (e.key === 'Escape') { setLaneOn(null); return false; } // it also ends a selection or the audio editing
+    if (!el || !pos || store?.currentSceneId() !== scene.id) return false;
+    // In the panel of audio settings Tab, Enter, Up and Down are its own.
+    if ((e.target as Element | null)?.closest?.('.tl-audio-panel') && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
+    if (e.key === 'Enter') {
+      if (e.shiftKey || (e.target as Element | null)?.closest?.('button, a')) return false;
+      if (readOnly || !target?.clipId) { wrongSound(); return true; } // no take, nothing to set
+      const px = x(target.startMs);
+      if (px > el.scrollLeft + vw - EDGE || px + x(target.lengthMs) < el.scrollLeft + EDGE) el.scrollLeft = Math.max(0, px - EDGE);
+      cancelPending(); setSelId(target.id);
+      onAudioEdit({ cueId: target.id, kind: 'level' });
+      // The panel takes a moment to find its place, and cannot have the focus before.
+      setTimeout(() => document.querySelector<HTMLInputElement>('.tl-audio-panel input[aria-label="Level"]')?.focus({ preventScroll: true }), 60);
+      return true;
+    }
+    // Record, mute and solo are on their letters alone, too, as in most audio programs.
+    if (/^[rms]$/i.test(e.key) && !e.shiftKey) { if (!e.repeat) onCtrl(e.key.toLowerCase()); return true; }
+    const page = e.key === 'PageUp' || e.key === 'PageDown', back = e.key === 'ArrowLeft' || e.key === 'PageUp';
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Tab') {
+      const round = e.key === 'Tab', up = e.key === 'ArrowUp' || (round && e.shiftKey);
+      if (e.shiftKey && !round) return false;
+      const from = lanes.findIndex((l) => l.id === (laneOn ?? target?.laneId));
+      const next = from < 0 ? (up && round ? lanes.length - 1 : 0) : from + (up ? -1 : 1);
+      const i = round && lanes.length ? (next + lanes.length) % lanes.length : next, lane = lanes[i];
+      if (!lane) { wrongSound(); return true; }
+      setLaneOn(lane.id);
+      const here = cueAt(scene.cues, lane.id, pos.ms);
+      if (here) { setMulti([]); setSelId(here.id); }
+      showLane(i);
+      return true;
+    }
+    if ((!page && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || (page && e.shiftKey)) return false;
+    if (laneOn && !page && !e.shiftKey) {
+      const cue = cueBeside(scene.cues, laneOn, pos.ms, back ? -1 : 1);
+      if (!cue) { wrongSound(); return true; }
+      setMulti([]); setSelId(cue.id);
+      const px = x(cue.startMs);
+      if (px < el.scrollLeft || px > el.scrollLeft + vw - EDGE) el.scrollLeft = Math.max(0, px - EDGE);
+      seek(cue.startMs);
+      return true;
+    }
+    const by = page ? (vw / pps) * 1000 : e.shiftKey ? 10_000 : 1000;
+    const to = Math.max(0, Math.min(scene.lengthMs, Math.round(pos.ms + (back ? -by : by))));
+    if (to === pos.ms) { wrongSound(); return true; } // the scene ends here
+    el.scrollLeft += x(to - pos.ms); // the window goes along, before the playhead, which would otherwise pull it
+    seek(to);
+    return true;
+  };
+  useEffect(() => { timelineKeys.current = onKeys; });
+  useEffect(() => () => { timelineKeys.current = null; }, []);
+
   const ticks = useMemo(() => {
     const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => s * pps >= 70) ?? 600;
     const out: number[] = [];
@@ -771,7 +917,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   ];
 
   return (
-    <section className="timeline" ref={sectionRef} style={{ height }} data-testid="timeline" onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { over.current = false; }}>
+    <section className="timeline" tabIndex={-1} ref={sectionRef} style={{ height }} data-testid="timeline" onPointerDownCapture={() => setLaneOn(null)} onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { over.current = false; }}>
       <div className="tl-divider" onPointerDown={startResize} title="Drag to resize" />
       <div className="tl-head">
         {!staff ? null : exporting ? <span className="tl-export busy" title="Exporting…"><ExportIcon /></span>
@@ -781,12 +927,12 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
         <span className="grow" />
         <button className="tl-rec" disabled={!canRecord || !online} data-testid="timeline-record" onClick={() => target && nav?.record(target.id, true)}
-          title={!online ? NEEDS_ONLINE : canRecord ? 'Record a take for the selected cue' : 'Select a speech cue to record it'}><i />Record</button>
+          title={!online ? NEEDS_ONLINE : canRecord ? 'Record a take for the selected cue (R)' : 'Select a speech cue to record it'}><i />Record</button>
         <button className="tl-zoom" onClick={() => zoomBy(1 / 1.5)} title="Zoom out">−</button>
         <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
-        <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene">Fit</button>
+        <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene (Ctrl/Cmd+0)">Fit</button>
         {readOnly ? <span className="muted small">View only</span> : (
-          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />C: split the cue expanded for automation at the playhead<br />Backspace/Delete: delete the selected cue<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)<br />Wheel: along the timeline<br />Ctrl/Cmd+wheel: zoom at the pointer<br />Alt+wheel or ↑/↓: the lanes</InfoTip>)}
+          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />C: split the cue expanded for automation at the playhead<br />Backspace/Delete: delete the selected cue<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)<br />Wheel: along the timeline<br />Ctrl/Cmd+wheel: zoom at the pointer<br />Ctrl/Cmd +/−: zoom, 0: fit the scene<br />Alt+wheel: the lanes<br />←/→: 1 s (Shift: 10 s), Page Up/Down: one window<br />↑/↓ or Tab: to another lane; there ←/→ go from cue to cue, Esc ends it<br />Enter: audio settings of the selected cue<br />R or Ctrl+R: record a take for it<br />Ctrl+B: balance, Ctrl+C: compression, Ctrl+L: lane level<br />M or Ctrl+M: mute the lane, or the cue<br />S or Ctrl+S: solo the lane</InfoTip>)}
       </div>
       <div className="tl-main">
       <div className="tl-body" ref={scroller}>
@@ -798,8 +944,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
             </div>
             {lanes.map((l, i) => {
               const ms = <LaneMuteSolo lane={l} readOnly={readOnly} run={(body) => void runOnCue('PATCH', `/api/lanes/${l.id}`, body)} />;
-              return <div key={l.id} className={'tl-label' + (silent.has(l.id) ? ' silent' : '')} style={{ height: laneH[i] }} title={l.title}>
-                {staff && <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => void runOnCue(m, u, b)} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />}
+              return <div key={l.id} className={'tl-label' + (silent.has(l.id) ? ' silent' : '') + (l.id === laneOn ? ' on' : '')} style={{ height: laneH[i] }} title={l.title}>
+                {staff && <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => runOnCue(m, u, b)} ask={levelAsk?.laneId === l.id ? levelAsk.n : 0} onEscape={() => sectionRef.current?.focus({ preventScroll: true })} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />}
                 <i style={{ background: laneColour(l.colour) }} /><span className="tl-label-title">{l.title}</span>
                 {(!readOnly || l.muted || l.solo) && ms}
                 {editCue?.laneId === l.id && <div className="tl-lane-grip" onPointerDown={startLaneResize} onDoubleClick={() => setEditH(0)} title="Drag to make the lane taller or shorter for editing the automation (double-click: the standard height)"><i /></div>}
@@ -818,7 +964,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
                 </button>))}
             </div>
             <div className="tl-grid" style={{ top: RULER_H, '--s': `${pps}px`, '--t': `${pps * 10}px`, '--sec': pps >= 6 ? 1 : 0 } as React.CSSProperties} />
-            {lanes.map((l, i) => <div key={l.id} className={'tl-lane' + (silent.has(l.id) ? ' silent' : '')} style={{ top: laneTop[i], height: laneH[i] }} />)}
+            {lanes.map((l, i) => <div key={l.id} className={'tl-lane' + (silent.has(l.id) ? ' silent' : '') + (l.id === laneOn ? ' on' : '')} style={{ top: laneTop[i], height: laneH[i] }} />)}
             {clipping.map((r) => <div key={r.startMs} className="tl-clip-region" title="The lanes together may reach the red zone here" style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)), top: RULER_H, bottom: 0 }} />)}
             {scene.cues.map((c) => {
               const li = lanes.findIndex((l) => l.id === c.laneId);
@@ -837,7 +983,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               if (li < 0 || !k) return null;
               return (
                 <AudioPanel onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                  <div className="tl-ap-head"><b>Audio settings</b><span className="tl-ap-right"><button className="tl-ap-done" onClick={() => onAudioEdit(null)}>Done</button>
+                  <div className="tl-ap-head"><b>Audio settings</b><span className="tl-ap-right"><button className="tl-ap-done" onClick={endEdit}>Done</button>
                     <InfoTip label="How to edit the envelope">Showing the {ENVELOPE_NAME[audioEdit!.kind].toLowerCase()} envelope.<br />Double-click the cue to add a point,<br />drag a point to move it,<br />double-click a point to remove it.<br />A click moves the playhead.</InfoTip></span></div>
                   <AudioSliders clip={k} run={(m, u, b) => void runOnCue(m, u, b)} env={audioEdit!.kind} onEnv={(kind) => onAudioEdit({ cueId: editCue.id, kind })} />
                 </AudioPanel>);
@@ -947,26 +1093,49 @@ export const laneGains = (content: SegmentContent, laneId: string): number[] => 
 
 const levelText = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
 
+type LaneRun = (method: string, url: string, body?: unknown) => unknown; // a promise when it can be waited for
 /**
  * The lane level slider (Bible, decision log 2026-11-20): it shows the median level of the lane's takes; letting it go moves
  * the level of every take on the lane by the same number of dB, so the lane gets louder or quieter as a whole. Used in the
  * timeline's lane popover and in the phone's lane panel.
  */
-export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: (method: string, url: string, body?: unknown) => void; label?: ReactNode }) {
+export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: LaneRun; label?: ReactNode }) {
   const median = medianOf(laneGains(content, lane.id));
   const [value, setValue] = useState(median ?? 0);
-  useEffect(() => setValue(median ?? 0), [median]);
-  const commit = (v: number) => {
+  // What was asked for, what the server has, and whether a change is on its way: changes go one after another, each from
+  // where the last one left off, so a held key moves the lane step by step without counting a step twice.
+  const now = useRef({ wanted: median ?? 0, sent: median ?? 0, busy: false });
+  useEffect(() => { if (!now.current.busy) { now.current.wanted = now.current.sent = median ?? 0; setValue(median ?? 0); } }, [median]);
+  const medianRef = useRef(median); medianRef.current = median;
+  const commit = async (v: number) => {
+    const s = now.current;
     if (median === null) return;
-    const deltaDb = Math.round((v - median) * 100) / 100;
-    if (deltaDb !== 0) run('POST', `/api/lanes/${lane.id}/level`, { deltaDb });
+    s.wanted = v;
+    if (s.busy) return;
+    s.busy = true;
+    while (Math.abs(s.wanted - s.sent) >= 0.005) {
+      const to = s.wanted;
+      await run('POST', `/api/lanes/${lane.id}/level`, { deltaDb: Math.round((to - s.sent) * 100) / 100 });
+      s.sent = to;
+    }
+    s.busy = false;
+    // Where the lane really is now: a take at the end of its range stays there, and a change may have failed.
+    setTimeout(() => { if (!s.busy) { s.wanted = s.sent = medianRef.current ?? 0; setValue(s.sent); } }, 0);
+  };
+  /** The arrows, + and −: a step, heard and seen on the lane at once. */
+  const step = (e: React.KeyboardEvent) => {
+    const by = e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === '+' || e.key === '=' ? 0.5 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === '-' ? -0.5 : 0;
+    if (!by || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    const v = Math.max(LEVEL_MIN_DB, Math.min(LEVEL_MAX_DB, Math.round((now.current.wanted + by) * 100) / 100));
+    setValue(v); void commit(v);
   };
   return (
     <div className="as-row lane">
       <span className="as-name" title="The middle level of the lane's takes">{label}</span>
-      <Slider min={LEVEL_MIN_DB} max={LEVEL_MAX_DB} step={0.5} value={value} disabled={readOnly || median === null} aria-label={`Level of ${lane.title}`}
+      <Slider min={LEVEL_MIN_DB} max={LEVEL_MAX_DB} step={0.5} value={value} disabled={readOnly || median === null} aria-label={`Level of ${lane.title}`} onKeyDown={step}
         onChange={(e) => setValue(Number(e.target.value))}
-        onPointerUp={(e) => commit(Number(e.currentTarget.value))} onKeyUp={(e) => commit(Number(e.currentTarget.value))} />
+        onPointerUp={(e) => void commit(Number(e.currentTarget.value))} onKeyUp={(e) => { if (/^(Home|End|Page)/.test(e.key)) void commit(Number(e.currentTarget.value)); }} />
       <output>{median === null ? '—' : levelText(value)}</output>
     </div>
   );
@@ -984,25 +1153,35 @@ function LaneMuteSolo({ lane, readOnly, run }: { lane: Lane; readOnly: boolean; 
     </span>);
 }
 
-function LaneLevel({ lane, content, readOnly, run, onBalance, onDuck }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: (method: string, url: string, body?: unknown) => void; onBalance: () => void; onDuck: () => void }) {
+function LaneLevel({ lane, content, readOnly, run, ask, onEscape, onBalance, onDuck }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: LaneRun;
+  /** Changes when the keyboard asks for the slider. */
+  ask: number; onEscape: () => void; onBalance: () => void; onDuck: () => void }) {
   const gains = laneGains(content, lane.id);
   const median = medianOf(gains);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const pop = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const open = () => { const r = opener.current!.getBoundingClientRect(); setAt({ x: r.right + 6, y: r.top }); };
   useKeepInView(pop);
+  useEffect(() => {
+    if (!ask) return;
+    open();
+    const t = setTimeout(() => pop.current?.querySelector<HTMLInputElement>('input[type=range]')?.focus({ preventScroll: true }), 30);
+    return () => clearTimeout(t);
+  }, [ask]);
   useEffect(() => {
     if (!at) return;
     const away = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node)) setAt(null); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAt(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setAt(null); onEscape(); } };
     window.addEventListener('pointerdown', away, true); window.addEventListener('keydown', esc);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc); };
   }, [at]);
   const none = median === null;
   return (
     <>
-      <button type="button" className={'tl-lane-level' + (at ? ' on' : '')} disabled={none} data-testid="lane-level"
+      <button type="button" ref={opener} className={'tl-lane-level' + (at ? ' on' : '')} disabled={none} data-testid="lane-level"
         title={none ? 'No takes on this lane yet' : `Lane level: ${levelText(median)} (the middle level of its takes)`} aria-label="Lane level"
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.right + 6, y: r.top }); }}>
+        onClick={() => { if (at) setAt(null); else open(); }}>
         <LaneLevelIcon />
       </button>
       {at && !none && createPortal(

@@ -64,7 +64,9 @@ export function PathBar({ candidates, label }: { candidates: string[][]; label: 
 }
 
 /** The one navigation bar of the Script View: position at the left, controls in the centre, clock and Follow at the right. */
-export function NavBar({ store, lib, libInfo, story, follow, onFollow, autoNext, onAutoNext, windowFollows, onWindowFollows, editing, timeline, mobile }: {
+export function NavBar({ store, lib, onLeaveSound, libInfo, story, follow, onFollow, autoNext, onAutoNext, windowFollows, onWindowFollows, editing, timeline, mobile }: {
+  /** Closes the library sound and goes back to where it was played from. */
+  onLeaveSound: () => void;
   store: PlaybackStore; story: Story; follow: boolean; onFollow: (v: boolean) => void; editing: boolean;
   /** Playback menu: the script follows the playhead; playback moves on to the next scene when one ends; the timeline window follows the playhead. */
   autoNext: boolean; onAutoNext: (v: boolean) => void; windowFollows: boolean; onWindowFollows: (v: boolean) => void;
@@ -167,7 +169,7 @@ export function NavBar({ store, lib, libInfo, story, follow, onFollow, autoNext,
               </svg>
             </button>)}
           {libOn && (
-            <button type="button" className="lib-return" aria-label="Return to script" title="Return to script" onClick={() => lib.close()}>
+            <button type="button" className="lib-return" aria-label="Return" title={mobile ? 'Return' : 'Return (Esc)'} onClick={onLeaveSound}>
               <Icon>{ICONS.back}</Icon>
             </button>)}
         </div>

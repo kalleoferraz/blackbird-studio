@@ -31,7 +31,9 @@ const MODE_ICONS = { formatted: icon('M4 5h10M4 11h16M4 15h16M4 19h11'), markdow
 /** What the text on screen cites, links to and has as headings. */
 export interface LiveText { docId: string; keys: string[]; headings: string[]; links: DocumentLink[] }
 
-export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus, groups, readOnly, notes, story, onGroups, onOpenDocument, spot, onSaved, onLive, onDirty }: {
+export function DocumentView({ viewId, projectId, docId, active, hotkeys, style, onFocus, groups, readOnly, notes, story, onGroups, onOpenDocument, spot, onSaved, onLive, onDirty }: {
+  /** The view's id in the header, to find it on the page. */
+  viewId: string;
   projectId: string; docId: string; groups: DocGroup[]; readOnly: boolean; notes: NoteItem[]; story: Story;
   onGroups: (g: DocGroup[]) => void; onOpenDocument: (id: string, at?: DocSpot) => void; onSaved: () => void;
   /** Told as the text changes; null when the document's view is closed. */
@@ -256,10 +258,10 @@ export function DocumentView({ projectId, docId, active, hotkeys, style, onFocus
     else window.open(href, '_blank', 'noopener');
   };
 
-  if (!doc) return <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}><p className="muted">{error ? 'This document could not be loaded.' : 'Loading…'}</p><Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
+  if (!doc) return <main data-view-id={viewId} className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}><p className="muted">{error ? 'This document could not be loaded.' : 'Loading…'}</p><Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
 
   return (
-    <main className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
+    <main data-view-id={viewId} className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
       <div className={'doc' + (outline.length ? ' has-outline' : '')}>
         <div className="doc-grid">
         <div className="doc-head">

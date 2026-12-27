@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activate, addScript, applyAddress, canAddScript, canMove, cutsIn, closeTabs, fitTabs, groupsOf, joinGroups, moveDivider, moveTab, neighbourId, onlyAction, readViews, scriptTab, shownIn, splitAt, switchStep, type Views } from '../web/src/tabs.ts';
+import { activate, addScript, applyAddress, canAddScript, canMove, cutsIn, closeTabs, fitTabs, groupsOf, joinGroups, moveDivider, moveTab, neighbourId, onlyAction, readViews, scriptTab, shownIn, splitAt, type Views } from '../web/src/tabs.ts';
 
 const one: Views = { tabs: [{ id: 'a', kind: 'script', segmentId: 's1' }], active: 'a', lastScript: 'a' };
 
@@ -25,16 +25,10 @@ test('closing keeps one script view and moves to a neighbour', () => {
   assert.equal(closeTabs(activate(three, 'b'), ['b']).active, 'd');
 });
 
-test('the shortcut goes round the views', () => {
+test('Tab goes round the views', () => {
   const two = applyAddress(one, undefined, 'd1');
   assert.equal(neighbourId(two, 1), 'a');
   assert.equal(neighbourId(two, -1), 'a');
-  const key = { code: 'Tab', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false };
-  assert.equal(switchStep(key, true), 1);
-  assert.equal(switchStep({ ...key, shiftKey: true }, true), -1);
-  assert.equal(switchStep(key, false), 0);
-  assert.equal(switchStep({ ...key, code: 'KeyQ' }, false), 1);
-  assert.equal(switchStep({ ...key, ctrlKey: true }, true), 0);
 });
 
 test('unusable saved views give one script view', () => {

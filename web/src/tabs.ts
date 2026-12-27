@@ -216,12 +216,6 @@ export function readViews(raw: string | null): SavedViews {
   } catch { return fresh; }
 }
 
-/** The shortcut that goes to the next view (Shift: the one before). Browsers keep Ctrl+Tab for their own tabs. */
-export function switchStep(e: { code: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, mac: boolean): 1 | -1 | 0 {
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== (mac ? 'Tab' : 'KeyQ')) return 0;
-  return e.shiftKey ? -1 : 1;
-}
-
 /** The widths of side by side columns after the divider before column `at` is moved by `dx`: none gets under `least`. */
 export function moveDivider(widths: readonly number[], at: number, dx: number, least: number): number[] {
   const left = widths[at - 1]!, right = widths[at]!;

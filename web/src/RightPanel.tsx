@@ -175,7 +175,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, transl
   );
 }
 
-export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, onOpenPart, onIntegrations, mobileTab, libFocus, onLibFocused, folded, onFold, edition }: {
+export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, onOpenPart, onIntegrations, mobileTab, libFocus, onLibFocused, folded, onFold, edition, go }: {
   projectId: string; meId: string; characters: Character[]; readOnly: boolean;
   /** The characters speaking in the scene under the playhead, with their number of cues there; null when no scene is there. */
   sceneCast?: Map<string, number> | null;
@@ -192,6 +192,8 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   mobileTab?: RightTab;
   /** A file to show in the Library tab. */
   libFocus: LibFocus | null; onLibFocused: () => void;
+  /** A tab the keyboard goes to; n makes going twice to the same one count. */
+  go?: { tab: RightTab; n: number } | null;
   /** Folded to a strip of icons; no `onFold`, no folding. */
   folded?: boolean; onFold?: (folded: boolean) => void;
 }) {
@@ -231,11 +233,12 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   // A cue's notes icon or a Library badge asks for the Notes tab.
   useEffect(() => { if (noteRequest && !mobileTab) { setTab('notes'); onFold?.(false); } }, [noteRequest?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (libFocus && !mobileTab) { setTab('library'); onFold?.(false); } }, [libFocus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (go && !mobileTab) { setTab(go.tab); onFold?.(false); } }, [go?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs: PanelTab<typeof tab>[] = [
     ...(assists ? [{ id: 'assistants' as const, name: 'Assistants', icon: <AssistantIcon />, mark: ai.unread > 0 && <span className="ai-new-dot" title={`${ai.unread} thread${ai.unread === 1 ? '' : 's'} with something new`} /> }] : []),
     { id: 'characters', name: 'Characters', icon: <PersonIcon /> }, { id: 'flagged', name: 'Flagged', icon: <FlagIcon /> }, { id: 'library', name: 'Library', icon: <FolderIcon /> }, { id: 'notes', name: 'Notes', icon: <NoteIcon /> }];
   return (
-    <aside className={'right' + (folded ? ' folded' : '') + (tab === 'assistants' ? ' fills' : '')}>
+    <aside className={'right' + (folded ? ' folded' : '') + (tab === 'assistants' ? ' fills' : '')} data-tab={tab}>
       {folded && (
         <div className="panel-strip">
           <button type="button" className="fold" aria-label="Expand the right panel" title="Expand" onClick={() => onFold?.(false)}><ChevronIcon /></button>

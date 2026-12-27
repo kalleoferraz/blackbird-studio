@@ -1377,6 +1377,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 
 /* Characters tab: the filter above the grid (RightPanel.tsx). */
 .char-filter { display: flex; align-items: center; gap: 7px; margin: 0 0 12px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.char-filter input[type=checkbox] { width: auto; flex: none; margin: 0; accent-color: var(--primary); }
 
 /* The Trash, the last section of the Library */
 .lib-section-head .bin-icon { color: var(--muted); flex: none; }
@@ -1594,3 +1595,16 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 .previous-versions { margin: 0 0 14px; } .previous-versions ul { display: grid; gap: 6px; max-height: 38vh; overflow: auto; margin: 6px 0 0; padding: 0; list-style: none; } .previous-versions li { padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; } .previous-versions li > .muted { display: block; margin-top: 2px; } .previous-versions mark { background: color-mix(in srgb, var(--primary) 32%, transparent); color: inherit; border-radius: 3px; }
 .ai-mark-pop { position: fixed; z-index: 90; pointer-events: none; display: grid; gap: 4px; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); font-size: 13px; line-height: 1.45; }
 .ai-mark-pop p { margin: 0; overflow-wrap: anywhere; } .ai-mark-pop .ai-pop-long { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; } .ai-mark-pop .accepted { color: #3ddc6a; } .ai-mark-pop .rejected { color: var(--danger); }
+
+/* The keyboard (web/src/keys): the part of the page it is in, and the row or control it is on. */
+.story:focus, .right:focus, .timeline:focus, .center-col:focus { outline: 0; }
+.script[data-keys="index"] .story, .script[data-keys="documents"] .story, .script[data-keys="script"] .centre,
+.script:is([data-keys="assistants"], [data-keys="characters"], [data-keys="flagged"], [data-keys="library"], [data-keys="notes"]) .right { outline: 1px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: -1px; }
+.row-item:focus, .tree-row:focus, .note-node-row:focus, .note-thread:focus, .char-card:focus, .lib-section-head:focus, .lib-character > summary:focus, .char-editor > :focus { outline: 0; }
+.script[data-keys] :is(.row-item, .tree-row, .note-node-row, .note-thread, .review-entry, .char-card, .lib-section-head, .lib-character > summary, .char-editor > .card, .char-editor > .char-files):focus,
+.script[data-keys] .right :is(button, input, select):focus { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 6px; }
+.script[data-keys] :is(.row-item, .tree-row, .note-node-row):focus { background: rgba(239,155,11,.14); }
+/* Its own children would cover an outline. */
+.script[data-keys="timeline"] .timeline::after { content: ""; position: absolute; inset: 0; z-index: 20; border: 1px solid color-mix(in srgb, var(--primary) 60%, transparent); pointer-events: none; }
+.menu .menu-item:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
+.tl-lane.on { background: rgba(239,155,11,.12); } .tl-label.on { background: rgba(239,155,11,.18); color: var(--text); }

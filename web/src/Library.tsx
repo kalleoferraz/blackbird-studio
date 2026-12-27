@@ -236,7 +236,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
     return (
       <div key={f.path || 'root'}>
         {!hideRow && (
-        <div className={'tree-row' + (dropOn === f.path ? ' drop' : '')} style={{ paddingLeft: depth * 14 }}
+        <div className={'tree-row' + (dropOn === f.path ? ' drop' : '')} data-level={depth} data-open={isOpen} data-root={isRoot || undefined} style={{ paddingLeft: depth * 14 }}
           onDragOver={(e) => { if (!readOnly && f.writable) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = e.dataTransfer.types.includes(MOVE_TYPE) ? 'move' : 'copy'; setDropOn(f.path); } }}
           onDragLeave={() => setDropOn(null)}
           onDrop={(e) => {
@@ -269,7 +269,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
             {hideRow && !l.folders.length && !l.files.length && <div className="lib-empty">Nothing here yet.</div>}
             {l.folders.filter((c) => !(f.path === '' && hideTop?.some((h) => h.toLowerCase() === c.name.toLowerCase()))).map((c) => renderFolder(c, depth + 1))}
             {l.files.map((file) => (
-              <div key={file.id} className={'tree-row' + (marked === file.id ? ' marked' : '')} ref={marked === file.id ? showRow : undefined} style={{ paddingLeft: (depth + 1) * 14 }}
+              <div key={file.id} className={'tree-row' + (marked === file.id ? ' marked' : '')} data-level={depth + 1} data-asset={file.id} ref={marked === file.id ? showRow : undefined} style={{ paddingLeft: (depth + 1) * 14 }}
                 onPointerDown={() => setMarked(null)}
                 draggable={!readOnly && l.writable && !file.pointer}
                 onDragStart={(e) => { e.dataTransfer.setData(MOVE_TYPE, JSON.stringify({ id: file.id, folder: l.folder })); e.dataTransfer.effectAllowed = 'move'; }}>

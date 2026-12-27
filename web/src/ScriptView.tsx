@@ -21,7 +21,7 @@ import { FlagIcon } from './Flagged.tsx';
 import { PanelTabs } from './PanelTabs.tsx';
 import { PlaceholderContext } from './characterArt.tsx';
 import { AiContext, PickBar, useAiThreads } from './aiThreads.tsx';
-import { RightPanel, type CharacterDialogState } from './RightPanel.tsx';
+import { RightPanel, type CharacterDialogState, type RightTab } from './RightPanel.tsx';
 import { ShowFileContext, type FileRef } from './TakeInfo.tsx';
 import type { LibFocus } from './Library.tsx';
 import { ago, cueCountOrder, inOrder } from './format.ts';
@@ -40,11 +40,13 @@ import { Timeline } from './Timeline.tsx';
 import { MobileLanesPanel } from './MobileLanes.tsx';
 import { Playbacks } from './playbacks.ts';
 import { ViewTabs } from './ViewTabs.tsx';
-import { activate, activeTab, addScript, applyAddress, canAddScript, closeTabs, groupOf, groupsOf, hashOf, joinGroups, MIN_COLUMN, moveDivider, moveTab, neighbourId, newTabId, patchScript, readViews, scriptTab, shownIn, splitAt, switchStep, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
+import { activate, activeTab, addScript, applyAddress, canAddScript, closeTabs, groupOf, groupsOf, hashOf, joinGroups, MIN_COLUMN, moveDivider, moveTab, neighbourId, newTabId, patchScript, readViews, scriptTab, shownIn, splitAt, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
 import { LibPlayContext, LibraryPlayer, type LibTrack } from './libplayer.ts';
 import { FileInfoPanel } from './Library.tsx';
 import { IntegrationsDialog } from './Integrations.tsx';
 import { ContentSink } from './contentSink.ts';
+import { currentSection, useKeyboard } from './keys/useKeyboard.ts';
+import type { Section } from './keys/moves.ts';
 
 /** The width of a folded side panel. */
 const STRIP = 44;
@@ -506,29 +508,20 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     if (scrolls.current[from.id] !== undefined) scrolls.current[id] = scrolls.current[from.id]!;
     switchTo(id, addScript(viewsRef.current, copy));
   };
-  // Option+Tab (Alt+Q elsewhere than on a Mac) goes to the next view, with Shift to the one before.
-  useEffect(() => {
-    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-    const key = (e: KeyboardEvent) => {
-      const step = switchStep(e, mac);
-      if (!step) return;
-      e.preventDefault(); e.stopPropagation();
-      if (!document.querySelector('.backdrop')) switchRef.current(neighbourId(viewsRef.current, step));
-    };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, []);
-
   // A sound played from the Library: the bar takes the library layout, and the script waits where it was until "Return to script".
   const [lib] = useState(() => new LibraryPlayer());
   useEffect(() => () => lib.dispose(), [lib]);
   const libTrack = useSyncExternalStore(lib.subscribe, () => lib.track);
   const [libInfo, setLibInfo] = useState(false);
   useEffect(() => { if (!libTrack) setLibInfo(false); }, [libTrack]);
+  // The panel the sound was played from: "Return" (Esc) goes back to its file there.
+  const soundFrom = useRef<'library' | 'characters' | null>(null);
   // A document in front does not stop the script: what is playing goes on, and the bar stays.
   const playLib = useCallback((t: LibTrack, startFrac?: number) => {
     if (playback.rec) { setError('Stop the recording first.'); return; } // the sound would go into the microphone
     playbacks.pauseAll();
+    const from = currentSection();
+    soundFrom.current = from === 'library' || from === 'characters' ? from : null;
     lib.play(t, startFrac);
   }, [playback, playbacks, lib]);
   const [follow, setFollow] = useLocalState('rs.follow', true);
@@ -668,6 +661,38 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       }).catch(() => undefined);
     }
   };
+  // The keyboard goes from part to part of the page (desktop). A panel on the right is asked for as a note or a file is.
+  const timelineOn = !!content && project?.type !== 'textbook' && fullTimeline && !covered;
+  const [rightGo, setRightGo] = useState<{ tab: RightTab; n: number } | null>(null);
+  const keyboardTo = useKeyboard({
+    enabled: !isMobile,
+    timeline: timelineOn,
+    busy: () => !!playbackNow.current.rec || !!capture.target,
+    there: (s) => (s === 'timeline' ? timelineOn : s === 'assistants' ? perms.can('assistants.use') : true),
+    show: (s: Section) => {
+      if (s === 'index' || s === 'documents') { setLeftTab(s === 'index' ? 'script' : 'documents'); setLeftFolded(false); }
+      else if (s === 'assistants' || s === 'characters' || s === 'flagged' || s === 'library' || s === 'notes') setRightGo({ tab: s, n: Date.now() });
+    },
+    switchView: (step) => { const to = neighbourId(viewsRef.current, step); if (to !== viewsRef.current.active) switchRef.current(to); },
+    store: () => (lib.track || activeTab(viewsRef.current).kind !== 'script' ? null : playbackNow.current),
+    viewId: () => viewsRef.current.active,
+    leaveSound: () => leaveSound(),
+  });
+  // Opening the timeline takes the keyboard into it (not when it was open already, as when the page loads or a document leaves the front).
+  const tlWasOpen = useRef(tlOpen);
+  useEffect(() => {
+    const opened = tlOpen && !tlWasOpen.current;
+    tlWasOpen.current = tlOpen;
+    if (opened && timelineOn && !isMobile) keyboardTo('timeline');
+  }, [tlOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const leaveSound = () => {
+    const file = lib.track, from = soundFrom.current;
+    if (!file) return false;
+    lib.close();
+    if (from && !isMobile) keyboardTo(from, file.id);
+    return true;
+  };
+
   const undoTools = viewOnly ? null : (
     <UndoButtons projectId={projectId} editionId={editionNow ?? null} onDone={undone} onError={setError}
       blocked={!online ? 'Undo and redo need a connection.' : waitingOps.length ? 'Undo and redo wait until the offline edits are sent.' : recNow ? 'Stop the recording first.' : editing ? 'Save or discard the text you are editing first.' : null} />);
@@ -829,7 +854,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
               onNewCharacter={(then) => { if (isMobile) showView('characters'); openEditor({ then }); }}
               onOpenCharacter={readOnly ? undefined : (c) => { if (isMobile) showView('characters'); openEditor({ character: c }); }} />
           ) : visitedDocs.current.has(t.docId) && (
-            <DocumentView key={t.id} projectId={projectId} docId={t.docId} active={visible.has(t.id)}
+            <DocumentView key={t.id} viewId={t.id} projectId={projectId} docId={t.docId} active={visible.has(t.id)}
               hotkeys={visible.has(t.id) && (t.id === views.active || shownTab.kind !== 'doc')}
               style={columnStyle(t)} onFocus={() => focusView(t.id)}
               groups={documents} readOnly={!perms.can('documents.edit')} notes={notes} story={story} onGroups={setDocuments} onOpenDocument={openDocument}
@@ -843,18 +868,18 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           editor={dialog} allCharacters={characters}
           onCloseEditor={() => closeEditor(!!dialog?.then)}
           onEditorSaved={() => { void loadCharacters(); void loadNotes(); reloadSegments(); }}
-          folded={foldRight} onFold={isMobile ? undefined : setRightFolded}
+          go={rightGo} folded={foldRight} onFold={isMobile ? undefined : setRightFolded}
           notes={notes} story={story} noteFocus={shownFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
           onOpenPart={(p) => { if (p.cueId) showCue({ segmentId: p.segmentId, cueId: p.cueId }, p.stay); else { showView('script'); openSegment(p.segmentId); } }} onIntegrations={() => setIntegrations(true)}
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
           mobileTab={isMobile && (mview === 'assistants' || mview === 'characters' || mview === 'flagged' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>
-      {content && project.type !== 'textbook' && fullTimeline && transport && <Timeline key={views.lastScript} windowFollows={windowFollows} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
+      {content && timelineOn && <Timeline key={views.lastScript} windowFollows={windowFollows} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
       {libTrack && libInfo && <FileInfoPanel file={libTrack} notes={notes} onClose={() => setLibInfo(false)} onError={setError}
         onOpenCue={(c) => { lib.close(); showCue(c); }} onShowNote={() => notesInfo.show({ assetId: libTrack.id })} />}
       {content && !docId && isMobile && !landscape && tlOpen && !audioEdit && project.type !== 'textbook' && staff && <MobileLanesPanel content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} onClose={() => setTlOpen(false)} />}
       {content && !docId && isMobile && audioEdit && !fullTimeline && <MobileAudioPanel content={content} edit={audioEdit} onEdit={setAudioEdit} onContent={onContent} onError={setError} onClose={() => setAudioEdit(null)} />}
-      <NavBar store={playback} lib={lib} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} autoNext={autoNext} onAutoNext={setAutoNext} windowFollows={windowFollows} onWindowFollows={setWindowFollows} editing={editing} mobile={isMobile}
+      <NavBar store={playback} lib={lib} onLeaveSound={leaveSound} libInfo={{ open: libInfo, onToggle: () => setLibInfo((v) => !v) }} story={story} follow={follow} onFollow={setFollow} autoNext={autoNext} onAutoNext={setAutoNext} windowFollows={windowFollows} onWindowFollows={setWindowFollows} editing={editing} mobile={isMobile}
         timeline={project.type !== 'textbook' ? { open: tlOpen, onToggle: () => setTlOpen(!tlOpen) } : undefined} />
       {addNote && <AddNoteDialog projectId={projectId} target={addNote.target} label={addNote.label} onClose={() => setAddNote(null)}
         onSaved={() => { void loadNotes(); void loadProject(); }} />}

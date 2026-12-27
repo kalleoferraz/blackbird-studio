@@ -251,7 +251,7 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
       <div className="notes-body">
         <div className="note-group">
           <div className="note-node-row group" data-note-node="project">
-            <button className="caret" onClick={() => toggle('project')} aria-label="Toggle">{projectOpen ? '▾' : '▸'}</button>
+            <button className="caret" onClick={() => toggle('project')} aria-label="Toggle" aria-expanded={projectOpen}>{projectOpen ? '▾' : '▸'}</button>
             <button className="note-title" onClick={() => toggle('project')}>Media project</button>
             {projectTotal > 0 && <span className="note-count">{projectTotal}</span>}
           </div>
@@ -260,7 +260,7 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
             {projectTotal === 0 && <p className="muted small note-empty">No notes on the media project.</p>}
           </div>}
           <div className={'note-node-row group' + (onScript && !scriptOpen ? ' here' : '')} data-note-node="script">
-            <button className="caret" onClick={() => toggle('script')} aria-label="Toggle">{scriptOpen ? '▾' : '▸'}</button>
+            <button className="caret" onClick={() => toggle('script')} aria-label="Toggle" aria-expanded={scriptOpen}>{scriptOpen ? '▾' : '▸'}</button>
             <button className="note-title" onClick={() => toggle('script')}>Script</button>
             {scriptTotal > 0 && <span className="note-count">{scriptTotal}</span>}
           </div>
@@ -269,7 +269,7 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
             {script.length === 0 && <p className="muted small note-empty">No notes in the script.</p>}
           </div>}
           <div className={'note-node-row group' + (onDocument && !documentsOpen ? ' here' : '')} data-note-node="documents">
-            <button className="caret" onClick={() => toggle('documents')} aria-label="Toggle">{documentsOpen ? '▾' : '▸'}</button>
+            <button className="caret" onClick={() => toggle('documents')} aria-label="Toggle" aria-expanded={documentsOpen}>{documentsOpen ? '▾' : '▸'}</button>
             <button className="note-title" onClick={() => toggle('documents')}>Documents</button>
             {documentsTotal > 0 && <span className="note-count">{documentsTotal}</span>}
           </div>
@@ -278,7 +278,7 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
             {documents.length === 0 && <p className="muted small note-empty">Nothing on documents yet.</p>}
           </div>}
           <div className="note-node-row group" data-note-node="characters">
-            <button className="caret" onClick={() => toggle('characters')} aria-label="Toggle">{charactersOpen ? '▾' : '▸'}</button>
+            <button className="caret" onClick={() => toggle('characters')} aria-label="Toggle" aria-expanded={charactersOpen}>{charactersOpen ? '▾' : '▸'}</button>
             <button className="note-title" onClick={() => toggle('characters')}>Characters</button>
             {charactersTotal > 0 && <span className="note-count">{charactersTotal}</span>}
           </div>
@@ -287,7 +287,7 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
             {characters.length === 0 && <p className="muted small note-empty">No notes on characters.</p>}
           </div>}
           <div className="note-node-row group" data-note-node="library">
-            <button className="caret" onClick={() => toggle('library')} aria-label="Toggle">{libraryOpen ? '▾' : '▸'}</button>
+            <button className="caret" onClick={() => toggle('library')} aria-label="Toggle" aria-expanded={libraryOpen}>{libraryOpen ? '▾' : '▸'}</button>
             <button className="note-title" onClick={() => toggle('library')}>Library files</button>
             {libraryTotal > 0 && <span className="note-count">{libraryTotal}</span>}
           </div>
@@ -314,7 +314,7 @@ function NodeView({ node, depth, ctx }: { node: TNode; depth: number; ctx: Ctx }
   return (
     <div className={'note-node' + (node.onPath ? ' on-path' : '') + (here ? ' here' : '')}>
       <div className="note-node-row" style={{ paddingLeft: depth * 12 }} data-note-node={end.key} data-note-above={above.join(' ') || undefined}>
-        <button className="caret" onClick={flip} aria-label="Toggle">{isOpen ? '▾' : '▸'}</button>
+        <button className="caret" onClick={flip} aria-label="Toggle" aria-expanded={isOpen}>{isOpen ? '▾' : '▸'}</button>
         <button className="note-title" onClick={flip}>
           {chain.map((n, i) => <Fragment key={n.key}>{i > 0 && <span className="sep" aria-hidden="true"> ▸ </span>}{n.title}</Fragment>)}
         </button>
