@@ -51,7 +51,7 @@ export class GitHubVersionStore implements VersionStore {
   }
 
   /** Checks that the token reaches the repository, can write to it, and that the branch exists. */
-  async check(): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  async check(): Promise<{ ok: true; message: string } | { ok: false; message: string; /** GitHub could not say: nothing is known to be wrong with the settings. */ unsure?: true }> {
     const { owner, repo } = this;
     try {
       const r = (await this.octokit.rest.repos.get({ owner, repo })).data;
@@ -63,7 +63,7 @@ export class GitHubVersionStore implements VersionStore {
       const status = e?.status;
       if (status === 401) return { ok: false, message: 'GitHub does not accept the token (wrong or expired).' };
       if (status === 404) return { ok: false, message: `GitHub cannot find ${owner}/${repo} with this token: the name is wrong, or the token has no access to this repository, or the branch does not exist.` };
-      return { ok: false, message: `GitHub answered: ${e?.message ?? 'an error'}` };
+      return { ok: false, unsure: true, message: `GitHub answered: ${e?.message ?? 'an error'}` };
     }
   }
 

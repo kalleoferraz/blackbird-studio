@@ -1,4 +1,4 @@
-import type { Currency, LlmProviderId, Usage } from '../shared/llm.js';
+import type { Credit, Currency, LlmProviderId, Usage } from '../shared/llm.js';
 
 /**
  * One way to talk to every AI provider (Bible, decision log 2026-12-25). Each adapter translates this to its provider's
@@ -61,6 +61,8 @@ export interface Answer {
 export interface LlmClient {
   /** Throws an HttpError when the key does not work. Costs nothing. */
   check(): Promise<void>;
+  /** What is left to spend; missing where the provider does not tell it to a key. Costs nothing. */
+  credit?(): Promise<Credit>;
   ask(request: AskRequest): Promise<Answer>;
   /** The size of a prompt in tokens; null when the provider cannot count. Costs nothing. */
   count(request: Pick<AskRequest, 'model' | 'system' | 'turns' | 'tools'>): Promise<number | null>;

@@ -22,6 +22,13 @@ export const PageIcon = () => (
 export const IndexIcon = () => (
   <Flat name="flat-icon"><circle cx="3.700" cy="4.600" r="1.900" /><rect x="7.500" y="3.200" width="14.500" height="2.800" rx="1.400" /><circle cx="8.200" cy="12" r="1.900" /><rect x="12" y="10.600" width="10" height="2.800" rx="1.400" /><circle cx="8.200" cy="19.400" r="1.900" /><rect x="12" y="18" width="10" height="2.800" rx="1.400" /></Flat>
 );
+/** A set of keys: two of them on a ring. */
+export const KeysIcon = () => (
+  <Flat name="flat-icon">
+    <circle cx="7" cy="7" r="5.200" fill="none" stroke="currentColor" strokeWidth="1.600" />
+    {['translate(7.500 9.500) scale(.85)', 'translate(10 7.500) rotate(-62) scale(.85)'].map((at) => <path key={at} transform={at} fillRule="evenodd" d="M0-4.400a4.400 4.400 0 0 1 1.100 8.660V9.200H4v2H1.100v2.300h3.500v2h-5.700V4.260A4.400 4.400 0 0 1 0-4.400zM0-2.200a2.200 2.200 0 1 0 0 4.400a2.200 2.200 0 0 0 0-4.400z" />)}
+  </Flat>
+);
 export const PersonIcon = () => (
   <Flat name="flat-icon"><circle cx="12" cy="7.5" r="5" /><path d="M3 22c0-5 4-8 9-8s9 3 9 8z" /></Flat>
 );

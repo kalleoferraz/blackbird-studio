@@ -13,6 +13,8 @@ import { Admin } from './Admin.tsx';
 import { Projects } from './Projects.tsx';
 import { ProjectView } from './ProjectView.tsx';
 import { ScriptView } from './ScriptView.tsx';
+import { IntegrationsDialog } from './Integrations.tsx';
+import type { KeyCheck } from '../../src/shared/key-file.ts';
 
 export interface Route { name: 'home' | 'project' | 'script' | 'admin'; projectId?: string; segmentId?: string; docId?: string }
 
@@ -46,6 +48,16 @@ export function App() {
   useEffect(() => { setUnauthorizedHandler(() => setMe(null)); void load(); }, [load]);
   const userId = me?.user.id;
   useEffect(() => { void loadEnv(); }, [userId]);
+  // Once per load or sign-in: do the keys this person saved work? If not, or with none saved, Integrations opens by itself.
+  const [keys, setKeys] = useState<KeyCheck | null>(null);
+  const uses = !!me && !me.user.isAdmin && !me.user.mustChangePassword;
+  useEffect(() => {
+    setKeys(null);
+    if (!uses) return;
+    let on = true;
+    void api<KeyCheck>('GET', '/api/me/integrations/check').then((c) => { if (on && c.open) setKeys(c); }).catch(() => { /* offline: asked at the next load */ });
+    return () => { on = false; };
+  }, [userId, uses]);
   const shownHash = useRef(location.hash);
   useEffect(() => {
     const h = () => {
@@ -71,7 +83,7 @@ export function App() {
 
   if (me.user.isAdmin) return <Admin me={me} onLogout={logout} />;
   const signedIn: Me = me;
-  return <>{page()}<OfflinePanel /></>;
+  return <>{page()}<OfflinePanel />{keys && <IntegrationsDialog check={keys} onClose={() => { setKeys(null); window.dispatchEvent(new Event('ai-changed')); }} />}</>;
   function page() {
   if (route.name === 'script' && route.projectId) return <ScriptView key={`${route.projectId}:${chosenEdition(route.projectId) ?? ''}`} me={signedIn} projectId={route.projectId} segmentId={route.segmentId} docId={route.docId} onAccount={() => { if (mayLeave()) { unsaved.docs.clear(); setAccount(true); } }} onLogout={logout} />;
   if (route.name === 'project' && route.projectId) return <ProjectView me={signedIn} projectId={route.projectId} onLogout={logout} onAccount={() => setAccount(true)} />;

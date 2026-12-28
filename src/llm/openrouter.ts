@@ -1,5 +1,7 @@
 import { call, count0, cutOff, errorOf, events, parseArgs } from './http.js';
 import { marksOf } from './marks.js';
+import { HttpError } from '../server/http.js';
+import type { Credit } from '../shared/llm.js';
 import type { Answer, AskRequest, LlmClient, SystemPart, Turn } from './types.js';
 
 type Item = Record<string, any>;
@@ -20,6 +22,20 @@ export class OpenRouter implements LlmClient {
   private headers() { return { authorization: `Bearer ${this.key}`, 'x-title': 'Blackbird Script Studio' }; }
 
   async check(): Promise<void> { await call(HERE, `${this.url}/key`, { method: 'GET', headers: this.headers(), timeoutMs: 30_000 }); }
+
+  /** The account's balance, which OpenRouter reserves for management keys; with any other key, what the key's own limit leaves. */
+  async credit(): Promise<Credit> {
+    const read = async (path: string) => ((await (await call(HERE, this.url + path, { method: 'GET', headers: this.headers(), timeoutMs: 15_000 })).json()) as { data?: Item }).data ?? {};
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    try {
+      const d = await read('/credits'), bought = num(d.total_credits), used = num(d.total_usage);
+      if (bought !== null && used !== null) return { of: 'account', left: Math.max(0, bought - used), limit: null, resets: null };
+    } catch (e) {
+      if (!(e instanceof HttpError) || !['llm_key_invalid', 'llm_forbidden'].includes(e.code)) throw e;
+    }
+    const d = await read('/key'), left = num(d.limit_remaining);
+    return { of: 'key', left: left === null ? null : Math.max(0, left), limit: num(d.limit), resets: typeof d.limit_reset === 'string' ? d.limit_reset : null };
+  }
 
   /** OpenRouter does not count prompts. */
   async count(): Promise<null> { return null; }

@@ -3,14 +3,24 @@
  * the models and their prices; each project's owner holds the keys.
  */
 export const LLM_PROVIDERS = [
-  { id: 'anthropic', name: 'Claude (Anthropic)', keyHint: 'sk-ant-…' },
-  { id: 'openai', name: 'OpenAI', keyHint: 'sk-…' },
-  { id: 'google', name: 'Gemini (Google)', keyHint: 'AIza…' },
-  { id: 'openrouter', name: 'OpenRouter', keyHint: 'sk-or-…' },
+  { id: 'anthropic', name: 'Claude (Anthropic)', keyHint: 'sk-ant-…', billing: 'https://platform.claude.com/settings/billing' },
+  { id: 'openai', name: 'OpenAI', keyHint: 'sk-…', billing: 'https://platform.openai.com/settings/organization/billing/overview' },
+  { id: 'google', name: 'Gemini (Google)', keyHint: 'AIza…', billing: 'https://aistudio.google.com/billing' },
+  { id: 'openrouter', name: 'OpenRouter', keyHint: 'sk-or-…', billing: 'https://openrouter.ai/settings/credits' },
 ] as const;
 export type LlmProviderId = (typeof LLM_PROVIDERS)[number]['id'];
 export const isLlmProvider = (x: unknown): x is LlmProviderId => LLM_PROVIDERS.some((p) => p.id === x);
 export const llmProviderName = (id: string): string => LLM_PROVIDERS.find((p) => p.id === id)?.name ?? id;
+
+/** What is left to spend, in US dollars, where the provider tells it to a key (only OpenRouter does, 2026-12-28). */
+export interface Credit {
+  /** `account`: the whole balance. `key`: only what the key's own limit leaves, or null when it has none. */
+  of: 'account' | 'key';
+  left: number | null;
+  limit: number | null;
+  /** When the key's limit starts anew: daily, weekly, monthly or never (null). */
+  resets: string | null;
+}
 
 /** Every provider charges in US dollars (2026-12-25). Prices and runs still record it, should one ever charge otherwise. */
 export const CURRENCIES = ['USD'] as const;

@@ -5,14 +5,17 @@ import { SNAPSHOT_BRANCH, SNAPSHOT_REPO, SNAPSHOT_REPO_TOKEN, encryptSecret, put
 import { DEFAULT_API_URL } from '../shared/voice.js';
 import { llmClient } from '../llm/index.js';
 import { llmKey, llmKeyName, providersOf, setModelOff } from '../llm/settings.js';
-import { isLlmProvider } from '../shared/llm.js';
+import { LLM_PROVIDERS, isLlmProvider, type Credit, type LlmProviderId } from '../shared/llm.js';
+import { MAX_KEY_FILE, MIN_PASSPHRASE, type KeyCheck, type KeyValues } from '../shared/key-file.js';
+import { openKeys, sealKeys } from '../settings/key-file.js';
 import { GitHubVersionStore, REPO_PATTERN } from '../snapshot/version-store.js';
 import { ElevenLabs } from '../voice/elevenlabs.js';
 import { ELEVENLABS_API_KEY, ELEVENLABS_API_URL, projectVoiceConfig, voiceConfig, voiceOffReason, enterFirstPrices, setVoicePrices, voicePrices } from '../voice/settings.js';
 import { accessTo, checkId } from './access.js';
-import { authenticate } from './auth-routes.js';
+import { authenticate, confirmPassword } from './auth-routes.js';
 import { HttpError, asBody } from './http.js';
 import { listModels } from './models.js';
+import { ownsProject } from './owner.js';
 
 /**
  * An ElevenLabs address without a version. Every member can set one and the server calls it, so only ElevenLabs' own
@@ -33,6 +36,55 @@ function text(b: Record<string, unknown>, k: string, max: number): string | unde
   if (v === undefined) return undefined;
   if (typeof v !== 'string' || v.length > max) throw new HttpError(400, `invalid_${k}`, `The ${k} is not valid.`);
   return v.trim();
+}
+
+/** Everything this person has saved, with the secrets as they are. */
+async function savedKeys(userId: string) {
+  const voice = await voiceConfig(userId), snap = await snapshotSettings(userId);
+  const ai = await withDb(async (db) => { const out = []; for (const p of LLM_PROVIDERS) out.push({ ...p, ...(await llmKey(db, userId, p.id)) }); return out; });
+  return { voice, snap, ai };
+}
+
+/** How long the check after sign-in waits for a service. */
+const CHECK_MS = 12_000;
+const UNREADABLE = 'The saved key can no longer be read: enter it again.';
+
+/**
+ * Whether the saved keys work, asked once after sign-in. Only a clear refusal counts: a service that is slow, busy or down
+ * says nothing about the key, and neither does a key that may generate but not read the account.
+ */
+export async function checkKeys(userId: string): Promise<KeyCheck> {
+  const quiet: KeyCheck = { open: false, none: false, problems: [] };
+  // Whoever owns no project works with the accounts of others and needs none.
+  if (!(await withDb((db) => ownsProject(db, userId)))) return quiet;
+  const { voice, snap, ai } = await savedKeys(userId);
+  const asks: Promise<KeyCheck['problems'][number] | null>[] = [];
+  const ask = (id: KeyCheck['problems'][number]['id'], name: string, wrong: () => Promise<string | null>) => {
+    let timer: NodeJS.Timeout;
+    const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), CHECK_MS); });
+    asks.push(Promise.race([wrong().catch(() => null), late]).then((message) => { clearTimeout(timer); return message ? { id, name, message } : null; }));
+  };
+  if (voice.keyUnreadable) ask('elevenlabs', 'ElevenLabs', async () => UNREADABLE);
+  else if (voice.key) ask('elevenlabs', 'ElevenLabs', async () => {
+    try { await new ElevenLabs(voice.apiUrl, voice.key!).subscription(); return null; } catch (e) {
+      return e instanceof HttpError && e.code === 'voice_key_invalid' && e.extra?.provider !== 'missing_permissions' ? e.message : null;
+    }
+  });
+  for (const p of ai) {
+    if (p.unreadable) ask(p.id, p.name, async () => UNREADABLE);
+    else if (p.key) ask(p.id, p.name, async () => {
+      try { await llmClient(p.id, p.key!).check(); return null; } catch (e) { return e instanceof HttpError && e.code === 'llm_key_invalid' ? e.message : null; }
+    });
+  }
+  if (snap.tokenUnreadable) ask('github', 'GitHub', async () => 'The saved token can no longer be read: enter it again.');
+  else if (snap.token) ask('github', 'GitHub', async () => {
+    const m = snap.repo ? REPO_PATTERN.exec(snap.repo) : null;
+    if (!m) return 'A token is saved, but no repository.';
+    const r = await new GitHubVersionStore(m[1]!, m[2]!, snap.token!, snap.branch ?? undefined).check();
+    return r.ok || r.unsure ? null : r.message;
+  });
+  const none = !asks.length, problems = (await Promise.all(asks)).filter((p) => p !== null);
+  return { open: none || problems.length > 0, none, problems };
 }
 
 /** Each person's own integrations: snapshot repository, ElevenLabs account and AI providers. The projects they own work with them (Bible, decision log 2026-12-24 and 2026-12-25). */
@@ -161,6 +213,45 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
     const key = text(b, 'key', 500) || saved.key;
     if (!key) return { ok: false, message: saved.unreadable ? 'The saved key can no longer be read: enter it again.' : 'No API key is set.' };
     try { await llmClient(provider, key).check(); return { ok: true, message: 'The key works.' }; } catch (e) { return { ok: false, message: (e as Error).message }; }
+  });
+
+  // What is left to spend, from the providers that tell it to a key.
+  app.get('/api/me/integrations/ai/credits', auth, async (request) => {
+    const { ai } = await savedKeys(request.account!.id);
+    const credits: Partial<Record<LlmProviderId, Credit | { error: string }>> = {};
+    await Promise.all(ai.map(async (p) => {
+      const client = p.key ? llmClient(p.id, p.key) : null;
+      if (!client?.credit) return;
+      try { credits[p.id] = await client.credit(); } catch (e) { credits[p.id] = { error: (e as Error).message }; }
+    }));
+    return { credits };
+  });
+
+  // ---- All keys at once: the check after sign-in, and the key file --------------------------------------------------
+
+  app.get('/api/me/integrations/check', auth, async (request) => checkKeys(request.account!.id));
+
+  // The one way a saved key leaves the server, so it asks for the password again and answers only the encrypted file.
+  app.post('/api/me/integrations/export', write, async (request) => {
+    const b = asBody(request.body), me = request.account!.id;
+    if (typeof b.password !== 'string' || typeof b.passphrase !== 'string' || b.passphrase.length > 500) throw new HttpError(400, 'invalid_request');
+    if (b.passphrase.length < MIN_PASSPHRASE) throw new HttpError(400, 'weak_passphrase', `The passphrase needs at least ${MIN_PASSPHRASE} characters.`);
+    await confirmPassword(me, b.password);
+    const { voice, snap, ai } = await savedKeys(me), keys = ai.filter((p) => p.key);
+    if (!voice.key && !snap.token && !keys.length) throw new HttpError(400, 'nothing_to_export', 'No key is saved that could be exported.');
+    const values: KeyValues = {
+      ...(voice.key || voice.ownApiUrl ? { elevenlabs: { ...(voice.ownApiUrl ? { apiUrl: voice.ownApiUrl } : {}), ...(voice.key ? { key: voice.key } : {}) } } : {}),
+      ...(snap.token || snap.repo ? { github: { ...(snap.repo ? { repo: snap.repo } : {}), ...(snap.branch ? { branch: snap.branch } : {}), ...(snap.token ? { token: snap.token } : {}) } } : {}),
+      ...(keys.length ? { ai: Object.fromEntries(keys.map((p) => [p.id, p.key!])) } : {}),
+    };
+    return { file: await sealKeys(values, b.passphrase) };
+  });
+
+  // Opens a key file and gives its values back for the fields of the dialog. Nothing is saved here.
+  app.post('/api/me/integrations/import', { ...auth, bodyLimit: MAX_KEY_FILE + 4096 }, async (request) => {
+    const b = asBody(request.body);
+    if (typeof b.passphrase !== 'string' || !b.passphrase || b.passphrase.length > 500) throw new HttpError(400, 'invalid_passphrase', 'Enter the passphrase of the file.');
+    return { values: await openKeys(b.file, b.passphrase) };
   });
 
   // The Integrations dialog without a project (the account menu): this person's ElevenLabs plan.

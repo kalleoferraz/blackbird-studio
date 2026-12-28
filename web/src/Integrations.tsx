@@ -1,6 +1,6 @@
 // The script's Integrations dialog: one tab each for ElevenLabs, the AI providers and GitHub snapshots. The accounts are the ones
 // of the project's owner, who alone sets them (decision log 2026-12-25); from the account menu, the signed-in person's own; the speech model and output format are the media project's.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { api } from './api.ts';
 import { ago, formatDateTime } from './format.ts';
 import { Dialog, errorText, Message, PasswordInput } from './ui.tsx';
@@ -8,7 +8,9 @@ import { refreshVoiceStatus } from './voiceStatus.ts';
 import { VOICE_PRICED, VOICE_PRICES_FROM, type VoicePrices as Prices } from '../../src/shared/voice-cost.ts';
 import type { OutputFormat } from '../../src/shared/voice.ts';
 import type { ProviderView } from '../../src/llm/settings.ts';
-import { LLM_PROVIDERS, formatRate } from '../../src/shared/llm.ts';
+import { LLM_PROVIDERS, formatMoney, formatRate, llmProviderName, type Credit } from '../../src/shared/llm.ts';
+import type { IntegrationId, KeyCheck, KeyValues } from '../../src/shared/key-file.ts';
+import { KeyFileButtons } from './KeyFile.tsx';
 
 interface Info {
   /** Only with a project: whose accounts it works with. */
@@ -46,12 +48,35 @@ function Quota({ label, used, limit, unit = '' }: { label: string; used: number;
 
 const TABS = [{ id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'ai', label: 'AI providers' }, { id: 'github', label: 'GitHub snapshots' }] as const;
 
-/** Opened from a script, with that project's settings and snapshots; from the account menu, with the person's accounts only. */
-export function IntegrationsDialog({ projectId, onClose }: { projectId?: string; onClose: () => void }) {
+type Tab = (typeof TABS)[number]['id'];
+const tabOf = (id: IntegrationId): Tab => (id === 'elevenlabs' || id === 'github' ? id : 'ai');
+const nameOf = (id: IntegrationId) => (id === 'elevenlabs' ? 'ElevenLabs' : id === 'github' ? 'GitHub' : llmProviderName(id));
+
+/** Each account's form puts its way of saving here, so that all fields filled from a key file are saved with one button. */
+type Saves = MutableRefObject<Map<IntegrationId, () => Promise<boolean>>>;
+interface FormProps { project: boolean; fill: KeyValues | null; saves: Saves }
+const filledIds = (v: KeyValues): IntegrationId[] => [...(v.elevenlabs ? ['elevenlabs' as const] : []), ...LLM_PROVIDERS.filter((p) => v.ai?.[p.id]).map((p) => p.id), ...(v.github ? ['github' as const] : [])];
+
+/** Opened from a script, with that project's settings and snapshots; from the account menu, with the person's accounts only; after sign-in by itself (`check`), when a saved key does not work or none is saved. */
+export function IntegrationsDialog({ projectId, check, onClose }: { projectId?: string; check?: KeyCheck; onClose: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('elevenlabs');
+  const [found, setFound] = useState<KeyCheck | null>(check ?? null);
+  const [tab, setTab] = useState<Tab>(check?.problems[0] ? tabOf(check.problems[0].id) : 'elevenlabs');
+  const [refreshed, setRefreshed] = useState(0);
+  const [fill, setFill] = useState<KeyValues | null>(null);
+  const saves: Saves = useRef(new Map());
+  // What was wrong with an account is no longer known once it is saved anew.
+  const saved = (id: IntegrationId) => setFound((f) => (f && !f.none && f.problems.some((p) => p.id !== id) ? { ...f, problems: f.problems.filter((p) => p.id !== id) } : null));
+  const saveFilled = async () => {
+    if (!fill) return;
+    setBusy(true);
+    for (const id of filledIds(fill)) if (!(await saves.current.get(id)?.())) { setTab(tabOf(id)); setBusy(false); return; } // its form says why
+    setFill(null);
+    try { const c = await api<KeyCheck>('GET', '/api/me/integrations/check'); if (c.problems.length) { setFound(c); setTab(tabOf(c.problems[0]!.id)); } } catch { /* the keys are saved all the same */ }
+    setBusy(false);
+  };
   const load = async () => { setBusy(true); setError(''); try { setInfo(await api<Info>('GET', projectId ? `/api/projects/${projectId}/integrations` : '/api/me/integrations/plan')); } catch (e) { setError(errorText(e)); } setBusy(false); };
   useEffect(() => { void load(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const g = info?.github, e = info?.elevenlabs;
@@ -62,6 +87,10 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
     <Dialog title="Integrations" wide onClose={onClose}>
       {!info && !error && <p className="muted">Loading…</p>}
       <Message text={error} onClose={() => { if (info) setError(''); else onClose(); }} />
+      {found && (found.none || found.problems.length > 0) && <div className="integ-notice" role="alert">
+        {found.none ? <p>No key is saved yet. The projects you own need yours for voices, AI assistants and snapshots. Enter them here, or import a key file.</p>
+          : <><p>{found.problems.length === 1 ? 'A saved key does not work:' : 'Some saved keys do not work:'}</p><ul>{found.problems.map((p) => <li key={p.id}><button type="button" onClick={() => setTab(tabOf(p.id))}>{p.name}</button>: {p.message}</li>)}</ul></>}
+      </div>}
       <div className="tabs integ-tabs" role="tablist">
         {TABS.map((t) => <button key={t.id} type="button" role="tab" id={`integ-tab-${t.id}`} aria-controls={`integ-${t.id}`} aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}</button>)}
       </div>
@@ -69,7 +98,7 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
       <div className="integrations" role="tabpanel" id="integ-elevenlabs" aria-labelledby="integ-tab-elevenlabs" hidden={tab !== 'elevenlabs'}>
         <section className="integ-panel">
           <h3>{whose ? 'Account' : 'Your account'}</h3>
-          {mine && <VoiceAccount project={!!projectId} onSaved={() => { refreshVoiceStatus(); void load(); }} />}
+          {mine && <VoiceAccount project={!!projectId} fill={fill} saves={saves} onSaved={() => { saved('elevenlabs'); refreshVoiceStatus(); void load(); }} />}
           {whose && e && <OwnerAccount name={whose} what="ElevenLabs account" ok={e.configured} />}
         </section>
         <section className="integ-panel">
@@ -82,9 +111,10 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
                 {e.plan && <Row k="Voice cloning">{e.plan.canClone ? 'allowed' : 'not in this plan'}</Row>}
               </dl>
               {e.plan && <>
-                <Quota label="Characters" used={e.plan.characterCount} limit={e.plan.characterLimit} />
+                <Quota label="Credits" used={e.plan.characterCount} limit={e.plan.characterLimit} />
                 <Quota label="Voice slots" used={e.plan.voiceSlotsUsed} limit={e.plan.voiceLimit} />
               </>}
+              <p className="small"><Link href="https://elevenlabs.io/app/subscription">Billing page</Link></p>
               {e.planError && <p className="error small">{e.planError}</p>}
             </>}
           </>}
@@ -93,7 +123,7 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
         {mine && e?.configured && <VoicePrices project={!!projectId} />}
       </div>
       <div className="integrations one" role="tabpanel" id="integ-ai" aria-labelledby="integ-tab-ai" hidden={tab !== 'ai'}>
-        {mine ? <AiProviders project={!!projectId} /> : info && (
+        {mine ? <AiProviders project={!!projectId} fill={fill} saves={saves} refreshed={refreshed} onSaved={saved} /> : info && (
           <section className="integ-panel">
             <h3>AI providers</h3>
             <p>{info.ai?.some((p) => p.ready) ? `This project works with the AI accounts of ${whose}, its owner.` : `${whose}, the owner of this project, has not set up an AI provider yet.`}</p>
@@ -104,7 +134,7 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
       <div className={'integrations' + (projectId ? '' : ' one')} role="tabpanel" id="integ-github" aria-labelledby="integ-tab-github" hidden={tab !== 'github'}>
         <section className="integ-panel">
           <h3>{whose ? 'Repository' : 'Your repository'}</h3>
-          {mine && <SnapshotAccount project={!!projectId} onSaved={() => void load()} />}
+          {mine && <SnapshotAccount project={!!projectId} fill={fill} saves={saves} onSaved={() => { saved('github'); void load(); }} />}
           {whose && g && <OwnerAccount name={whose} what="GitHub repository" ok={g.configured} />}
         </section>
         {projectId && <section className="integ-panel">
@@ -127,7 +157,9 @@ export function IntegrationsDialog({ projectId, onClose }: { projectId?: string;
           </>}
         </section>}
       </div>
-      <div className="row end">{/* Only these two tabs show what ElevenLabs and GitHub report. */}{tab !== 'ai' && <button type="button" disabled={busy} onClick={() => void load()}>Refresh</button>}<button type="button" className="primary" onClick={onClose}>Close</button></div>
+      {fill && <div className="integ-filled" role="status"><span className="grow">Filled in from the file, not saved yet: {filledIds(fill).map(nameOf).join(', ') || 'nothing, the file is empty'}.</span>
+        <button type="button" className="primary" disabled={busy || !filledIds(fill).length} onClick={() => void saveFilled()}>Save all</button></div>}
+      <div className="row end integ-foot">{mine && <><KeyFileButtons onFill={setFill} /><span className="grow" /></>}<button type="button" disabled={busy} onClick={() => { setRefreshed((n) => n + 1); void load(); }}>Refresh</button><button type="button" className="primary" onClick={onClose}>Close</button></div>
     </Dialog>);
 }
 
@@ -145,10 +177,13 @@ interface AccountNote { ok: boolean; text: string; /** A test that passed stands
 function useAccountForm() {
   const [note, setNote] = useState<AccountNote | null>(null);
   const [busy, setBusy] = useState(false);
-  const run = async (fn: () => Promise<AccountNote | void>) => {
+  /** Answers whether it went well. */
+  const run = async (fn: () => Promise<AccountNote | void>): Promise<boolean> => {
     setBusy(true); setNote(null);
-    try { setNote((await fn()) ?? null); } catch (e) { setNote({ ok: false, text: errorText(e) }); }
+    let ok = true;
+    try { setNote((await fn()) ?? null); } catch (e) { ok = false; setNote({ ok, text: errorText(e) }); }
     setBusy(false);
+    return ok;
   };
   const shown = <>
     {note?.ok && <p className={note.tested ? 'test-passed' : 'muted small'} role="status">{note.text}</p>}
@@ -160,7 +195,7 @@ function useAccountForm() {
 interface VoiceAccountInfo { apiUrl: string | null; keySet: boolean; keyUnreadable: boolean; canStoreKey: boolean; defaults: { apiUrl: string } }
 
 /** The person's own ElevenLabs account: API URL (without a version) and key. */
-function VoiceAccount({ project, onSaved }: { project: boolean; onSaved: () => void }) {
+function VoiceAccount({ project, fill, saves, onSaved }: FormProps & { onSaved: () => void }) {
   const [cfg, setCfg] = useState<VoiceAccountInfo | null>(null);
   const [apiUrl, setApiUrl] = useState('');
   const [key, setKey] = useState('');
@@ -168,8 +203,11 @@ function VoiceAccount({ project, onSaved }: { project: boolean; onSaved: () => v
   const show = (c: VoiceAccountInfo) => { setCfg(c); setApiUrl(c.apiUrl ?? ''); setKey(''); };
   const put = async (body: object, text: string) => { show(await api<VoiceAccountInfo>('PUT', '/api/me/integrations/voices', body)); onSaved(); return { ok: true, text }; };
   useEffect(() => { void run(async () => show(await api<VoiceAccountInfo>('GET', '/api/me/integrations/voices'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = () => run(() => put({ apiUrl, ...(key ? { key } : {}) }, 'Saved.'));
+  useEffect(() => { saves.current.set('elevenlabs', save); });
+  useEffect(() => { const v = fill?.elevenlabs; if (v) { setApiUrl(v.apiUrl ?? ''); setKey(v.key ?? ''); } }, [fill]);
   return (
-    <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(() => put({ apiUrl, ...(key ? { key } : {}) }, 'Saved.')); }}>
+    <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <p className="muted small">Used, and charged, for all audio generated in {project ? 'this project and every other you own' : 'the projects you own'}, by any member.</p>
       <label>API key<PasswordInput placeholder={cfg?.keySet ? '•••••••• saved (type to replace)' : 'Paste an ElevenLabs API key'} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" />
         <span className="muted small">Stored encrypted and never shown again.</span></label>
@@ -213,28 +251,56 @@ function VoicePrices({ project }: { project: boolean }) {
 interface AiInfo { providers: ProviderView[]; canStoreKey: boolean }
 
 /** The person's own AI providers: a key each, and which of the admin's models their projects may use. */
-function AiProviders({ project }: { project: boolean }) {
+function AiProviders({ project, fill, saves, refreshed, onSaved }: FormProps & { refreshed: number; onSaved: (id: IntegrationId) => void }) {
   const [info, setInfo] = useState<AiInfo | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { void api<AiInfo>('GET', '/api/me/integrations/ai').then(setInfo).catch((e) => setError(errorText(e))); }, []);
+  // What is left to spend, asked again when a key changes and by Refresh.
+  const [credits, setCredits] = useState<Credits | null>(null);
+  const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    let on = true;
+    setCredits(null);
+    void api<{ credits: Credits }>('GET', '/api/me/integrations/ai/credits').then((r) => { if (on) setCredits(r.credits); }).catch((e) => { if (on) setCredits({ openrouter: { error: errorText(e) } }); });
+    return () => { on = false; };
+  }, [refreshed, changes]);
+  // A provider that only the key file knows shows too, so that its key has a field.
+  const shown: ProviderView[] = info ? LLM_PROVIDERS.flatMap((p) => info.providers.find((x) => x.id === p.id) ?? (fill?.ai?.[p.id] ? [{ id: p.id, name: p.name, keySet: false, keyUnreadable: false, models: [] }] : [])) : [];
   const choose = async (id: string, on: boolean) => { setError(''); try { setInfo(await api<AiInfo>('PUT', `/api/me/integrations/ai/models/${id}`, { on })); } catch (e) { setError(errorText(e)); } };
   return <>
     <p className="muted small">The assistants of {project ? 'this project and every other you own' : 'the projects you own'} work with these accounts, which pay for the prompts of every member.</p>
     <Message text={error} onClose={() => setError('')} />
     {info && !info.canStoreKey && <p className="error small">A key cannot be stored: SESSION_SECRET is missing on this server.</p>}
-    {info?.providers.map((p) => <AiProvider key={p.id} p={p} onInfo={setInfo} onChoose={choose} />)}
-    {info && !info.providers.length && <p className="muted">The admin has not added any AI model yet.</p>}
+    {shown.map((p) => <AiProvider key={p.id} p={p} fill={fill} saves={saves} credit={credits?.[p.id]} asking={!credits} onInfo={(i) => { setInfo(i); setChanges((n) => n + 1); onSaved(p.id); }} onChoose={choose} />)}
+    {info && !shown.length && <p className="muted">The admin has not added any AI model yet.</p>}
   </>;
 }
 
-function AiProvider({ p, onInfo, onChoose }: { p: ProviderView; onInfo: (i: AiInfo) => void; onChoose: (id: string, on: boolean) => Promise<void> }) {
+type Credits = Partial<Record<ProviderView['id'], Credit | { error: string }>>;
+
+/** What is left to spend with a saved key. Claude, OpenAI and Gemini tell it to no key, only on their billing pages. */
+function CreditLine({ p, credit, asking }: { p: ProviderView; credit?: Credit | { error: string }; asking: boolean }) {
+  const page = LLM_PROVIDERS.find((x) => x.id === p.id)?.billing;
+  if (p.id !== 'openrouter') return <p className="small ai-credit"><b>Credits</b> <Link href={page}>See the billing page</Link></p>;
+  const text = asking ? '…' : !credit ? 'unknown' : 'error' in credit ? credit.error
+    : credit.of === 'account' ? `${formatMoney(credit.left ?? 0, 'USD')} left`
+    : credit.left !== null ? `${formatMoney(credit.left, 'USD')} left of this key's own limit${credit.limit !== null ? ` of ${formatRate(credit.limit)}` : ''}${credit.resets ? ` (${credit.resets})` : ''}`
+    : 'OpenRouter tells the balance only to a management key, and this key has no limit of its own';
+  return <p className="small ai-credit"><b>Credits</b> <span className={credit && 'error' in credit ? 'error' : 'muted'}>{text}</span> · <Link href={page}>Billing page</Link></p>;
+}
+
+function AiProvider({ p, fill, saves, credit, asking, onInfo, onChoose }: Omit<FormProps, 'project'> & { p: ProviderView; credit?: Credit | { error: string }; asking: boolean; onInfo: (i: AiInfo) => void; onChoose: (id: string, on: boolean) => Promise<void> }) {
   const [key, setKey] = useState('');
   const { busy, run, shown } = useAccountForm();
   const put = async (body: object, text: string) => { onInfo(await api<AiInfo>('PUT', '/api/me/integrations/ai', { provider: p.id, ...body })); setKey(''); return { ok: true, text }; };
+  const save = async () => !key || run(() => put({ key }, 'Saved.'));
+  useEffect(() => { saves.current.set(p.id, save); });
+  useEffect(() => { const v = fill?.ai?.[p.id]; if (v) setKey(v); }, [fill]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section className="integ-panel ai-provider">
       <h3>{p.name}</h3>
-      <form className="settings-form" onSubmit={(e) => { e.preventDefault(); if (key) void run(() => put({ key }, 'Saved.')); }}>
+      <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        {p.keySet && <CreditLine p={p} credit={credit} asking={asking} />}
         <label>API key<PasswordInput placeholder={p.keySet ? '•••••••• saved (type to replace)' : LLM_PROVIDERS.find((x) => x.id === p.id)?.keyHint} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" /></label>
         {p.keyUnreadable && <p className="error small">The saved key can no longer be read: enter it again.</p>}
         <div className="row">
@@ -254,7 +320,7 @@ function AiProvider({ p, onInfo, onChoose }: { p: ProviderView; onInfo: (i: AiIn
 interface SnapshotAccountInfo { repo: string | null; branch: string | null; tokenSet: boolean; tokenUnreadable: boolean; canStoreToken: boolean }
 
 /** Where the person's snapshots go: a GitHub repository and a token that can write to it. */
-function SnapshotAccount({ project, onSaved }: { project: boolean; onSaved: () => void }) {
+function SnapshotAccount({ project, fill, saves, onSaved }: FormProps & { onSaved: () => void }) {
   const [cfg, setCfg] = useState<SnapshotAccountInfo | null>(null);
   const [repo, setRepo] = useState('');
   const [branch, setBranch] = useState('');
@@ -263,8 +329,11 @@ function SnapshotAccount({ project, onSaved }: { project: boolean; onSaved: () =
   const show = (c: SnapshotAccountInfo) => { setCfg(c); setRepo(c.repo ?? ''); setBranch(c.branch ?? ''); setToken(''); };
   const put = async (body: object, text: string) => { show(await api<SnapshotAccountInfo>('PUT', '/api/me/integrations/snapshots', body)); onSaved(); return { ok: true, text }; };
   useEffect(() => { void run(async () => show(await api<SnapshotAccountInfo>('GET', '/api/me/integrations/snapshots'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = () => run(() => put({ repo, branch, ...(token ? { token } : {}) }, 'Saved.'));
+  useEffect(() => { saves.current.set('github', save); });
+  useEffect(() => { const v = fill?.github; if (v) { setRepo(v.repo ?? ''); setBranch(v.branch ?? ''); setToken(v.token ?? ''); } }, [fill]);
   return (
-    <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(() => put({ repo, branch, ...(token ? { token } : {}) }, 'Saved.')); }}>
+    <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <p className="muted small">The snapshots of {project ? 'this project and every other you own' : 'the projects you own'}, saved by any member, are committed to this private repository. They include the assistants, the threads and your own private chats, so anyone who can read the repository can read those.</p>
       <label>Repository<input placeholder="owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} autoComplete="off" /></label>
       <label>Branch (optional)<input placeholder="the repository's default branch" value={branch} onChange={(e) => setBranch(e.target.value)} autoComplete="off" /></label>

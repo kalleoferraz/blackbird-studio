@@ -14,6 +14,7 @@ import {
 import { checkPasswordRules, dummyHash, hashPassword, needsRehash, verifyPassword } from '../auth/password.js';
 import { clearedSessionCookie, passwordStamp, readSession, sessionConfigured, sessionCookie } from '../auth/session.js';
 import { withDb, type Db } from '../db/client.js';
+import { HttpError } from './http.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -31,6 +32,18 @@ export async function signedIn(request: FastifyRequest): Promise<Account | null>
   const session = sessionConfigured() ? readSession(request.headers.cookie) : null;
   const row = session && (await withDb((db) => findUserById(db, session.userId)));
   return row && !row.disabledAt && session.stamp === passwordStamp(row.passwordHash) ? toAccount(row) : null;
+}
+
+/** Asks a signed-in person for their password again, before something a borrowed screen must not do. Wrong ones count as on the change form. */
+export async function confirmPassword(userId: string, password: string): Promise<void> {
+  const key = `user:${userId}`;
+  if (byUser.retryAfterSeconds(key) > 0) throw new HttpError(429, 'too_many_attempts', 'Too many attempts. Try again later.');
+  const row = await withDb((db) => findUserById(db, userId));
+  if (!row || password.length > 1000 || !(await verifyPassword(password, row.passwordHash))) {
+    byUser.fail(key);
+    throw new HttpError(403, 'wrong_password', 'The password is wrong.');
+  }
+  byUser.reset(key);
 }
 
 type Guard = (request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply | undefined>;
