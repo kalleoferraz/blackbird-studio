@@ -5,7 +5,7 @@ import { ReviewEntry, ReviewIcon } from './ReviewExport.tsx';
 import type { Character, Story } from './types.ts';
 
 interface FlaggedCue {
-  id: string; type: 'speech' | 'sfx' | 'music'; characterId: string | null; text: string; startMs: number; lengthMs: number;
+  id: string; type: 'speech' | 'sfx' | 'music'; lyrics: boolean; characterId: string | null; text: string; startMs: number; lengthMs: number;
   review: Review; reviewInfo: Record<string, unknown> | null;
   chapterId: string; chapter: string; segmentId: string; segment: string; sceneId: string; scene: number; sceneLabel: string | null;
 }
@@ -44,7 +44,7 @@ export function FlaggedPanel({ editionId, characters, story, onOpenCue }: { edit
     if (!sc) { sc = { key: c.sceneId, title: `Scene ${c.scene}${c.sceneLabel ? ` · ${c.sceneLabel}` : ''}`, cues: [], children: [] }; sg.children.push(sc); }
     ch.cues.push(c); sg.cues.push(c); sc.cues.push(c);
   }
-  const who = (c: FlaggedCue) => c.type === 'speech' ? characters.find((x) => x.id === c.characterId)?.name ?? 'No character' : c.type === 'sfx' ? 'SFX' : 'Music';
+  const who = (c: FlaggedCue) => c.type === 'speech' ? characters.find((x) => x.id === c.characterId)?.name ?? 'No character' : c.type === 'sfx' ? 'SFX' : c.lyrics ? 'Lyrics' : 'Music';
   const head = (g: Group<unknown>, level: number) => (
     <button type="button" className={'fl-head l' + level} aria-expanded={open.has(g.key)} onClick={() => toggle(g.key)}>
       <span className={'xl-caret' + (open.has(g.key) ? ' open' : '')} aria-hidden="true">▸</span>

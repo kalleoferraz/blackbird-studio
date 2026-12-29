@@ -47,7 +47,7 @@ async function sendAll() {
   }
 }
 
-const shapeOfSegment = (c: any) => c.scenes.map((s: any) => ({ id: s.id, label: s.label, hidden: !!s.hidden, cues: s.cues.map((q: any) => ({ id: q.id, text: q.text, type: q.type, characterId: q.characterId })) }));
+const shapeOfSegment = (c: any) => c.scenes.map((s: any) => ({ id: s.id, label: s.label, hidden: !!s.hidden, cues: s.cues.map((q: any) => ({ id: q.id, text: q.text, type: q.type, lyrics: !!q.lyrics, characterId: q.characterId })) }));
 const shapeOfStory = (s: any) => s.chapters.map((c: any) => ({ id: c.id, title: c.title, index: c.index, segments: c.segments.map((g: any) => ({ id: g.id, title: g.title })) }));
 
 before(async () => {
@@ -100,7 +100,7 @@ describe('offline edits, replayed', () => {
     await offline('PATCH', `/api/scenes/${scene2}`, { hidden: true }, w);
     await offline('POST', `/api/cues/${ids.cue}/move`, { sceneId: added.created, afterCueId: null }, w);
     await offline('DELETE', `/api/cues/${third}`, undefined, w);
-    await offline('PATCH', `/api/cues/${second}`, { type: 'music' }, w);
+    await offline('PATCH', `/api/cues/${second}`, { type: 'music', lyrics: true }, w);
     const local = kept.get(`/api/segments/${ids.seg}`);
     await sendAll();
     const server = (await call('GET', `/api/segments/${ids.seg}`)).body;
@@ -110,13 +110,15 @@ describe('offline edits, replayed', () => {
   it('ends with the same story as the server, and a new segment opens offline', async () => {
     const w: Where = { projectId: ids.p! };
     const c = await offline('POST', `/api/projects/${ids.p}/chapters`, { title: 'The crossing' }, w);
-    const intro = await offline('POST', `/api/projects/${ids.p}/chapters`, { title: 'Prologue', introductory: true }, w);
+    const intro = await offline('POST', `/api/projects/${ids.p}/chapters`, { title: 'Prologue', appendix: true }, w);
     const s = await offline('POST', `/api/chapters/${c.created}/segments`, { title: 'On deck' }, w);
     await offline('POST', `/api/chapters/${ids.ch}/segments`, { title: 'Later' }, w);
     await offline('PATCH', `/api/segments/${s.created}`, { title: 'On the deck' }, w);
     await offline('PATCH', `/api/chapters/${ids.ch}`, { title: 'Departure' }, w);
     await offline('POST', `/api/segments/${s.created}/move`, { chapterId: ids.ch, position: 1 }, w);
     await offline('POST', `/api/chapters/${c.created}/move`, { position: 1 }, w);
+    await offline('POST', `/api/chapters/${intro.created}/move`, { position: 2 }, w);
+    await offline('PATCH', `/api/chapters/${ids.ch}`, { appendix: true }, w);
     await offline('DELETE', `/api/chapters/${intro.created}`, undefined, w);
     // The new segment's content is kept too, with its first scene: a cue can be written in it offline.
     const segContent = kept.get(`/api/segments/${s.created}`) as any;

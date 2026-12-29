@@ -113,6 +113,7 @@ describe('undo and redo', () => {
     await did('resize', 'POST', `/api/cues/${c1}/place`, { lengthMs: 4200, mode: 'ripple' });
     await did('mute', 'PATCH', `/api/cues/${c1}`, { muted: true });
     await did('type', 'PATCH', `/api/cues/${c1}`, { type: 'music' });
+    await did('lyrics', 'PATCH', `/api/cues/${c1}`, { lyrics: true });
     await did('move', 'POST', `/api/cues/${c2}/move`, { sceneId: sc1, afterCueId: null });
     await did('retitle by text', 'PATCH', `/api/cues/${c0}`, { text: 'Morning rises over the garden, and the blackbird sings.' });
     await did('split cue', 'POST', `/api/cues/${c0}/split`, { atMs: 1500 });
@@ -136,7 +137,7 @@ describe('undo and redo', () => {
     await did('rename segment', 'PATCH', `/api/segments/${sg2}`, { title: 'The old barn' });
     await did('move segment', 'POST', `/api/segments/${sg2}/move`, { chapterId: ch1, position: 1 });
     await did('move chapter', 'POST', `/api/chapters/${ch2}/move`, { position: 1 });
-    await did('introductory', 'PATCH', `/api/chapters/${ch2}`, { introductory: true });
+    await did('appendix', 'PATCH', `/api/chapters/${ch2}`, { appendix: true });
     await did('balance', 'POST', `/api/segments/${first}/balance`, { targets: { speech: -20 } });
     const lane = (await seg(first)).lanes[0].id;
     await did('lane mute', 'PATCH', `/api/lanes/${lane}`, { muted: true });

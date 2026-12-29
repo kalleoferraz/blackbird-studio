@@ -20,7 +20,7 @@ export async function copyEdition(tx: Tx, source: EditionRow, target: EditionRow
   const chapterMap = new Map(chapters.map((c) => [c.id, newUlid()]));
   await insertAll(chapters, (part) => tx.insert(chapter).values(part.map((c) => ({
     id: chapterMap.get(c.id)!, projectId: c.projectId, editionId: target.id, sourceId: c.id,
-    position: c.position, title: c.title, introductory: c.introductory, createdAt: now, updatedAt: now,
+    position: c.position, title: c.title, appendix: c.appendix, createdAt: now, updatedAt: now,
   }))));
 
   const segments = chapters.length ? await tx.select().from(segment).where(inArray(segment.chapterId, chapters.map((c) => c.id))) : [];

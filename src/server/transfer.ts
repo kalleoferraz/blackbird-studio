@@ -96,7 +96,7 @@ export async function buildBundle(q: Q, projectId: string, userId?: string): Pro
     targets.set(ch.id, { kind: 'chapter', path: [ci], ...at([ci]) });
     return {
       title: ch.title,
-      introductory: ch.introductory,
+      appendix: ch.appendix,
       ...(edNo > 0 ? { source: src(ch.sourceId) } : {}),
       segments: segments.filter((s) => s.chapterId === ch.id).map((sg, si) => {
         targets.set(sg.id, { kind: 'segment', path: [ci, si], ...at([ci, si]) });
@@ -111,7 +111,7 @@ export async function buildBundle(q: Q, projectId: string, userId?: string): Pro
             // The editor's order: start, then lane position, then id.
             const inScene = cues
               .filter((c) => c.sceneId === sc.id)
-              .sort((a, b) => a.startMs - b.startMs || laneNo.get(a.laneId)! - laneNo.get(b.laneId)! || a.id.localeCompare(b.id));
+              .sort((a, b) => a.startMs - b.startMs || laneNo.get(a.laneId)! - laneNo.get(b.laneId)! || Number(a.lyrics) - Number(b.lyrics) || a.id.localeCompare(b.id));
             return {
               label: sc.label,
               ...(sc.hidden ? { hidden: true } : {}),
@@ -121,6 +121,7 @@ export async function buildBundle(q: Q, projectId: string, userId?: string): Pro
                 return {
                   lane: laneNo.get(c.laneId)!,
                   type: c.type,
+                  ...(c.lyrics ? { lyrics: true } : {}),
                   character: c.characterId === null ? null : charNo.get(c.characterId)!,
                   startMs: c.startMs,
                   lengthMs: c.lengthMs,
@@ -295,7 +296,7 @@ interface ParsedGeneration {
   kind: 'speech' | 'sfx' | 'music' | 'voice_change'; model: string; voiceId: string | null; textSent: string | null; direction: string | null; settings: unknown;
   sourceTake: number | null; sourceAsset: number | null; outputFormat: string; context: boolean; requestId: string | null; characterCost: number | null; createdAt: Date | null;
 }
-interface ParsedCue { lane: number; type: 'speech' | 'sfx' | 'music'; character: number | null; startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clips: ParsedClip[]; sfx: ParsedSfx | null; source?: number[] | null; review?: Review | null; reviewInfo?: ReviewInfo | null }
+interface ParsedCue { lane: number; type: 'speech' | 'sfx' | 'music'; lyrics: boolean; character: number | null; startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clips: ParsedClip[]; sfx: ParsedSfx | null; source?: number[] | null; review?: Review | null; reviewInfo?: ReviewInfo | null }
 interface ParsedSfx { prompt: string; durationMs: number | null; loop: boolean; promptInfluence: number; model: string }
 function parseSfx(v: unknown, w: string): ParsedSfx | null {
   if (v === undefined || v === null) return null;
@@ -435,8 +436,10 @@ export function parseBundle(raw: unknown) {
           });
           if (new Set(clips.map((k) => k.number)).size !== clips.length) fail(`${wq}.clips`, 'clip numbers must be unique');
           if (clips.filter((k) => k.chosen).length > 1) fail(`${wq}.clips`, 'only one clip can be chosen');
+          const lyrics = qo.type === 'music' && qo.lyrics !== undefined && bool(qo.lyrics, `${wq}.lyrics`);
+          if (lyrics) for (const k of clips) k.chosen = false; // lyrics have no audio for now
           return {
-            lane: int(qo.lane, `${wq}.lane`, 0, Math.max(0, lanes.length - 1)), type: oneOf(qo.type, `${wq}.type`, ['speech', 'sfx', 'music'] as const),
+            lyrics, lane: int(qo.lane, `${wq}.lane`, 0, Math.max(0, lanes.length - 1)), type: oneOf(qo.type, `${wq}.type`, ['speech', 'sfx', 'music'] as const),
             character: charRef(qo.character, `${wq}.character`), startMs: int(qo.startMs, `${wq}.startMs`, 0, MAX_SCENE_MS), lengthMs: int(qo.lengthMs, `${wq}.lengthMs`, 100, MAX_SCENE_MS),
             lengthAuto: bool(qo.lengthAuto, `${wq}.lengthAuto`), muted: qo.muted === undefined ? false : bool(qo.muted, `${wq}.muted`), text: str(qo.text, `${wq}.text`, 60_000, 0), clips, sfx: parseSfx(qo.sfx, `${wq}.sfx`),
             source: optPath(qo.source, `${wq}.source`, 4),
@@ -447,9 +450,9 @@ export function parseBundle(raw: unknown) {
         });
         cueTotal += cues.length;
         if (cues.length > 0 && lanes.length === 0) fail(w, 'cues need lanes');
-        // Cues on one lane may not overlap (Bible, section 5, Lane rules).
+        // Cues on one lane may not overlap (Bible, section 5, Lane rules); lyrics stand below the music.
         const byLane = new Map<number, ParsedCue[]>();
-        for (const q of cues) byLane.set(q.lane, [...(byLane.get(q.lane) ?? []), q]);
+        for (const q of cues) if (!q.lyrics) byLane.set(q.lane, [...(byLane.get(q.lane) ?? []), q]);
         for (const [laneNo, list] of byLane) {
           const sorted = [...list].sort((x, y) => x.startMs - y.startMs);
           for (let i = 1; i < sorted.length; i++) if (sorted[i]!.startMs < sorted[i - 1]!.startMs + sorted[i - 1]!.lengthMs) fail(w, `cues overlap on lane ${laneNo}`);
@@ -459,11 +462,10 @@ export function parseBundle(raw: unknown) {
       if (scenes.length === 0) fail(where, 'a segment needs at least one scene');
       return { title: str(so.title, `${where}.title`, 200), lanes, scenes, source: optPath(so.source, `${where}.source`, 2) };
     });
-    return { title: str(co.title, `${w0}[${ci}].title`, 200), introductory: bool(co.introductory, `${w0}[${ci}].introductory`), segments, source: optPath(co.source, `${w0}[${ci}].source`, 1) };
+    return { title: str(co.title, `${w0}[${ci}].title`, 200), appendix: bool(co.appendix ?? co.introductory, `${w0}[${ci}].appendix`) /* `introductory` in files from before 2026-12-29 */, segments, source: optPath(co.source, `${w0}[${ci}].source`, 1) };
   });
-  const intro = story.filter((c) => c.introductory).length;
-  if (intro > 26 || story.length - intro > 99) fail(w0, 'too many chapters');
-  if (story.some((c, i) => c.introductory && i >= intro)) fail(w0, 'introductory chapters must come first');
+  const appendixes = story.filter((c) => c.appendix).length;
+  if (appendixes > 26 || story.length - appendixes > 99) fail(w0, 'too many chapters');
   return story;
   };
   const chapters = parseStory(b.chapters, 'chapters');
@@ -694,7 +696,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       const chapterId = newUlid();
       chapterIds.push(chapterId);
       segmentIds.push([]); sceneIds.push([]); cueIds.push([]);
-      await tx.insert(chapter).values({ id: chapterId, projectId, editionId, position: ci + 1, title: ch.title, introductory: ch.introductory, createdAt: now, updatedAt: now });
+      await tx.insert(chapter).values({ id: chapterId, projectId, editionId, position: ci + 1, title: ch.title, appendix: ch.appendix, createdAt: now, updatedAt: now });
       for (const [si, sg] of ch.segments.entries()) {
         const segmentId = newUlid();
         segmentIds[ci]!.push(segmentId); sceneIds[ci]!.push([]); cueIds[ci]!.push([]);
@@ -713,7 +715,7 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
           cueIds[ci]![si]![sci] = ids;
           if (sc.cues.length) {
             await tx.insert(cue).values(sc.cues.map((q, qi) => ({
-              id: ids[qi]!, sceneId, laneId: laneIds[q.lane]!, type: q.type, characterId: charId(q.character), clipId: null,
+              id: ids[qi]!, sceneId, laneId: laneIds[q.lane]!, type: q.type, lyrics: q.lyrics, characterId: charId(q.character), clipId: null,
               startMs: q.startMs, lengthMs: q.lengthMs, lengthAuto: q.lengthAuto, muted: q.muted, textMd: q.text, review: q.review ?? null, reviewInfo: q.reviewInfo ?? null, createdAt: now, updatedAt: now,
             })));
           }

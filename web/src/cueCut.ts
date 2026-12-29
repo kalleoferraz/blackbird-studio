@@ -1,5 +1,6 @@
 // Splitting a cue and merging cues back, from the browser: where a cut can go, where a text position falls in the
 // audio, and which cues can be merged. The server does the split and the merge (src/server/content.ts).
+import { sameRow } from '../../src/shared/lyrics.ts';
 import { MIN_CUT_MS, canMerge, type MergeCue } from '../../src/shared/cue-cut.ts';
 import { sourceAt } from '../../src/shared/audio-settings.ts';
 import { loadPeaks } from './peaks.ts';
@@ -44,7 +45,7 @@ const shape = (c: Cue): MergeCue => {
 export function mergeablePairs(scene: Scene): [Cue, Cue][] {
   const out: [Cue, Cue][] = [];
   for (const a of scene.cues) {
-    const b = scene.cues.find((c) => c.id !== a.id && c.laneId === a.laneId && c.startMs === a.startMs + a.lengthMs);
+    const b = scene.cues.find((c) => c.id !== a.id && sameRow(c, a) && c.startMs === a.startMs + a.lengthMs);
     if (b && canMerge(shape(a), shape(b))) out.push([a, b]);
   }
   return out;

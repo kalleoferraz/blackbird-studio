@@ -82,24 +82,22 @@ export async function normalizeAllManagedFolders(log?: { info(o: unknown, m?: st
   }
 }
 
-/** A chapter's index in file and folder names: `00A` to `00Z` for introductory chapters, `01` to `99` for the others. */
-export function chapterIndexLabel(position: number, introductory: boolean, introCount: number): string {
-  if (introductory) return `00${String.fromCharCode(64 + position)}`;
-  return String(position - introCount).padStart(2, '0');
+export { chapterIndexLabel } from '../shared/chapter-index.js';
+
+/** The positions of an edition's appendixes (chapter indexes count within the chapter's edition). */
+export async function appendixesOf(q: Q, editionId: string | null, projectId: string): Promise<number[]> {
+  const rows = await q.select({ p: chapter.position }).from(chapter)
+    .where(and(editionId ? eq(chapter.editionId, editionId) : eq(chapter.projectId, projectId), eq(chapter.appendix, true)));
+  return rows.map((r) => r.p);
 }
 
-/** How many introductory chapters an edition has (chapter indexes count within the chapter's edition). */
-export async function introCountOf(q: Q, editionId: string | null, projectId: string): Promise<number> {
-  const rows = await q.select({ n: sql<number>`COUNT(*)` }).from(chapter)
-    .where(and(editionId ? eq(chapter.editionId, editionId) : eq(chapter.projectId, projectId), eq(chapter.introductory, true)));
-  return Number(rows[0]?.n ?? 0);
-}
-
-/** The number of introductory chapters of every edition of a project, by edition id. */
-export async function introCountsOf(q: Q, projectId: string): Promise<Map<string | null, number>> {
-  const rows = await q.select({ editionId: chapter.editionId, n: sql<number>`COUNT(*)` }).from(chapter)
-    .where(and(eq(chapter.projectId, projectId), eq(chapter.introductory, true))).groupBy(chapter.editionId);
-  return new Map(rows.map((r) => [r.editionId, Number(r.n)]));
+/** The positions of the appendixes of every edition of a project, by edition id. */
+export async function appendixesByEdition(q: Q, projectId: string): Promise<Map<string | null, number[]>> {
+  const rows = await q.select({ editionId: chapter.editionId, p: chapter.position }).from(chapter)
+    .where(and(eq(chapter.projectId, projectId), eq(chapter.appendix, true)));
+  const out = new Map<string | null, number[]>();
+  for (const r of rows) out.set(r.editionId, [...(out.get(r.editionId) ?? []), r.p]);
+  return out;
 }
 
 /**

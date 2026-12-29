@@ -13,6 +13,9 @@ import type { VoiceStatus } from './voiceStatus.ts';
 import { asUploadable } from './audioConvert.ts';
 import { setCueUpload } from './cueActivity.ts';
 
+/** Lyrics are only words for now: their audio menu does not open. */
+export const NO_LYRICS_AUDIO = 'Lyrics have no audio for now';
+
 export function audioMenuItems(cue: Cue, o: {
   nav: NavCtx | null;
   /** Runs a change on the cue's content (POST choose-clip, DELETE clip); a File body is sent as the request's bytes. */
@@ -32,6 +35,7 @@ export function audioMenuItems(cue: Cue, o: {
   /** On a phone: opens the audio panel above the player bar (sliders and envelope) instead of the submenu. */
   panel?: (kind?: EnvelopeKind) => void;
 }): MenuItem[] {
+  if (cue.lyrics) return [{ heading: NO_LYRICS_AUDIO }];
   const chosen = cue.clips.find((k) => k.id === cue.clipId) ?? null;
   return [
     ...(cue.clips.length ? [{ heading: 'Takes' }] : []),

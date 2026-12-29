@@ -132,6 +132,39 @@ describe('timeline placement', () => {
     assert.equal((await place(x, { startMs: 0, push: 'yes' })).status, 400);
   });
 
+  it('keeps lyrics in a row under their music, which takes them along', async () => {
+    const sceneId = (await call('ann', 'POST', `/api/segments/${ids.seg}/scenes`, {})).body.created;
+    const made = async (body: object) => { const r = await call('ann', 'POST', `/api/scenes/${sceneId}/cues`, body); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.created as string; };
+    const at = async (...list: string[]) => { const c = await content(); return list.map((id) => { const q = cueOf(c, id); return [q.startMs, q.lengthMs]; }); };
+    const song = await made({ type: 'music', text: 'song' });
+    const next = await made({ type: 'speech', text: 'After the song.', afterCueId: song });
+    const l1 = await made({ type: 'music', lyrics: true, text: 'one', afterCueId: song });
+    const l3 = await made({ type: 'music', text: 'three', afterCueId: l1 });
+    assert.equal((await call('ann', 'PATCH', `/api/cues/${l3}`, { lyrics: true })).status, 200); // a cue turned into lyrics goes there too
+    const l2 = await made({ type: 'music', lyrics: true, text: 'two', afterCueId: l1 });
+    const c = await content(), scene = c.scenes.find((s: any) => s.id === sceneId);
+    assert.deepEqual(scene.cues.map((q: any) => q.id), [song, l1, l2, l3, next]);
+    assert.equal(new Set([song, l1, l2, l3].map((id) => cueOf(c, id).laneId)).size, 1);
+    // Without audio the song lasts as long as its lyrics, and what comes next waits for it.
+    assert.deepEqual((await at(song, l1, l2, l3, next)).map((x) => x[0]), [0, 0, 1000, 2000, 3000]);
+    assert.equal((await at(song))[0]![1], 3000);
+    // The song moves with its lyrics; lyrics move alone and longer ones push only lyrics.
+    assert.equal((await place(song, { startMs: 5000 })).status, 200);
+    assert.deepEqual((await at(song, l1, l2, l3, next)).map((x) => x[0]), [5000, 5000, 6000, 7000, 3000]);
+    assert.equal((await place(song, { lengthMs: 20_000, mode: 'trim' })).status, 200);
+    assert.equal((await call('ann', 'PATCH', `/api/cues/${l2}`, { lengthMs: 4000 })).status, 200);
+    assert.deepEqual((await at(song, l1, l2, l3, next)).map((x) => x[0]), [5000, 5000, 6000, 10_000, 3000]);
+    assert.equal((await place(l3, { startMs: 12_000 })).status, 200);
+    assert.equal((await place(l3, { startMs: 7000 })).status, 409); // lyrics do not overlap lyrics
+    assert.equal((await call('ann', 'POST', '/api/cues/shift', { cueIds: [song], deltaMs: 1000 })).status, 200);
+    assert.deepEqual((await at(song, l1, l2, l3, next)).map((x) => x[0]), [6000, 6000, 7000, 13_000, 3000]);
+    // In the script, the song goes to another scene with them.
+    const other = (await call('ann', 'POST', `/api/segments/${ids.seg}/scenes`, {})).body.created;
+    assert.equal((await call('ann', 'POST', `/api/cues/${song}/move`, { sceneId: other, afterCueId: null })).status, 200);
+    assert.deepEqual((await content()).scenes.find((s: any) => s.id === other).cues.map((q: any) => [q.id, q.startMs]), [[song, 0], [l1, 0], [l2, 1000], [l3, 7000]]);
+    for (const s of [sceneId, other]) assert.equal((await call('ann', 'DELETE', `/api/scenes/${s}`)).status, 200);
+  });
+
   it('fits the chosen clip\'s piece to the cue when it is resized, from the same start and up to the end of the file', async () => {
     const up = await upload('fit.wav', wavFile({ seconds: 10, seed: 5 }));
     assert.equal(up.status, 201, JSON.stringify(up.body));

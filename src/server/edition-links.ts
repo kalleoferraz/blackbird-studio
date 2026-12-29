@@ -41,10 +41,10 @@ export function registerEditionLinkRoutes(app: FastifyInstance): void {
       const theirs = await db.select().from(chapter).where(eq(chapter.editionId, ed.sourceEditionId)).orderBy(asc(chapter.position));
       const taken = new Set((await db.select({ s: chapter.sourceId }).from(chapter)
         .where(and(eq(chapter.editionId, ed.id), ne(chapter.id, id), isNotNull(chapter.sourceId)))).map((r) => r.s));
-      const intro = theirs.filter((x) => x.introductory).length;
+      const appendixes = theirs.filter((x) => x.appendix).map((x) => x.position);
       return {
         available: true, linked: c.sourceId,
-        options: theirs.map((x) => ({ id: x.id, label: `${chapterIndexLabel(x.position, x.introductory, intro)} ${x.title}`, taken: taken.has(x.id) })),
+        options: theirs.map((x) => ({ id: x.id, label: `${chapterIndexLabel(x.position, x.appendix, appendixes)} ${x.title}`, taken: taken.has(x.id) })),
       };
     });
   });

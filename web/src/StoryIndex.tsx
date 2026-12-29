@@ -43,10 +43,10 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
       const s = await run(() => write('POST', `/api/chapters/${c.id}/segments`, { title: 'New segment' }));
       if (s?.created) { setCollapsed(collapsed.filter((x) => x !== c.id)); setEditing(s.created); onOpenSegment(s.created); } } },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'chapter', id: c.id }, `chapter “${c.title}”`) },
-    { label: c.introductory ? 'Make a numbered chapter' : 'Mark as introductory', onClick: () => void run(() => write('PATCH', `/api/chapters/${c.id}`, { introductory: !c.introductory })) },
+    { label: c.appendix ? 'Make a numbered chapter' : 'Make an appendix', onClick: () => void run(() => write('PATCH', `/api/chapters/${c.id}`, { appendix: !c.appendix })) },
     'sep',
-    { label: 'Move up', disabled: i === 0 || story.chapters[i - 1]!.introductory !== c.introductory, onClick: () => void run(() => write('POST', `/api/chapters/${c.id}/move`, { position: c.position - 1 })) },
-    { label: 'Move down', disabled: i === story.chapters.length - 1 || story.chapters[i + 1]!.introductory !== c.introductory, onClick: () => void run(() => write('POST', `/api/chapters/${c.id}/move`, { position: c.position + 1 })) },
+    { label: 'Move up', disabled: i === 0, onClick: () => void run(() => write('POST', `/api/chapters/${c.id}/move`, { position: c.position - 1 })) },
+    { label: 'Move down', disabled: i === story.chapters.length - 1, onClick: () => void run(() => write('POST', `/api/chapters/${c.id}/move`, { position: c.position + 1 })) },
     'sep',
     { label: 'Delete', danger: true, onClick: () => {
       const cues = c.segments.reduce((n, s) => n + s.cueCount, 0);

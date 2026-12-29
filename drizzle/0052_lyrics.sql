@@ -1,0 +1,1 @@
+ALTER TABLE `cue` ADD `lyrics` boolean DEFAULT false NOT NULL;

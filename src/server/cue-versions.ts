@@ -19,7 +19,7 @@ import { HttpError, notFound } from './http.js';
 type Row = Record<string, any>;
 
 export interface CueVersionView { id: string; text: string; at: string; /** The person; null when not known. */ by: string | null; /** The assistant whose suggestion it was. */ assistant: string | null; current: boolean }
-export interface RemovedCueView extends Gone { text: string; type: 'speech' | 'sfx' | 'music'; character: string | null; takes: number; versions: number; by: string | null }
+export interface RemovedCueView extends Gone { text: string; type: 'speech' | 'sfx' | 'music'; lyrics: boolean; character: string | null; takes: number; versions: number; by: string | null }
 
 /** Records what a write did to the cues' texts: `b` as it was, `a` as it is (null: not there). */
 export async function noteVersions(tx: Tx, projectId: string, userId: string, changes: { id: string; b: Row | null; a: Row | null }[]): Promise<void> {
@@ -118,7 +118,7 @@ export async function removedIn(q: Q, segmentId: string): Promise<RemovedCueView
   const names = new Map(people.length ? (await q.select({ id: character.id, name: character.name }).from(character).where(inArray(character.id, people))).map((c) => [c.id, c.name]) : []);
   const count = new Map<string, number>();
   for (const v of await q.select({ c: cueVersion.cueId }).from(cueVersion).where(inArray(cueVersion.cueId, gone.map((x) => x.r.cueId)))) count.set(v.c, (count.get(v.c) ?? 0) + 1);
-  return gone.map(({ r, by, rows: d }) => ({ cueId: r.cueId, text: d.cue.textMd, type: d.cue.type, character: names.get(d.cue.characterId) ?? null, takes: d.clips.length, versions: Math.max(1, count.get(r.cueId) ?? 0), removedAt: r.removedAt.toISOString(), by, sceneId: r.sceneId, afterCueId: r.afterCueId, startMs: d.cue.startMs }));
+  return gone.map(({ r, by, rows: d }) => ({ cueId: r.cueId, text: d.cue.textMd, type: d.cue.type, lyrics: !!d.cue.lyrics, character: names.get(d.cue.characterId) ?? null, takes: d.clips.length, versions: Math.max(1, count.get(r.cueId) ?? 0), removedAt: r.removedAt.toISOString(), by, sceneId: r.sceneId, afterCueId: r.afterCueId, startMs: d.cue.startMs }));
 }
 
 /** Removed cues by their codes, for the texts that name them. They have no place to go to. */
@@ -126,7 +126,7 @@ export async function removedRefs(q: Q, projectId: string, codes: string[]): Pro
   const rows = await q.select({ id: removedCue.cueId, data: removedCue.data }).from(removedCue).where(and(eq(removedCue.projectId, projectId), eq(removedCue.kept, true), inArray(sql`RIGHT(${removedCue.cueId}, 6)`, codes.map((c) => c.slice(-6)))));
   const cues = rows.flatMap((r) => { const c = unpack(r.data)?.cue; return c ? [{ id: r.id, c }] : []; }), people = cues.map((x) => x.c.characterId as string | null).filter((x): x is string => !!x);
   const names = new Map(people.length ? (await q.select({ id: character.id, name: character.name }).from(character).where(inArray(character.id, people))).map((c) => [c.id, c.name]) : []);
-  return Object.fromEntries(codes.flatMap((code) => { const x = cues.find((y) => y.id.endsWith(code)); return x ? [[code, { kind: 'cue', id: x.id, name: cueName({ type: x.c.type, who: names.get(x.c.characterId) ?? null, text: x.c.textMd }), segmentId: null, cueId: null } satisfies PartRef]] : []; }));
+  return Object.fromEntries(codes.flatMap((code) => { const x = cues.find((y) => y.id.endsWith(code)); return x ? [[code, { kind: 'cue', id: x.id, name: cueName({ type: x.c.type, lyrics: !!x.c.lyrics, who: names.get(x.c.characterId) ?? null, text: x.c.textMd }), segmentId: null, cueId: null } satisfies PartRef]] : []; }));
 }
 
 /** A row kept as JSON, as this version of the app knows it: columns that are gone are left out, dates are dates again. */
@@ -144,7 +144,7 @@ export async function restoreRemoved(tx: Tx, cueId: string, sceneId: string, use
   // Where the script shows it among the removed cues.
   const spots = r.segmentId ? placeRemoved([{ id: sceneId, cues: there }], await removedIn(tx, r.segmentId)).at.get(sceneId)! : new Map<string, RemovedCueView[]>();
   const spot = [...spots].find(([, l]) => l.some((x) => x.cueId === cueId))?.[0], after = spot === undefined ? there.at(-1)?.id ?? null : spot || null;
-  const made = await insertCue(tx, sceneId, { id: cueId, afterCueId: after, type: was.type, characterId: speaks ? was.characterId : null, text: was.textMd }, userId);
+  const made = await insertCue(tx, sceneId, { id: cueId, afterCueId: after, type: was.type, lyrics: !!was.lyrics, characterId: speaks ? was.characterId : null, text: was.textMd }, userId);
   if (made.lengthMs !== was.lengthMs) await placeCue(tx, cueId, { lengthMs: was.lengthMs, mode: 'ripple' });
   const files = d.clips.length ? new Set((await tx.select({ id: asset.id }).from(asset).where(inArray(asset.id, d.clips.map((k) => k.assetId)))).map((a) => a.id)) : new Set<string>();
   const people = new Set((await tx.select({ id: user.id }).from(user).where(inArray(user.id, [userId, ...[...d.clips, ...d.generations].map((x) => x.createdByUserId), ...d.notes.flatMap((n) => [n.authorUserId, n.doneByUserId])].filter((x): x is string => !!x)))).map((u) => u.id));

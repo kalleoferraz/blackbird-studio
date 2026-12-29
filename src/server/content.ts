@@ -2,7 +2,7 @@
  * The content of a segment: scenes, cues and the lanes created for them (Bible, section 5: Cue types and
  * lanes, Lane rules, Cue length and clip playback). All functions run inside the caller's transaction.
  */
-import { and, asc, desc, eq, inArray, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, max, sql, ne } from 'drizzle-orm';
 import { basename } from 'node:path';
 import type { Q, Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
@@ -13,6 +13,7 @@ import { MIN_CUE_MS, estimateSpeechMs, msPerUnit, speechUnits, type LearnedSpeec
 import { ripple, type RippleCue } from '../shared/ripple.js';
 import { LEVEL_MAX_DB, LEVEL_MIN_DB, MAX_VOLUME_POINTS, sourceAt, type VolumePoint } from '../shared/audio-settings.js';
 import { HttpError, badRequest, notFound } from './http.js';
+import { isSong, lyricsAlong, lyricsSpot, sameRow, songsOf } from '../shared/lyrics.js';
 import { stronger, type Review, type ReviewInfo } from '../shared/review.js';
 
 export type CueType = 'speech' | 'sfx' | 'music';
@@ -24,6 +25,8 @@ export interface CueRow {
   sceneId: string;
   laneId: string;
   type: CueType;
+  /** A music cue that holds the words of a song. */
+  lyrics: boolean;
   characterId: string | null;
   startMs: number;
   lengthMs: number;
@@ -41,6 +44,7 @@ const cueColumns = {
   sceneId: cue.sceneId,
   laneId: cue.laneId,
   type: cue.type,
+  lyrics: cue.lyrics,
   characterId: cue.characterId,
   startMs: cue.startMs,
   lengthMs: cue.lengthMs,
@@ -97,7 +101,7 @@ export async function sceneCues(tx: Tx, sceneId: string): Promise<CueRow[]> {
     .from(cue)
     .innerJoin(lane, eq(lane.id, cue.laneId))
     .where(eq(cue.sceneId, sceneId))
-    .orderBy(asc(cue.startMs), asc(lane.position), asc(cue.id));
+    .orderBy(asc(cue.startMs), asc(lane.position), asc(cue.lyrics), asc(cue.id));
 }
 
 export async function narratorOf(tx: Tx, projectId: string) {
@@ -128,7 +132,7 @@ const LANE_TITLES: Record<CueType, string> = { speech: 'Speech', sfx: 'SFX', mus
 export async function laneFor(
   tx: Tx,
   ctx: { projectId: string; segmentId: string },
-  spec: { type: CueType; characterId: string | null; sceneId: string; startMs: number; lengthMs: number; excludeCueId?: string },
+  spec: { type: CueType; lyrics?: boolean; characterId: string | null; sceneId: string; startMs: number; lengthMs: number; excludeCueId?: string },
 ): Promise<string> {
   const lanes = await tx.select().from(lane).where(eq(lane.segmentId, ctx.segmentId)).orderBy(asc(lane.position));
   const typeRows = await tx
@@ -147,6 +151,7 @@ export async function laneFor(
     sameScene.some(
       (c) =>
         c.laneId === laneId &&
+        c.lyrics === !!spec.lyrics &&
         c.id !== spec.excludeCueId &&
         c.startMs < spec.startMs + spec.lengthMs &&
         spec.startMs < c.startMs + c.lengthMs,
@@ -226,18 +231,56 @@ async function applyRipple(
   dropIds: string[] = [],
 ): Promise<void> {
   const cues = (await sceneCues(tx, sceneId)).filter((c) => !dropIds.includes(c.id));
-  const moved = ripple(cues as RippleCue[], oldEndMs, delta, excludeIds);
+  // Lyrics go with their song, or stay with it. Without one they move like any cue, in a row of their own.
+  const songs = songsOf(cues);
+  const moved = ripple(cues.filter((c) => !songs.has(c.id)).map((c): RippleCue => ({ ...c, laneId: c.lyrics ? `${c.laneId}/lyrics` : c.laneId })), oldEndMs, delta, excludeIds);
+  await carryLyrics(tx, cues, new Map([...moved].map(([id, startMs]) => [id, startMs - cues.find((c) => c.id === id)!.startMs])));
   for (const [id, startMs] of moved) await tx.update(cue).set({ startMs, updatedAt: new Date() }).where(eq(cue.id, id));
 }
 
-/** Pushes a start past any cue on the same lane that overlaps it (the lane rule wins). */
-async function clearLaneConflicts(tx: Tx, c: { id: string; sceneId: string; laneId: string; startMs: number; lengthMs: number }): Promise<number> {
+/** Moves the lyrics of the songs that moved. `cues`: as they were before; `moved`: how far each cue moved. */
+async function carryLyrics(tx: Tx, cues: readonly CueRow[], moved: ReadonlyMap<string, number>): Promise<void> {
+  for (const [id, by] of lyricsAlong(cues, moved)) await tx.update(cue).set({ startMs: cues.find((c) => c.id === id)!.startMs + by, updatedAt: new Date() }).where(eq(cue.id, id));
+}
+
+/** After lyrics were placed or changed: the ones after them in their row that are in the way move on, and nothing else does. */
+async function pushLyrics(tx: Tx, cueId: string): Promise<void> {
+  const c = await cueRow(tx, cueId);
+  let edge = c.startMs + c.lengthMs;
+  for (const o of (await sceneCues(tx, c.sceneId)).filter((x) => x.id !== c.id && sameRow(x, c) && x.startMs >= c.startMs)) {
+    if (o.startMs >= edge) break;
+    checkSpan(edge, o.lengthMs);
+    await tx.update(cue).set({ startMs: edge, updatedAt: new Date() }).where(eq(cue.id, o.id));
+    edge += o.lengthMs;
+  }
+}
+
+/** A song without audio, whose length nobody set, lasts as long as its lyrics; what comes after it follows. */
+async function fitSong(tx: Tx, sceneId: string, songId: string | undefined): Promise<void> {
+  if (!songId) return;
+  for (;;) { // a longer song may reach the next lyrics
+    const cues = await sceneCues(tx, sceneId), song = cues.find((c) => c.id === songId);
+    if (!song || !isSong(song) || song.clipId || !song.lengthAuto) return;
+    const songs = songsOf(cues);
+    const lengthMs = cues.filter((c) => songs.get(c.id) === songId).reduce((m, c) => Math.max(m, c.startMs + c.lengthMs - song.startMs), MIN_CUE_MS);
+    if (lengthMs === song.lengthMs) return;
+    checkSpan(song.startMs, lengthMs);
+    // While the lyrics are still under the old length, so that they are known as the song's.
+    await applyRipple(tx, sceneId, song.startMs + song.lengthMs, lengthMs - song.lengthMs, [songId]);
+    await tx.update(cue).set({ lengthMs, updatedAt: new Date() }).where(eq(cue.id, songId));
+    if (lengthMs < song.lengthMs) return;
+  }
+}
+const songIdOf = async (tx: Tx, c: CueRow): Promise<string | undefined> => songsOf(await sceneCues(tx, c.sceneId)).get(c.id);
+
+/** Pushes a start past any cue in the same row of the lane that overlaps it (the lane rule wins). */
+async function clearLaneConflicts(tx: Tx, c: { id: string; lyrics: boolean; sceneId: string; laneId: string; startMs: number; lengthMs: number }): Promise<number> {
   let start = c.startMs;
   for (let i = 0; i < 1000; i++) {
     const others = await tx
       .select({ startMs: cue.startMs, lengthMs: cue.lengthMs })
       .from(cue)
-      .where(and(eq(cue.sceneId, c.sceneId), eq(cue.laneId, c.laneId)));
+      .where(and(eq(cue.sceneId, c.sceneId), eq(cue.laneId, c.laneId), eq(cue.lyrics, c.lyrics), ne(cue.id, c.id)));
     const clash = others.find((o) => o.startMs < start + c.lengthMs && start < o.startMs + o.lengthMs);
     if (!clash) return start;
     start = clash.startMs + clash.lengthMs;
@@ -257,13 +300,16 @@ function checkSpan(startMs: number, lengthMs: number): void {
  * Where a cue inserted (or dropped) after another one starts, in script order (`cues` sorted by start, lane, id):
  * where that cue ends, unless the next cue starts earlier (a long music bed under later cues, say); then where the
  * next cue starts, so the new cue sits between the two and the ripple moves the next one on. Also returns the cues up
- * to and including `after`, which must not move.
+ * to and including `after`, which must not move. After a song, or the last of its lyrics, means after both.
  */
 export function insertionPoint(cues: readonly CueRow[], after: CueRow | undefined): { startMs: number; keep: string[] } {
   if (!after) return { startMs: 0, keep: [] };
   const i = cues.findIndex((c) => c.id === after.id);
-  const next = cues[i + 1];
-  const end = after.startMs + after.lengthMs;
+  const songs = songsOf(cues), songId = isSong(after) ? after.id : songs.get(after.id);
+  const ofSong = songId ? cues.filter((c) => c.id === songId || songs.get(c.id) === songId) : [];
+  const next = cues.slice(i + 1).find((c) => !songs.has(c.id));
+  const between = after.lyrics && ofSong.some((c) => cues.indexOf(c) > i);
+  const end = between ? after.startMs + after.lengthMs : ofSong.reduce((m, c) => Math.max(m, c.startMs + c.lengthMs), after.startMs + after.lengthMs);
   const startMs = next && next.startMs < end ? Math.max(after.startMs, next.startMs) : end;
   return { startMs, keep: cues.slice(0, i + 1).map((c) => c.id) };
 }
@@ -273,8 +319,15 @@ export interface NewCue {
   id?: string;
   afterCueId?: string | null;
   type?: CueType;
+  /** Of a music cue: the words of a song. */
+  lyrics?: boolean;
   characterId?: string | null;
   text?: string;
+}
+
+/** Lyrics have no audio for now: nothing is recorded, uploaded, chosen or generated for them. */
+export function refuseLyrics(c: { lyrics: boolean }): void {
+  if (c.lyrics) throw new HttpError(400, 'lyrics_no_audio', 'Lyrics have no audio for now.');
 }
 
 /** Inserts a cue after another one (or first in the scene), rippling the later cues by its length. */
@@ -311,6 +364,7 @@ export async function insertCue(tx: Tx, sceneId: string, input: NewCue, userId: 
     }
   }
   const type: CueType = input.type ?? previous?.type ?? 'speech';
+  const lyrics = type === 'music' && (input.lyrics ?? (input.type === undefined && !!previous?.lyrics));
   let characterId: string | null;
   if (type !== 'speech') characterId = null;
   else if (input.characterId !== undefined) characterId = input.characterId;
@@ -320,19 +374,29 @@ export async function insertCue(tx: Tx, sceneId: string, input: NewCue, userId: 
 
   const text = input.text ?? '';
   const lengthMs = type === 'speech' ? estimateSpeechMs(text, ctx.language, ctx.speech) : MIN_CUE_MS;
-  const { startMs: desired, keep } = insertionPoint(cues, after);
   const id = input.id ?? newUlid();
   const now = new Date();
+  // Lyrics after a song, or among its lyrics, go under it and move only lyrics.
+  const spot = lyrics ? lyricsSpot(cues, after) : null;
+  if (spot) {
+    checkSpan(spot.startMs, lengthMs);
+    await tx.insert(cue).values({ id, sceneId, laneId: spot.song.laneId, type, lyrics, characterId, startMs: spot.startMs, lengthMs, lengthAuto: true, textMd: text, createdAt: now, updatedAt: now });
+    await pushLyrics(tx, id);
+    await fitSong(tx, sceneId, spot.song.id);
+    return cueRow(tx, id);
+  }
+  const { startMs: desired, keep } = insertionPoint(cues, after);
   checkSpan(desired, lengthMs);
   // Ripple first, so the lane is chosen with the later cues already out of the way.
   await applyRipple(tx, sceneId, desired, lengthMs, keep);
-  const laneId = await laneFor(tx, ctx, { type, characterId, sceneId, startMs: desired, lengthMs });
-  const startMs = await clearLaneConflicts(tx, { id, sceneId, laneId, startMs: desired, lengthMs });
+  const laneId = await laneFor(tx, ctx, { type, lyrics, characterId, sceneId, startMs: desired, lengthMs });
+  const startMs = await clearLaneConflicts(tx, { id, lyrics, sceneId, laneId, startMs: desired, lengthMs });
   await tx.insert(cue).values({
     id,
     sceneId,
     laneId,
     type,
+    lyrics,
     characterId,
     startMs,
     lengthMs,
@@ -347,6 +411,8 @@ export async function insertCue(tx: Tx, sceneId: string, input: NewCue, userId: 
 export interface CuePatch {
   text?: string;
   type?: CueType;
+  /** Of a music cue: the words of a song (its takes are kept, none chosen). */
+  lyrics?: boolean;
   characterId?: string | null;
   lengthMs?: number;
   lengthAuto?: boolean; // true: re-estimate now (speech) and follow the text again
@@ -366,6 +432,7 @@ export async function updateCue(tx: Tx, cueId: string, patch: CuePatch): Promise
   const ctx = await segmentContext(tx, seg.segmentId);
 
   const type: CueType = patch.type ?? current.type;
+  const lyrics = type === 'music' && (patch.lyrics ?? current.lyrics);
   let characterId = patch.characterId !== undefined ? patch.characterId : current.characterId;
   if (type !== 'speech') characterId = null;
   else if (patch.type && patch.type !== current.type && patch.characterId === undefined) {
@@ -388,31 +455,51 @@ export async function updateCue(tx: Tx, cueId: string, patch: CuePatch): Promise
     lengthMs = estimateSpeechMs(text, ctx.language, ctx.speech);
   } else if (lengthAuto && type !== 'speech' && patch.type !== undefined) {
     lengthMs = MIN_CUE_MS; // sfx and music follow their clip; with none they start at the minimum
+  } else if (lengthAuto && lyrics && !current.lyrics) lengthMs = MIN_CUE_MS; // no longer the length of its audio
+
+  // A cue that becomes lyrics goes under the song before it in the script, when there is one.
+  const wasUnder = current.lyrics ? await songIdOf(tx, current) : undefined;
+  let startMs = current.startMs, under: string | undefined = lyrics ? wasUnder : undefined;
+  let underLane: string | undefined;
+  if (lyrics && !current.lyrics) {
+    const all = await sceneCues(tx, current.sceneId), at = all.findIndex((c) => c.id === cueId);
+    if (lyricsSpot(all.filter((c) => c.id !== cueId), all[at - 1])) {
+      await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, -current.lengthMs, [], [cueId]);
+      const rest = (await sceneCues(tx, current.sceneId)).filter((c) => c.id !== cueId);
+      const spot = lyricsSpot(rest, rest.find((c) => c.id === all[at - 1]!.id));
+      if (spot) { startMs = spot.startMs; under = spot.song.id; underLane = spot.song.laneId; }
+    }
   }
 
-  checkSpan(current.startMs, lengthMs);
-  let laneId = current.laneId;
-  if (type !== current.type || characterId !== current.characterId) {
+  checkSpan(startMs, lengthMs);
+  let laneId = underLane ?? current.laneId;
+  if (!underLane && (type !== current.type || characterId !== current.characterId || lyrics !== current.lyrics)) {
     laneId = await laneFor(tx, ctx, {
       type,
+      lyrics,
       characterId,
       sceneId: current.sceneId,
-      startMs: current.startMs,
+      startMs,
       lengthMs,
       excludeCueId: cueId,
     });
+    // Lyrics stood below other cues; as another kind of cue they need a place of their own.
+    if (current.lyrics && !lyrics) startMs = await clearLaneConflicts(tx, { id: cueId, lyrics, sceneId: current.sceneId, laneId, startMs, lengthMs });
   }
   const delta = lengthMs - current.lengthMs;
   await tx
     .update(cue)
-    .set({ type, characterId, laneId, lengthMs, lengthAuto, muted: patch.muted ?? current.muted, textMd: text, updatedAt: new Date() })
+    .set({ type, lyrics, ...(lyrics ? { clipId: null } : {}), characterId, laneId, startMs, lengthMs, lengthAuto, muted: patch.muted ?? current.muted, textMd: text, updatedAt: new Date() })
     .where(eq(cue.id, cueId));
   if (patch.reviewClear) await tx.update(cue).set({ review: null, reviewInfo: null }).where(eq(cue.id, cueId));
   else if (patch.review === null) await clearReview(tx, cueId);
   else if (patch.review) await raiseReview(tx, cueId, patch.review, { byHand: true, ...(patch.reviewComment ? { comment: patch.reviewComment } : {}), ...(patch.reviewBy ? { by: patch.reviewBy } : {}) });
   // New text makes the chosen take doubtful: audio, under a stronger flag if there is one.
-  if (patch.text !== undefined && patch.text !== current.textMd && current.clipId) await raiseReview(tx, cueId, 'audio', { why: 'text' });
-  if (delta !== 0) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [cueId]);
+  if (patch.text !== undefined && patch.text !== current.textMd && current.clipId && !lyrics) await raiseReview(tx, cueId, 'audio', { why: 'text' });
+  if (under) await pushLyrics(tx, cueId);
+  else if (delta !== 0 && !wasUnder) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [cueId]);
+  await fitSong(tx, current.sceneId, under);
+  if (wasUnder !== under) await fitSong(tx, current.sceneId, wasUnder);
   if (laneId !== current.laneId) await pruneLanes(tx, seg.segmentId);
   return cueRow(tx, cueId);
 }
@@ -442,6 +529,8 @@ export async function shiftCues(tx: Tx, cueIds: string[], deltaMs: number): Prom
   const first = await cueRow(tx, cueIds[0]!);
   const all = await sceneCues(tx, first.sceneId);
   const ids = new Set(cueIds);
+  // The lyrics of the songs among them go along.
+  if (cueIds.every((id) => all.some((c) => c.id === id))) for (const id of lyricsAlong(all, new Map(cueIds.map((c) => [c, 1]))).keys()) ids.add(id);
   const moving = all.filter((c) => ids.has(c.id));
   if (moving.length !== ids.size) throw new HttpError(400, 'invalid_cues', 'The cues are not all in the same scene.');
   for (const c of moving) {
@@ -449,7 +538,7 @@ export async function shiftCues(tx: Tx, cueIds: string[], deltaMs: number): Prom
     if (start < 0) throw new HttpError(409, 'before_start', 'A cue would start before the scene.');
     checkSpan(start, c.lengthMs);
     for (const o of all) {
-      if (ids.has(o.id) || o.laneId !== c.laneId) continue;
+      if (ids.has(o.id) || !sameRow(o, c)) continue;
       if (o.startMs < start + c.lengthMs && start < o.startMs + o.lengthMs) throw new HttpError(409, 'lane_overlap', 'Another cue on this lane is in the way.');
     }
   }
@@ -459,7 +548,8 @@ export async function shiftCues(tx: Tx, cueIds: string[], deltaMs: number): Prom
 
 export async function placeCue(tx: Tx, cueId: string, place: CuePlace): Promise<CueRow> {
   let current = await cueRow(tx, cueId);
-  const siblings = (await sceneCues(tx, current.sceneId)).filter((c) => c.id !== cueId && c.laneId === current.laneId);
+  const was = current, all = await sceneCues(tx, current.sceneId), under = songsOf(all).get(cueId);
+  const siblings = all.filter((c) => c.id !== cueId && sameRow(c, was));
 
   if (place.startMs !== undefined && place.startMs !== current.startMs) {
     const startMs = Math.max(0, place.startMs);
@@ -474,16 +564,20 @@ export async function placeCue(tx: Tx, cueId: string, place: CuePlace): Promise<
       if (ahead.some((o) => o.startMs < endMs && startMs < o.startMs + o.lengthMs)) {
         throw new HttpError(409, 'lane_overlap', 'Another cue on this lane is in the way.');
       }
-    } else {
+    }
+    const moved = new Map([[cueId, startMs - current.startMs]]);
+    if (place.push) {
       // A chain of cues (a narrator speaking paragraph after paragraph): each cue in the way is pushed to where the one before it ends.
       let edge = endMs;
       for (const o of ahead) {
         if (o.startMs >= edge) break; // a gap: the cues after this one are already clear
         checkSpan(edge, o.lengthMs);
         await tx.update(cue).set({ startMs: edge, updatedAt: new Date() }).where(eq(cue.id, o.id));
+        moved.set(o.id, edge - o.startMs);
         edge += o.lengthMs;
       }
     }
+    await carryLyrics(tx, all, moved);
     await tx.update(cue).set({ startMs, updatedAt: new Date() }).where(eq(cue.id, cueId));
     current = await cueRow(tx, cueId);
   }
@@ -497,8 +591,14 @@ export async function placeCue(tx: Tx, cueId: string, place: CuePlace): Promise<
     checkSpan(current.startMs, lengthMs);
     const delta = lengthMs - current.lengthMs;
     await tx.update(cue).set({ lengthMs, lengthAuto: false, updatedAt: new Date() }).where(eq(cue.id, cueId));
-    if (place.mode !== 'trim' && delta !== 0) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [cueId]);
+    if (place.mode !== 'trim' && under) await pushLyrics(tx, cueId);
+    else if (place.mode !== 'trim' && delta !== 0) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [cueId]);
     await fitClipToCue(tx, current, lengthMs);
+  }
+  if (was.lyrics) {
+    const now = await songIdOf(tx, current);
+    await fitSong(tx, was.sceneId, under);
+    if (now !== under) await fitSong(tx, was.sceneId, now);
   }
   return cueRow(tx, cueId);
 }
@@ -526,8 +626,10 @@ async function fitClipToCue(tx: Tx, current: CueRow, cueLengthMs: number): Promi
 export async function deleteCue(tx: Tx, cueId: string): Promise<void> {
   const current = await cueRow(tx, cueId);
   const seg = await sceneRow(tx, current.sceneId);
+  const under = await songIdOf(tx, current);
   await tx.delete(cue).where(eq(cue.id, cueId));
-  await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, -current.lengthMs, []);
+  if (under) await fitSong(tx, current.sceneId, under);
+  else await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, -current.lengthMs, []);
   await pruneLanes(tx, seg.segmentId);
 }
 
@@ -539,27 +641,44 @@ export async function moveCue(tx: Tx, cueId: string, targetSceneId: string, afte
   if (fromSeg.segmentId !== toSeg.segmentId) throw new HttpError(400, 'different_segment');
   if (afterCueId === cueId) throw new HttpError(400, 'invalid_after_cue');
 
-  // Take the cue out: the later cues close the gap.
-  await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, -current.lengthMs, [], [cueId]);
+  const here = await sceneCues(tx, current.sceneId), songs = songsOf(here), under = songs.get(cueId);
+  const own = here.filter((c) => songs.get(c.id) === cueId); // a song takes its lyrics along
+  if (own.some((c) => c.id === afterCueId)) return current;
+  const along = [cueId, ...own.map((c) => c.id)];
+  // Take the cue out: the later cues close the gap (lyrics leave none).
+  if (!under) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, -current.lengthMs, [], along);
   // Park it so it does not take part while the target is arranged.
-  const cues = (await sceneCues(tx, targetSceneId)).filter((c) => c.id !== cueId);
+  const cues = (await sceneCues(tx, targetSceneId)).filter((c) => !along.includes(c.id));
   let after: CueRow | undefined;
   if (afterCueId) {
     after = cues.find((c) => c.id === afterCueId);
     if (!after) throw new HttpError(400, 'invalid_after_cue');
   }
+  const spot = current.lyrics ? lyricsSpot(cues, after) : null;
+  if (spot) {
+    checkSpan(spot.startMs, current.lengthMs);
+    await tx.update(cue).set({ sceneId: targetSceneId, laneId: spot.song.laneId, startMs: spot.startMs, updatedAt: new Date() }).where(eq(cue.id, cueId));
+    await pushLyrics(tx, cueId);
+    await fitSong(tx, targetSceneId, spot.song.id);
+    if (under !== spot.song.id) await fitSong(tx, current.sceneId, under);
+    if (spot.song.laneId !== current.laneId) await pruneLanes(tx, toSeg.segmentId);
+    return cueRow(tx, cueId);
+  }
   const { startMs: desired, keep } = insertionPoint(cues, after);
   checkSpan(desired, current.lengthMs);
-  await tx.update(cue).set({ sceneId: targetSceneId, startMs: MAX_SCENE_MS * 2 }).where(eq(cue.id, cueId));
-  await applyRipple(tx, targetSceneId, desired, current.lengthMs, [cueId, ...keep]);
+  await tx.update(cue).set({ sceneId: targetSceneId, startMs: MAX_SCENE_MS * 2 }).where(inArray(cue.id, along));
+  await applyRipple(tx, targetSceneId, desired, current.lengthMs, [...along, ...keep]);
   const startMs = await clearLaneConflicts(tx, {
     id: cueId,
+    lyrics: current.lyrics,
     sceneId: targetSceneId,
     laneId: current.laneId,
     startMs: desired,
     lengthMs: current.lengthMs,
   });
   await tx.update(cue).set({ startMs, updatedAt: new Date() }).where(eq(cue.id, cueId));
+  for (const l of own) await tx.update(cue).set({ startMs: startMs + l.startMs - current.startMs, updatedAt: new Date() }).where(eq(cue.id, l.id));
+  if (under) await fitSong(tx, current.sceneId, under);
   return cueRow(tx, cueId);
 }
 
@@ -813,6 +932,7 @@ export interface NewClip {
 
 export async function addClip(tx: Tx, cueId: string, input: NewClip): Promise<string> {
   const { current, projectId } = await cueProject(tx, cueId);
+  refuseLyrics(current);
   const duration = await audioDuration(tx, projectId, input.assetId);
   const offsetMs = input.offsetMs ?? 0;
   if (offsetMs >= duration) throw new HttpError(400, 'beyond_audio', 'The piece starts past the end of the audio file.');
@@ -927,6 +1047,7 @@ export async function chooseClip(tx: Tx, cueId: string, clipId: string | null): 
     await tx.update(cue).set({ clipId: null, updatedAt: new Date() }).where(eq(cue.id, cueId));
     return;
   }
+  refuseLyrics(current);
   const row = (await tx.select().from(clip).where(and(eq(clip.id, clipId), eq(clip.cueId, cueId))).limit(1))[0];
   if (!row) throw new HttpError(400, 'invalid_clip');
   await tx.update(cue).set({ clipId, updatedAt: new Date() }).where(eq(cue.id, cueId));
@@ -1002,7 +1123,7 @@ export async function splitCue(tx: Tx, cueId: string, atMs: number, opts: { text
   const id = opts.id ?? newUlid(), now = new Date();
   await tx.update(cue).set({ lengthMs: atMs, lengthAuto: false, textMd: text1, updatedAt: now }).where(eq(cue.id, cueId));
   await tx.insert(cue).values({
-    id, sceneId: current.sceneId, laneId: current.laneId, type: current.type, characterId: current.characterId,
+    id, sceneId: current.sceneId, laneId: current.laneId, type: current.type, lyrics: current.lyrics, characterId: current.characterId,
     startMs: current.startMs + atMs, lengthMs: current.lengthMs - atMs, lengthAuto: false, muted: current.muted, textMd: text2, createdAt: now, updatedAt: now,
     // Editions: both parts keep the cue's source (a translator's split), and its translation state.
     sourceId: current.sourceId, review: current.review, reviewInfo: current.reviewInfo,
@@ -1135,7 +1256,7 @@ const pick = (k: ClipRow): Partial<ClipRow> => ({ levelAuto: k.levelAuto, volume
 /** The next cue on the same lane, right after this one, when the two can be merged (see canMerge); null otherwise. */
 export async function mergeableNext(tx: Tx, cueId: string): Promise<CueRow | null> {
   const a = await cueRow(tx, cueId);
-  const b = (await sceneCues(tx, a.sceneId)).find((c) => c.laneId === a.laneId && c.startMs === a.startMs + a.lengthMs && c.id !== a.id);
+  const b = (await sceneCues(tx, a.sceneId)).find((c) => sameRow(c, a) && c.startMs === a.startMs + a.lengthMs && c.id !== a.id);
   if (!b) return null;
   const takes = await tx.select().from(clip).where(inArray(clip.cueId, [a.id, b.id]));
   return canMerge(mergeShape(a, takes), mergeShape(b, takes)) ? b : null;

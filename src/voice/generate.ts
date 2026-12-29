@@ -7,6 +7,7 @@ import { voiceIn } from '../server/editions.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
 import { asset, chapter, character, clip, cue, edition, lane, project, scene, segment } from '../db/schema.js';
+import { refuseLyrics } from '../server/content.js';
 import { HttpError, badRequest } from '../server/http.js';
 import { MUSIC_MAX_MS, MUSIC_MIN_MS, SFX_MAX_MS, SFX_MIN_MS, type VoiceSettings } from '../shared/voice.js';
 import { audioTags, spokenText } from '../shared/voice-cost.js';
@@ -83,6 +84,7 @@ export async function generateForCue(q: Q, userId: string, cueId: string, input:
   // An edition speaks with the voice it chose for the character (Bible, section 5, Editions).
   const edVoice = ch0 && row.ed && !row.ed.isOriginal ? await voiceIn(q, ch0.id, row.ed) : undefined;
   const ch = ch0 && edVoice !== undefined ? { ...ch0, voiceId: edVoice?.voiceId ?? null } : ch0;
+  refuseLyrics(c);
   const { client, outputFormat, model } = await elevenLabs(userId, row.projectId);
   const settings = input.override ? input.override.settings : (ch?.voiceSettings ?? null) as VoiceSettings | null;
   const needVoice = () => {

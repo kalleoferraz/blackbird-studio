@@ -47,7 +47,7 @@ export interface Edition {
 export interface StorySegment { id: string; position: number; title: string; cueCount: number; sourceId?: string | null; toTranslate?: number;
   /** Missing in a story kept for offline use before 2026-12-26. */ scenes?: StoryScene[] }
 export interface StoryScene { id: string; position: number; label: string | null; hidden?: boolean }
-export interface StoryChapter { id: string; position: number; index: string; title: string; introductory: boolean; segments: StorySegment[]; sourceId?: string | null; toTranslate?: number }
+export interface StoryChapter { id: string; position: number; index: string; title: string; appendix: boolean; segments: StorySegment[]; sourceId?: string | null; toTranslate?: number }
 export interface Story { chapters: StoryChapter[]; created?: string; edition?: string; sourceEditionId?: string | null }
 
 export type CueType = 'speech' | 'sfx' | 'music';
@@ -67,7 +67,7 @@ export interface Clip {
   pointer?: boolean;
 }
 export interface Cue {
-  id: string; laneId: string; type: CueType; characterId: string | null;
+  id: string; laneId: string; type: CueType; /** Of a music cue: the words of a song. It has no audio for now. */ lyrics?: boolean; characterId: string | null;
   startMs: number; lengthMs: number; lengthAuto: boolean; muted: boolean; text: string; clipId: string | null; clips: Clip[];
   /** Editions: the linked cue in the source edition. */
   sourceId?: string | null;
@@ -80,7 +80,7 @@ export interface Lane { id: string; title: string; colour: string; characterId: 
   muted: boolean; solo: boolean }
 export interface SegmentContent {
   segment: { id: string; title: string; chapterId: string; chapterTitle: string; projectId: string;
-    /** The segment's number in its chapter, and the chapter's index as in file names (`01`, or `00A` for an introductory chapter). */
+    /** The segment's number in its chapter, and the chapter's index as in file names (`01`, or `03B` for an appendix). */
     position: number; chapterIndex: string };
   project: { id: string; title: string; type: string; language: string };
   scenes: Scene[];

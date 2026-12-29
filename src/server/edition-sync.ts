@@ -55,12 +55,12 @@ export async function onCueTextChanged(tx: Tx, cueId: string, newText: string): 
 /** Type or character changed: applied down the chain and flagged (a new character puts a chosen take in doubt too). */
 export async function onCueStructureChanged(tx: Tx, before: CueRow, after: CueRow): Promise<void> {
   const changes: string[] = [];
-  if (before.type !== after.type) changes.push('type');
+  if (before.type !== after.type || before.lyrics !== after.lyrics) changes.push('type');
   if (before.characterId !== after.characterId) changes.push('character');
   if (!changes.length) return;
   for (const c of await linkedCues(tx, before.id)) {
     const was = c;
-    const now = await updateCue(tx, c.id, { type: after.type, characterId: after.characterId });
+    const now = await updateCue(tx, c.id, before.type === after.type && before.characterId === after.characterId ? { lyrics: after.lyrics } : { type: after.type, lyrics: after.lyrics, characterId: after.characterId });
     await raiseReview(tx, c.id, 'consistency', { changes });
     if (now.clipId) await raiseReview(tx, c.id, 'audio', { why: changes.includes('character') ? 'character' : 'type' });
     await onCueStructureChanged(tx, was, now);
@@ -118,7 +118,7 @@ export async function onCueCreated(tx: Tx, created: CueRow, userId: string): Pro
   const scenes = await tx.select({ id: scene.id }).from(scene).where(eq(scene.sourceId, created.sceneId));
   for (const s of scenes) {
     const after = await linkedCueIn(tx, s.id, prev);
-    const copy = await insertCue(tx, s.id, { afterCueId: after, type: created.type, characterId: created.characterId, text: created.textMd }, userId);
+    const copy = await insertCue(tx, s.id, { afterCueId: after, type: created.type, lyrics: created.lyrics, characterId: created.characterId, text: created.textMd }, userId);
     await tx.update(cue).set({ sourceId: created.id, review: 'translation', reviewInfo: { sourceText: created.textMd } }).where(eq(cue.id, copy.id));
     await onCueCreated(tx, await cueRow(tx, copy.id), userId);
   }
@@ -140,7 +140,7 @@ export async function onCueRemoving(tx: Tx, cueId: string): Promise<void> {
 export async function onCueSplit(tx: Tx, first: CueRow, second: CueRow, whole: string, userId: string): Promise<void> {
   for (const c of await linkedCues(tx, first.id)) {
     await updateCue(tx, c.id, { text: first.textMd });
-    const copy = await insertCue(tx, c.sceneId, { afterCueId: c.id, type: c.type, characterId: c.characterId, text: second.textMd }, userId);
+    const copy = await insertCue(tx, c.sceneId, { afterCueId: c.id, type: c.type, lyrics: c.lyrics, characterId: c.characterId, text: second.textMd }, userId);
     await tx.update(cue).set({ sourceId: second.id }).where(eq(cue.id, copy.id));
     for (const [id, text] of [[c.id, first.textMd], [copy.id, second.textMd]] as const) {
       await raiseReview(tx, id, 'consistency', { changes: ['split'], whole });
@@ -205,7 +205,7 @@ export async function onChapterCreated(tx: Tx, chapterId: string): Promise<void>
     const position = Math.min(c.position, theirs.length + 1);
     await openGap(tx, 'chapter', ed.id, position);
     const id = newUlid(), now = new Date();
-    await tx.insert(chapter).values({ id, projectId: c.projectId, editionId: ed.id, sourceId: c.id, position, title: c.title, introductory: c.introductory, createdAt: now, updatedAt: now });
+    await tx.insert(chapter).values({ id, projectId: c.projectId, editionId: ed.id, sourceId: c.id, position, title: c.title, appendix: c.appendix, createdAt: now, updatedAt: now });
     await onChapterCreated(tx, id);
   }
 }

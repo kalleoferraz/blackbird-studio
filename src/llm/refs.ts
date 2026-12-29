@@ -10,7 +10,7 @@ export const codesIn = (texts: string[]): string[] => [...new Set(texts.flatMap(
 
 const short = (s: string) => { const t = s.replace(/[*_~`#>]/g, '').replace(/\s+/g, ' ').trim(); return t.length > 32 ? `${t.slice(0, 30).trimEnd()}…` : t; };
 /** How a cue is called in a talk: its kind or character, and its first words. */
-export const cueName = (c: { type: string; who: string | null; text: string }): string => `${c.type === 'sfx' ? 'SFX' : c.type === 'music' ? 'Music' : c.who ?? 'Cue'}: ${short(c.text) || 'empty'}`;
+export const cueName = (c: { type: string; lyrics?: boolean; who: string | null; text: string }): string => `${c.type === 'sfx' ? 'SFX' : c.type === 'music' ? (c.lyrics ? 'Lyrics' : 'Music') : c.who ?? 'Cue'}: ${short(c.text) || 'empty'}`;
 
 /** The parts of a project that the codes in these texts name. A part that is gone, or a code that fits two, is left out. */
 export async function partRefs(q: Q, projectId: string, texts: string[]): Promise<Record<string, PartRef>> {
@@ -22,7 +22,7 @@ export async function partRefs(q: Q, projectId: string, texts: string[]): Promis
   const segments = await q.select({ id: segment.id, title: segment.title }).from(segment).innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(edition, eq(edition.id, chapter.editionId)).where(and(eq(edition.projectId, projectId), ends(segment.id)));
   const scenes = await q.select({ id: scene.id, label: scene.label, position: scene.position, segmentId: scene.segmentId, title: segment.title }).from(scene).innerJoin(segment, eq(segment.id, scene.segmentId))
     .innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(edition, eq(edition.id, chapter.editionId)).where(and(eq(edition.projectId, projectId), ends(scene.id)));
-  const cues = await q.select({ id: cue.id, type: cue.type, text: cue.textMd, who: character.name, segmentId: scene.segmentId }).from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
+  const cues = await q.select({ id: cue.id, type: cue.type, lyrics: cue.lyrics, text: cue.textMd, who: character.name, segmentId: scene.segmentId }).from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
     .innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(edition, eq(edition.id, chapter.editionId)).leftJoin(character, eq(character.id, cue.characterId)).where(and(eq(edition.projectId, projectId), ends(cue.id)));
   // A chapter opens at its first segment, a scene at its first cue.
   const firstSegment = new Map<string, string>(), firstCue = new Map<string, string>();

@@ -7,7 +7,7 @@
  * cue's takes of that kind (2026-11-20). Each scene has its own folder, and the kind and number follow the time,
  * before the lane (2026-12-01).
  */
-import { introCountOf } from './managed.js';
+import { appendixesOf } from './managed.js';
 import { and, count, eq, inArray, like } from 'drizzle-orm';
 import type { Q } from '../db/client.js';
 import { asset, chapter, clip, cue, edition, lane, scene, segment } from '../db/schema.js';
@@ -88,7 +88,7 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
         chapterId: chapter.id,
         chapterPos: chapter.position,
         chapterTitle: chapter.title,
-        intro: chapter.introductory,
+        appendix: chapter.appendix,
         projectId: chapter.projectId,
         editionId: chapter.editionId,
         edIsOriginal: edition.isOriginal,
@@ -104,12 +104,12 @@ export async function storylineName(q: Q, cueId: string, kind: TakeKind, ahead =
       .limit(1)
   )[0];
   if (!row) throw notFound();
-  const introCount = await introCountOf(q, row.editionId, row.projectId);
+  const appendixes = await appendixesOf(q, row.editionId, row.projectId);
   const sec = Math.floor(row.startMs / 1000);
   const mmss = two(Math.floor(sec / 60)) + two(sec % 60);
   // An edition other than the original keeps its takes in its own Storyline, under Editions/ (Bible, section 5, Editions).
   const root = storylineRootOf(row.edIsOriginal === null ? null : { isOriginal: !!row.edIsOriginal, folder: row.edFolder });
-  const folder = `${storylineFolder(chapterIndexLabel(row.chapterPos, row.intro, introCount), row.chapterTitle, row.segPos, row.segTitle, root)}/${sceneFolder(row.scenePos, row.sceneLabel)}`;
+  const folder = `${storylineFolder(chapterIndexLabel(row.chapterPos, row.appendix, appendixes), row.chapterTitle, row.segPos, row.segTitle, root)}/${sceneFolder(row.scenePos, row.sceneLabel)}`;
   const head = `${mmss}.${kind}`;
   const tail = ` - ${sanitizePart(row.lane)} - ${sanitizePart(row.text, TEXT_PART_MAX)}`;
   const origins = kind === 'R' ? ['human-recorded'] as const : kind === 'U' ? ['uploaded'] as const : ['generated', 'voice-converted'] as const;

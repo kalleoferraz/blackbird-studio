@@ -12,7 +12,7 @@ export function settle(story: Story, proposed: Proposed[], firstNo: number): Sug
       put(sg.id, 'segment', { title: sg.title });
       for (const s of sg.scenes) {
         put(s.id, 'scene', { title: s.label ?? '' });
-        for (const c of s.cues) put(c.id, 'cue', { text: c.text, type: c.type, character: (c.characterId && names.get(c.characterId)) || '' });
+        for (const c of s.cues) put(c.id, 'cue', { text: c.text, type: c.lyrics ? 'lyrics' : c.type, character: (c.characterId && names.get(c.characterId)) || '' });
       }
     }
   }
@@ -31,7 +31,7 @@ export function settle(story: Story, proposed: Proposed[], firstNo: number): Sug
       return null;
     };
     const cueValue = (property: string, value: string): string | null =>
-      property === 'type' ? (['speech', 'sfx', 'music'].includes(value) ? null : 'It names a kind of cue that does not exist.') : property === 'character' ? (known(value) ? null : `There is no character called "${value}".`) : null;
+      property === 'type' ? (['speech', 'sfx', 'music', 'lyrics'].includes(value) ? null : 'It names a kind of cue that does not exist.') : property === 'character' ? (known(value) ? null : `There is no character called "${value}".`) : null;
     if (s.action === 'add') {
       const wrong = placed();
       if (wrong) return no(wrong);

@@ -16,4 +16,8 @@ describe('script Markdown: references after a cue (2026-12-04)', () => {
       'Night fell.',
     ]);
   });
+  it('keeps the lines and verses of lyrics', () => {
+    const lines = sceneMarkdownLines(null, 2, [{ id: '1', type: 'music', lyrics: true, startMs: 0, text: 'One\nTwo\n\nThree', characterId: null }], speaker);
+    assert.deepEqual(lines, ['', '[LYRICS:  \nOne  \nTwo\n\nThree]']);
+  });
 });

@@ -94,6 +94,8 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
     return { suggestion: await change(m.id, s.no, () => ({ state: 'accepted', by: userId, at: new Date().toISOString(), ...(made ? { created: `[${made.slice(-6)}]` } : {}) })) };
   });
 
+  /** Lyrics are a kind of music cue. */
+  const kindOf = (type: string | null) => (type === 'lyrics' ? { type: 'music', lyrics: true } : { type, lyrics: false });
   type Call = (method: 'POST' | 'PATCH' | 'DELETE', url: string, payload?: Record<string, unknown>) => Promise<any>;
   /** Makes the change; gives the ID of what it added. */
   async function apply(call: Call, all: Suggestion[], s: Suggestion, projectId: string, editionId: string): Promise<string | null> {
@@ -111,7 +113,7 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
       if (!id || !(await db.select({ id: character.id }).from(character).where(eq(character.id, id)).limit(1)).length) throw new HttpError(409, 'gone', `There is no character called "${name}" any more.`);
       return id;
     });
-    const cuesOf = (sceneId: string) => withDb((db) => db.select({ id: cue.id }).from(cue).innerJoin(lane, eq(lane.id, cue.laneId)).where(eq(cue.sceneId, sceneId)).orderBy(asc(cue.startMs), asc(lane.position), asc(cue.id)));
+    const cuesOf = (sceneId: string) => withDb((db) => db.select({ id: cue.id }).from(cue).innerJoin(lane, eq(lane.id, cue.laneId)).where(eq(cue.sceneId, sceneId)).orderBy(asc(cue.startMs), asc(lane.position), asc(cue.lyrics), asc(cue.id)));
     /** The scene, and the cue to stand after; `self` is on its way there. */
     const cuePlace = async (self?: string) => {
       const p = find(beside), sceneId = p.kind === 'scene' ? p.id : (await withDb((db) => db.select({ s: cue.sceneId }).from(cue).where(eq(cue.id, p.id)).limit(1)))[0]!.s;
@@ -129,7 +131,7 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
       if (p.kind === 'scene') await call('PATCH', url, { label: s.value.trim() || null, base: { label: s.was || null } });
       else if (p.kind !== 'cue') await call('PATCH', url, { title: s.value.trim(), base: { title: s.was } });
       else if (s.property === 'text') await call('PATCH', url, { text: s.value, base: { text: s.was } });
-      else if (s.property === 'type') await call('PATCH', url, { type: s.value, base: { type: s.was } });
+      else if (s.property === 'type') await call('PATCH', url, { ...kindOf(s.value), base: kindOf(s.was) });
       else await call('PATCH', url, { characterId: await personId(s.value) });
       return null;
     }
@@ -144,7 +146,7 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
     if (s.part === 'note') { const p = find(beside); await call('POST', `/api/projects/${projectId}/notes`, { type: s.type === 'task' ? 'task' : 'comment', textMd: s.value, target: { kind: p.kind, id: p.id } }); return null; }
     if (s.part === 'cue') {
       const { sceneId, afterCueId } = await cuePlace();
-      return (await call('POST', `/api/scenes/${sceneId}/cues`, { ...(afterCueId ? { afterCueId } : {}), type: s.type, text: s.value, ...(s.type === 'speech' && s.character ? { characterId: await personId(s.character) } : {}) })).created as string;
+      return (await call('POST', `/api/scenes/${sceneId}/cues`, { ...(afterCueId ? { afterCueId } : {}), ...kindOf(s.type), text: s.value, ...(s.type === 'speech' && s.character ? { characterId: await personId(s.character) } : {}) })).created as string;
     }
     if (s.part === 'scene') {
       const b = find(beside), label = s.value.trim() || null;

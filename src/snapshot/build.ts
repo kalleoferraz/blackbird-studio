@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { chapterIndexLabel } from '../shared/chapter-index.js';
 import { citedKeys, decodeHeading, documentKey, foldKey, mapLinks } from '../shared/documents.js';
 import { safeFileName, sceneMarkdownLines } from '../shared/script-markdown.js';
 
@@ -37,11 +38,11 @@ type Obj = Record<string, any>;
 
 const byPosition = (a: Obj, b: Obj) => a.position - b.position;
 
-/** The label of a chapter: 00A.. for introductory chapters, 01.. for numbered ones. */
+/** The label of each chapter (chapterIndexLabel). */
 export function chapterIndexes(chapters: Obj[]): Map<string, string> {
   const sorted = [...chapters].sort(byPosition);
-  const intro = sorted.filter((c) => c.introductory).length;
-  return new Map(sorted.map((c) => [c.id, c.introductory ? `00${String.fromCharCode(64 + c.position)}` : String(c.position - intro).padStart(2, '0')]));
+  const appendixes = sorted.filter((c) => c.appendix).map((c) => c.position as number);
+  return new Map(sorted.map((c) => [c.id, chapterIndexLabel(c.position, c.appendix, appendixes)]));
 }
 
 /** Where each document goes in the snapshot: `Documents/<group>/<title>.md`, groups and documents in their order. */
@@ -180,7 +181,7 @@ function chapterMarkdown(ch: Obj, index: string, rows: Rows, characterName: Map<
     const scenes = (rows.scenes as Obj[]).filter((s) => s.segmentId === sc.id && !s.hidden).sort(byPosition);
     scenes.forEach((sg, i) => {
       if (i > 0) out.push('', '---');
-      const cues = (rows.cues as Obj[]).filter((q) => q.sceneId === sg.id).map((q) => ({ id: q.id, type: q.type, startMs: q.startMs, text: q.textMd, characterId: q.characterId, refs: refsOf(q.id) }));
+      const cues = (rows.cues as Obj[]).filter((q) => q.sceneId === sg.id).map((q) => ({ id: q.id, type: q.type, lyrics: q.lyrics, startMs: q.startMs, text: q.textMd, characterId: q.characterId, refs: refsOf(q.id) }));
       out.push(...sceneMarkdownLines(sg.label, heading + 2, cues, (id) => (narrators.has(id) ? undefined : characterName.get(id))));
     });
   }

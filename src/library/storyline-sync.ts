@@ -14,7 +14,7 @@ import { newUlid } from '../db/ids.js';
 import { asset, chapter, clip, cue, lane, project, scene, segment } from '../db/schema.js';
 import { blobStore, PATH_MAX } from '../storage/blob-store.js';
 import { dirOf, join, renameDerived, splitName, type AssetRow } from './files.js';
-import { EDITIONS, STORYLINE, chapterIndexLabel, introCountsOf, storylineRootOfPath, storylineRootsOf } from './managed.js';
+import { EDITIONS, STORYLINE, chapterIndexLabel, appendixesByEdition, storylineRootOfPath, storylineRootsOf } from './managed.js';
 import { TEXT_PART_MAX, migratedTakeName, sanitizePart, sceneFolder, storylineFolder } from './storyline.js';
 
 const lower = (s: string) => s.toLowerCase();
@@ -22,14 +22,14 @@ const lower = (s: string) => s.toLowerCase();
 /** Each segment's folder under the current rule, and the shorter spelling used before 2026-11-28. */
 async function folderNames(q: Q, projectId: string): Promise<Map<string, { folder: string; short: string }>> {
   const rows = await q
-    .select({ id: segment.id, segPos: segment.position, segTitle: segment.title, chapterPos: chapter.position, chapterTitle: chapter.title, intro: chapter.introductory, editionId: chapter.editionId })
+    .select({ id: segment.id, segPos: segment.position, segTitle: segment.title, chapterPos: chapter.position, chapterTitle: chapter.title, appendix: chapter.appendix, editionId: chapter.editionId })
     .from(segment)
     .innerJoin(chapter, eq(chapter.id, segment.chapterId))
     .where(eq(chapter.projectId, projectId));
-  const intros = await introCountsOf(q, projectId);
+  const appendixes = await appendixesByEdition(q, projectId);
   const roots = await storylineRootsOf(q, projectId);
   return new Map(rows.map((r) => {
-    const index = chapterIndexLabel(r.chapterPos, r.intro, intros.get(r.editionId) ?? 0);
+    const index = chapterIndexLabel(r.chapterPos, r.appendix, appendixes.get(r.editionId) ?? []);
     const root = roots.get(r.editionId) ?? STORYLINE;
     const short = [root, `${index} - ${sanitizePart(r.chapterTitle)}`, `${String(r.segPos).padStart(2, '0')} - ${sanitizePart(r.segTitle)}`].join('/');
     return [r.id, { folder: storylineFolder(index, r.chapterTitle, r.segPos, r.segTitle, root), short }];
@@ -183,7 +183,7 @@ export async function placeStorylineTakes(q: Q, projectId: string, segmentId?: s
   if (files.length === 0) return { undo: async () => undefined, moved: 0 };
   const uses = await q
     .select({ assetId: clip.assetId, origin: clip.origin, scenePos: scene.position, sceneLabel: scene.label,
-      segPos: segment.position, segTitle: segment.title, chapterPos: chapter.position, chapterTitle: chapter.title, intro: chapter.introductory, editionId: chapter.editionId })
+      segPos: segment.position, segTitle: segment.title, chapterPos: chapter.position, chapterTitle: chapter.title, appendix: chapter.appendix, editionId: chapter.editionId })
     .from(clip)
     .innerJoin(asset, eq(asset.id, clip.assetId))
     .innerJoin(cue, eq(cue.id, clip.cueId))
@@ -193,11 +193,11 @@ export async function placeStorylineTakes(q: Q, projectId: string, segmentId?: s
     // Pointer takes never move a file: it stays where the edition that made it keeps it.
     .where(and(eq(asset.projectId, projectId), inAnyStoryline(), isNull(clip.sourceClipId), segmentId ? eq(segment.id, segmentId) : undefined));
   if (uses.length === 0) return { undo: async () => undefined, moved: 0 };
-  const intros = await introCountsOf(q, projectId);
+  const appendixes = await appendixesByEdition(q, projectId);
   const roots = await storylineRootsOf(q, projectId);
   const byAsset = new Map<string, { folders: string[]; origin: string }>();
   for (const u of uses) {
-    const folder = `${storylineFolder(chapterIndexLabel(u.chapterPos, u.intro, intros.get(u.editionId) ?? 0), u.chapterTitle, u.segPos, u.segTitle, roots.get(u.editionId) ?? STORYLINE)}/${sceneFolder(u.scenePos, u.sceneLabel)}`;
+    const folder = `${storylineFolder(chapterIndexLabel(u.chapterPos, u.appendix, appendixes.get(u.editionId) ?? []), u.chapterTitle, u.segPos, u.segTitle, roots.get(u.editionId) ?? STORYLINE)}/${sceneFolder(u.scenePos, u.sceneLabel)}`;
     const e = byAsset.get(u.assetId) ?? { folders: [], origin: u.origin };
     e.folders.push(folder);
     byAsset.set(u.assetId, e);

@@ -11,8 +11,8 @@ import { useNav } from './playback.ts';
 import { undoGroup } from './undo/history.ts';
 import { errorText } from './ui.tsx';
 
-const PART: Record<string, string> = { chapter: 'chapter', segment: 'segment', scene: 'scene', cue: 'cue', note: 'note', comment: 'comment', task: 'task', speech: 'cue', sfx: 'sound cue', music: 'music cue' };
-const KIND: Record<string, string> = { speech: 'Speech', sfx: 'SFX', music: 'Music' };
+const PART: Record<string, string> = { chapter: 'chapter', segment: 'segment', scene: 'scene', cue: 'cue', note: 'note', comment: 'comment', task: 'task', speech: 'cue', sfx: 'sound cue', music: 'music cue', lyrics: 'lyrics cue' };
+const KIND: Record<string, string> = { speech: 'Speech', sfx: 'SFX', music: 'Music', lyrics: 'Lyrics' };
 const NO = <span className="ai-no-x" aria-hidden="true">{'✖\uFE0E'}</span>;
 export const openOnes = (m: Pick<MessageView, 'suggestions'>) => m.suggestions.filter((s) => s.state === 'open');
 

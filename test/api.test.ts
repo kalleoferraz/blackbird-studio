@@ -65,19 +65,23 @@ describe('projects and story', () => {
     assert.equal((await call('cy', 'GET', `/api/projects/${ids.p}/story`)).status, 404);
   });
 
-  it('adds chapters, introductory ones above numbered', async () => {
+  it('adds chapters, an appendix at the end with a letter', async () => {
     const a = await call('ann', 'POST', `/api/projects/${ids.p}/chapters`, { title: 'Two' });
     assert.equal(a.status, 201, JSON.stringify(a.body));
-    const b = await call('ann', 'POST', `/api/projects/${ids.p}/chapters`, { title: 'Prologue', introductory: true });
-    assert.deepEqual(b.body.chapters.map((c: any) => c.index), ['00A', '01', '02']);
-    assert.deepEqual(b.body.chapters.map((c: any) => c.title), ['Prologue', 'Chapter 1', 'Two'].map((t, i) => (i === 1 ? b.body.chapters[1].title : t)));
+    const b = await call('ann', 'POST', `/api/projects/${ids.p}/chapters`, { title: 'Prologue', appendix: true });
+    assert.deepEqual(b.body.chapters.map((c: any) => c.index), ['01', '02', '02A']);
+    ids.app = b.body.created;
     ids.ch2 = a.body.created;
   });
 
-  it('moves chapters within their group only', async () => {
-    const m = await call('ann', 'POST', `/api/chapters/${ids.ch2}/move`, { position: 1 });
-    assert.equal(m.body.chapters[0].introductory, true);
-    assert.equal(m.body.chapters[1].id, ids.ch2);
+  it('puts an appendix anywhere, and the letters and numbers follow', async () => {
+    const index = (r: any) => r.body.chapters.map((c: any) => c.index);
+    assert.deepEqual(index(await call('ann', 'POST', `/api/chapters/${ids.app}/move`, { position: 2 })), ['01', '01A', '02']);
+    assert.deepEqual(index(await call('ann', 'PATCH', `/api/chapters/${ids.ch2}`, { appendix: true })), ['01', '01A', '01B']); // it stays where it is
+    assert.deepEqual(index(await call('ann', 'POST', `/api/chapters/${ids.ch2}/move`, { position: 1 })), ['00A', '01', '01B']);
+    const m = await call('ann', 'PATCH', `/api/chapters/${ids.ch2}`, { appendix: false });
+    assert.deepEqual(index(m), ['01', '02', '02A']);
+    assert.equal(m.body.chapters[0].id, ids.ch2);
     assert.deepEqual(m.body.chapters.map((c: any) => c.position), [1, 2, 3]);
   });
 
@@ -115,6 +119,19 @@ describe('projects and story', () => {
     assert.equal(longer.body.scenes[0].cues[1].startMs, cues[1].startMs + 5000);
     assert.ok(end0 > 0);
     assert.equal(longer.body.scenes[0].cues[0].lengthAuto, false);
+  });
+
+  it('keeps lyrics in a music cue, without audio', async () => {
+    const seg = (await call('ann', 'GET', `/api/segments/${ids.sc1}`)).body.scenes[0];
+    const at = (r: any, id: string) => r.body.scenes[0].cues.find((c: any) => c.id === id);
+    const r = await call('ann', 'POST', `/api/scenes/${seg.id}/cues`, { type: 'music', lyrics: true, text: 'La la\nla' });
+    const id = r.body.created;
+    assert.equal(at(r, id).lyrics, true);
+    assert.equal((await call('ann', 'POST', `/api/cues/${id}/generate`, { mode: 'text' })).body.error, 'lyrics_no_audio');
+    assert.equal(at(await call('ann', 'PATCH', `/api/cues/${id}`, { lyrics: false }), id).lyrics, false);
+    await call('ann', 'PATCH', `/api/cues/${id}`, { lyrics: true });
+    assert.equal(at(await call('ann', 'PATCH', `/api/cues/${id}`, { type: 'sfx' }), id).lyrics, false);
+    await call('ann', 'DELETE', `/api/cues/${id}?forever=1`);
   });
 
   it('adds sfx cue on its own lane and prunes it', async () => {

@@ -34,11 +34,14 @@ import { DuckDialog, type DuckResult, type DuckRun } from './DuckDialog.tsx';
 import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } from './BalanceDialog.tsx';
 import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
 import { RemoveCuesDialog } from './CueVersions.tsx';
+import { lyricsAlong, sameRow, songsOf } from '../../src/shared/lyrics.ts';
 import { cueAt, cueBeside } from './keys/moves.ts';
 import { currentSection, timelineKeys } from './keys/useKeyboard.ts';
 import { wrongSound } from './keys/wrong.ts';
 
 const LANE_H = 54;
+/** The row for lyrics below the music of a lane that has some. */
+const LYRICS_H = 24;
 /** A finger, not a mouse: the lane of the cue being edited is taller, so its envelope points are easier to reach. */
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const RULER_H = 22;
@@ -333,7 +336,13 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const EDIT_MIN = Math.round(LANE_H * 1.5), EDIT_MAX = 800, EDIT_DEFAULT = Math.round(LANE_H * (COARSE ? 2.6 : 1.5));
   const [editH, setEditH] = useLocalState('rs.editLaneH', 0);
   const editLaneH = Math.max(EDIT_MIN, Math.min(EDIT_MAX, editH || EDIT_DEFAULT));
-  const laneH = lanes.map((l) => (editCue && l.id === editCue.laneId ? editLaneH : LANE_H));
+  const sung = useMemo(() => new Set(scene.cues.filter((c) => c.lyrics).map((c) => c.laneId)), [scene.cues]);
+  const lyricsH = (laneId: string) => (sung.has(laneId) ? LYRICS_H : 0);
+  /** The row of the cues with sound; the lyrics come below it. */
+  const mainH = lanes.map((l) => (editCue && l.id === editCue.laneId ? editLaneH : LANE_H));
+  const laneH = lanes.map((l, i) => mainH[i]! + lyricsH(l.id));
+  /** Where a cue stands from top to bottom. */
+  const rowOf = (c: Cue, li: number) => (c.lyrics ? { top: laneTop[li]! + mainH[li]! - 3, h: LYRICS_H - 3 } : { top: laneTop[li]!, h: mainH[li]! - 6 });
   const laneTop = laneH.map((_, i) => RULER_H + laneH.slice(0, i).reduce((a, b) => a + b, 0));
   const totalH = RULER_H + laneH.reduce((a, b) => a + b, 0);
   const editLane = editCue ? lanes.findIndex((l) => l.id === editCue.laneId) : -1;
@@ -418,6 +427,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     e.preventDefault();
     if (readOnly) return;
     setSelId(cue.id);
+    if (cue.lyrics) return; // no audio, no audio menu
     setMenu({ x: e.clientX, y: e.clientY, cue, colour: laneColour(lane.colour) });
   };
   const [generating, setGenerating] = useState<null | { cue: Cue; preset: GeneratePreset }>(null);
@@ -552,12 +562,13 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 
   /** Dragging one of the selected cues moves them all, keeping their places relative to each other; nothing is pushed. */
   const beginGroup = (cue: Cue, e: RPointerEvent) => {
-    const members = scene.cues.filter((c) => multi.includes(c.id));
+    const along = lyricsAlong(scene.cues, new Map(multi.map((id) => [id, 1]))); // the lyrics of the songs among them
+    const members = scene.cues.filter((c) => multi.includes(c.id) || along.has(c.id));
     const ids = new Set(members.map((c) => c.id));
     const others = scene.cues.filter((c) => !ids.has(c.id));
     let lo = -Math.min(...members.map((c) => c.startMs)), hi = MAX_MS - Math.max(...members.map((c) => c.startMs + c.lengthMs));
     for (const c of members) for (const o of others) {
-      if (o.laneId !== c.laneId) continue;
+      if (!sameRow(o, c)) continue;
       if (o.startMs >= c.startMs + c.lengthMs) hi = Math.min(hi, o.startMs - (c.startMs + c.lengthMs));
       else if (o.startMs + o.lengthMs <= c.startMs) lo = Math.max(lo, o.startMs + o.lengthMs - c.startMs);
     }
@@ -607,7 +618,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     e.preventDefault();
     if (inGroup) { beginGroup(cue, e); return; }
     const x0 = e.clientX;
-    const mates = scene.cues.filter((c) => c.laneId === cue.laneId && c.id !== cue.id);
+    const mates = scene.cues.filter((c) => sameRow(c, cue) && c.id !== cue.id);
+    const songs = songsOf(scene.cues);
     const prevEnd = mates.filter((c) => c.startMs < cue.startMs).reduce((m, c) => Math.max(m, c.startMs + c.lengthMs), 0);
     const nextStart = mates.filter((c) => c.startMs > cue.startMs).reduce((m, c) => Math.min(m, c.startMs), Infinity);
     // Cues to the right on the lane: a cue moved to the right pushes the ones in its way ahead of it (a narrator's chain of paragraphs).
@@ -635,13 +647,16 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         let start = Math.max(0, cue.startMs + dms, prevEnd);
         let line: number | null = null;
         if (!ev.ctrlKey && !ev.metaKey) { // Ctrl: no magnet, for small movements
-          const s = snapDelta([cue], scene.cues.filter((c) => c.id !== cue.id), start - cue.startMs);
+          const s = snapDelta([cue], scene.cues.filter((c) => c.id !== cue.id && songs.get(c.id) !== cue.id), start - cue.startMs);
           if (s && start + s.adj >= Math.max(0, prevEnd)) { start += s.adj; line = s.at; }
         }
         setSnap(line);
         let push = pushFor(start);
         // The pushed chain must still fit in the scene: stop where its last cue reaches the end.
         for (let i = 0; i < 20 && push.end > MAX_MS && start > cue.startMs; i++) { start = Math.max(cue.startMs, start - (push.end - MAX_MS)); push = pushFor(start); }
+        // Every song that moves takes its lyrics along.
+        const by = new Map([[cue.id, start - cue.startMs], ...mates.flatMap((o): [string, number][] => { const to = push.pushed.get(o.id); return to === undefined ? [] : [[o.id, to - o.startMs]]; })]);
+        for (const [id, d] of lyricsAlong(scene.cues, by)) push.pushed.set(id, scene.cues.find((c) => c.id === id)!.startMs + d);
         last = { cueId: cue.id, kind, startMs: start, lengthMs: cue.lengthMs, shift: 0, pushed: push.pushed };
       } else {
         let len = Math.max(MIN_CUE_MS, cue.lengthMs + dms);
@@ -701,7 +716,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         const hit = scene.cues.filter((c) => {
           const li = lanes.findIndex((q) => q.id === c.laneId);
           if (li < 0) return false;
-          const s = shown(c), cx0 = x(s.start), cx1 = x(s.start + s.len), cy0 = laneTop[li]! + 3, cy1 = cy0 + laneH[li]! - 6;
+          const s = shown(c), cx0 = x(s.start), cx1 = x(s.start + s.len), row = rowOf(c, li), cy0 = row.top + 3, cy1 = cy0 + row.h;
           return cx0 <= rr && cx1 >= l && cy0 <= bt && cy1 >= tp;
         }).map((c) => c.id);
         if (hit.length) setMulti((prev) => [...new Set([...prev, ...hit])]);
@@ -745,7 +760,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const sec = sectionRef.current, sc = scroller.current;
     const chrome = sec && sc ? sec.offsetHeight - sc.offsetHeight : 44;
     const bar = sc ? sc.offsetHeight - sc.clientHeight : 0; // the horizontal scroll bar (0 where scroll bars float over the content)
-    return Math.round(chrome + bar + RULER_H + lanes.length * LANE_H + 2);
+    return Math.round(chrome + bar + RULER_H + lanes.reduce((h, l) => h + LANE_H + lyricsH(l.id), 0) + 2);
   };
   // Moving to another scene sets the panel to the height that shows all its lanes, at most half the window; resizing by hand works afterwards.
   // A scene opened on load keeps the height the author left, unless that is more than the lanes need. Gaining or losing a lane in the same scene only shortens the panel.
@@ -754,7 +769,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const fit = fitHeight();
     if (shownScene.current !== scene.id) { shownScene.current = scene.id; setHeight(Math.min(fit, Math.floor(window.innerHeight / 2))); }
     else if (height > fit) setHeight(fit);
-  }, [lanes.length, scene.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lanes.length, sung.size, scene.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const startResize = (e: RPointerEvent) => {
     e.preventDefault();
     const y0 = e.clientY, h0 = height;
@@ -944,9 +959,10 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
             </div>
             {lanes.map((l, i) => {
               const ms = <LaneMuteSolo lane={l} readOnly={readOnly} run={(body) => void runOnCue('PATCH', `/api/lanes/${l.id}`, body)} />;
-              return <div key={l.id} className={'tl-label' + (silent.has(l.id) ? ' silent' : '') + (l.id === laneOn ? ' on' : '')} style={{ height: laneH[i] }} title={l.title}>
+              return <div key={l.id} className={'tl-label' + (sung.has(l.id) ? ' sung' : '') + (silent.has(l.id) ? ' silent' : '') + (l.id === laneOn ? ' on' : '')} style={{ height: laneH[i], '--lyrics': `${lyricsH(l.id)}px` } as React.CSSProperties} title={l.title}>
                 {staff && <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => runOnCue(m, u, b)} ask={levelAsk?.laneId === l.id ? levelAsk.n : 0} onEscape={() => sectionRef.current?.focus({ preventScroll: true })} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />}
                 <i style={{ background: laneColour(l.colour) }} /><span className="tl-label-title">{l.title}</span>
+                {sung.has(l.id) && <span className={'tl-label-lyrics' + (staff ? ' after-level' : '')}>Lyrics</span>}
                 {(!readOnly || l.muted || l.solo) && ms}
                 {editCue?.laneId === l.id && <div className="tl-lane-grip" onPointerDown={startLaneResize} onDoubleClick={() => setEditH(0)} title="Drag to make the lane taller or shorter for editing the automation (double-click: the standard height)"><i /></div>}
               </div>;
@@ -971,7 +987,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               if (li < 0) return null;
               const s = shown(c);
               return <CueBlock key={c.id} cue={c} lane={lanes[li]!} left={x(s.start)} width={Math.max(3, x(s.len))} lengthMs={s.len}
-                top={laneTop[li]!} h={laneH[li]! - 6} silent={silent.has(c.laneId)} now={c.id === curCue} sel={c.id === target?.id} dragging={view?.cueId === c.id || !!view?.group?.has(c.id)} multi={multi.includes(c.id)} readOnly={readOnly}
+                top={rowOf(c, li).top} h={rowOf(c, li).h} silent={silent.has(c.laneId)} now={c.id === curCue} sel={c.id === target?.id} dragging={view?.cueId === c.id || !!view?.group?.has(c.id)} multi={multi.includes(c.id)} readOnly={readOnly}
                 editing={c.id === editId ? audioEdit!.kind : null} onEditAudio={() => { cancelPending(); onAudioEdit({ cueId: c.id, kind: 'level' }); }}
                 onSeekIn={(ms) => seek(c.startMs + ms)}
                 onEnvelope={(points) => void runOnCue('PATCH', `/api/clips/${c.clipId}`, { [ENVELOPE_KEY[audioEdit!.kind]]: points })}
@@ -993,7 +1009,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               return li < 0 ? null : (
                 // Only the handle at the top takes clicks: the line itself lets them through to the envelope, since the first click of a
                 // double click (which adds a point) puts the playhead, and so this line, right under the pointer.
-                <button key={'cut' + c.id} type="button" className="tl-cut split" aria-label="Split cue here" style={{ left: x(headMs), top: laneTop[li]! + 3, height: laneH[li]! - 6 }}
+                <button key={'cut' + c.id} type="button" className="tl-cut split" aria-label="Split cue here" style={{ left: x(headMs), top: laneTop[li]! + 3, height: mainH[li]! - 6 }}
                   onPointerDown={(e) => e.stopPropagation()} onClick={() => void runOnCue('POST', `/api/cues/${c.id}/split`, splitBody(headMs - c.startMs))}>
                   <span className="tl-cut-grip" aria-hidden="true" /><span className="tl-cut-tag"><SplitIcon />Split cue here</span></button>);
             })}
@@ -1001,7 +1017,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               const li = lanes.findIndex((l) => l.id === a.laneId);
               return li < 0 ? null : (
                 <button key={'merge' + a.id} type="button" className={'tl-cut merge' + (seam?.aId === a.id ? ' moving' : '')} aria-label="Merge cues (drag to move the cut)"
-                  style={{ left: x(b.startMs + (seam?.aId === a.id ? seam.delta : 0)), top: laneTop[li]! + 3, height: laneH[li]! - 6 }}
+                  style={{ left: x(b.startMs + (seam?.aId === a.id ? seam.delta : 0)), top: laneTop[li]! + 3, height: mainH[li]! - 6 }}
                   onPointerDown={seamDown(a, b)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void runOnCue('POST', `/api/cues/${a.id}/merge-next`); } }}>
                   <span className="tl-merge-mark"><MergeIcon /></span><span className="tl-cut-tag"><MergeIcon />Merge cues · drag to move the cut</span></button>);
             })}
@@ -1282,14 +1298,14 @@ const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top,
   }, [clip?.assetId, clip?.hasPeaks, clip?.status]);
   const stats = useMemo(() => (clip && peaks ? cueLevelStats(peaks, clip, Math.min(lengthMs, clipMs)) : null), [peaks, clip, lengthMs, clipMs]);
   return (
-    <div className={'tl-cue' + (now ? ' now' : '') + (sel ? ' sel' : '') + (multi ? ' multi' : '') + (past ? ' past' : '') + (dragging ? ' dragging' : '') + (clip ? '' : ' empty') + (cue.muted ? ' muted' : '') + (silent ? ' silent' : '') + (editing ? ' audio-edit' : '') + (cue.review ? ' review-' + cue.review : '')} data-cue-id={cue.id}
+    <div className={'tl-cue' + (now ? ' now' : '') + (sel ? ' sel' : '') + (multi ? ' multi' : '') + (past ? ' past' : '') + (dragging ? ' dragging' : '') + (clip ? '' : ' empty') + (cue.lyrics ? ' lyrics' : '') + (cue.muted ? ' muted' : '') + (silent ? ' silent' : '') + (editing ? ' audio-edit' : '') + (cue.review ? ' review-' + cue.review : '')} data-cue-id={cue.id}
       style={{ left, width, top: top + 3, height: h, '--c': colour } as React.CSSProperties}
-      onPointerDown={editing ? undefined : onMove} onContextMenu={onMenu} title={cue.text || cue.type}
+      onPointerDown={editing ? undefined : onMove} onContextMenu={onMenu} title={cue.text || (cue.lyrics ? 'lyrics' : cue.type)}
       onDoubleClick={() => { if (clip && !readOnly && !editing) onEditAudio(); }}>
       {clip && peaks && <Wave peaks={peaks} offsetMs={clip.offsetMs} clipMs={clipMs} lengthMs={lengthMs} width={width} colour={colour} speed={clip.speed} speedPoints={clip.speedPoints} height={h} />}
       {clip && editing && !readOnly ? <EnvelopeEditor key={editing} kind={editing} points={clip[ENVELOPE_KEY[editing]]} lengthMs={lengthMs} width={width} height={h} onChange={onEnvelope} onSeek={(ms) => onSeekIn(ms)} fadeInMs={clip.fadeInMs} fadeOutMs={clip.fadeOutMs} onFade={onFade} />
         : clip && ((Array.isArray(clip.volumePoints) && clip.volumePoints.length > 0) || clip.fadeInMs > 0 || clip.fadeOutMs > 0) && <EnvelopeLine points={Array.isArray(clip.volumePoints) ? clip.volumePoints : []} lengthMs={lengthMs} width={width} height={h} fadeInMs={clip.fadeInMs} fadeOutMs={clip.fadeOutMs} />}
-      <span className="tl-text">{plainMd(cue.text) || (cue.type === 'speech' ? '' : cue.type)}</span>
+      <span className="tl-text">{plainMd(cue.text) || (cue.type === 'speech' ? '' : cue.lyrics ? 'lyrics' : cue.type)}</span>
       {stats && !editing && width >= 56 && <CueLevel stats={stats} width={width} />}
       {!readOnly && <div className="tl-grip" onPointerDown={onResize} />}
     </div>

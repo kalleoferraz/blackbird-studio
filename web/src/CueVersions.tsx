@@ -94,7 +94,7 @@ export function RemovedCue({ cue: c, segmentId, onRestore, onList }: { cue: Remo
   const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   return (
     <article className="removed-cue" aria-label="Removed cue">
-      <div className="removed-text"><b>{c.type === 'speech' ? c.character ?? 'Speech' : KIND[c.type]}</b><div>{c.text || '(no text)'}</div>
+      <div className="removed-text"><b>{c.type === 'speech' ? c.character ?? 'Speech' : c.lyrics ? 'Lyrics' : KIND[c.type]}</b><div>{c.text || '(no text)'}</div>
         <span className="small">Removed{c.by ? ` by ${c.by}` : ''} · <span title={formatDateTime(c.removedAt)}>{ago(c.removedAt)}</span> · {count(c.versions, 'version')}{c.takes ? ` · ${count(c.takes, 'take')}` : ''}</span></div>
       <div className="removed-acts"><CueMark cueId={c.cueId} />
         <button type="button" {...needsOnline(online, busy)} onClick={() => setAsking(true)}>Remove permanently…</button>

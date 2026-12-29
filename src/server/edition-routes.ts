@@ -248,7 +248,7 @@ export function registerEditionRoutes(app: FastifyInstance): void {
       if (!ed) throw notFound();
       await editionAccess(db, request.account!.id, ed.projectId, ed.id);
       const rows = await db
-        .select({ id: cue.id, type: cue.type, characterId: cue.characterId, text: cue.textMd, startMs: cue.startMs, lengthMs: cue.lengthMs, review: cue.review, reviewInfo: cue.reviewInfo,
+        .select({ id: cue.id, type: cue.type, lyrics: cue.lyrics, characterId: cue.characterId, text: cue.textMd, startMs: cue.startMs, lengthMs: cue.lengthMs, review: cue.review, reviewInfo: cue.reviewInfo,
           chapterId: chapter.id, chapter: chapter.title, segmentId: segment.id, segment: segment.title, segmentPos: segment.position, sceneId: scene.id, scene: scene.position, sceneLabel: scene.label })
         .from(cue)
         .innerJoin(scene, eq(scene.id, cue.sceneId))

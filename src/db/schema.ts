@@ -413,10 +413,11 @@ export const chapter = mysqlTable(
     editionId: ulid('edition_id').references(() => edition.id, { onDelete: 'cascade' }),
     // The linked chapter in the source edition (Bible, section 5, Editions); null when not linked. It may point to a removed chapter.
     sourceId: ulid('source_id'),
-    // 1..n across all chapters of the edition; introductory chapters come first (enforced by the app).
+    // 1..n across all chapters of the edition, the appendixes among them.
     position: position(),
     title: varchar('title', { length: 200 }).notNull(),
-    introductory: boolean('introductory').notNull().default(false),
+    // An appendix does not count: it has a letter instead of a number, wherever it stands (2026-12-29). The column keeps its first name.
+    appendix: boolean('introductory').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -492,6 +493,8 @@ export const cue = mysqlTable(
       .notNull()
       .references(() => lane.id, { onDelete: 'cascade' }),
     type: mysqlEnum('type', ['speech', 'sfx', 'music']).notNull().default('speech'),
+    // A music cue that holds the words of a song instead of a description of the music. It has no audio for now (2026-12-29).
+    lyrics: boolean('lyrics').notNull().default(false),
     // The speaker: null means none or, for a speech cue with a Narrator character, see the Bible. Lanes follow from it.
     characterId: ulid('character_id').references(() => character.id, { onDelete: 'restrict' }),
     // The chosen clip. Cyclic with clip; the constraint becomes a separate ALTER TABLE.
@@ -502,7 +505,7 @@ export const cue = mysqlTable(
     lengthAuto: boolean('length_auto').notNull().default(true),
     // A muted cue keeps its audio but does not play it with the script.
     muted: boolean('muted').notNull().default(false),
-    textMd: text('text_md').notNull(), // speech: Markdown spoken text; sfx and music: a one-line description
+    textMd: text('text_md').notNull(), // speech: Markdown spoken text; sfx and music: a one-line description; lyrics: the words, line by line
     // Editions: the linked cue in the source edition (it may point to a removed cue).
     sourceId: ulid('source_id'),
     // What waits to be reviewed on the cue, the strongest only (src/shared/review.ts), with details for that nature.

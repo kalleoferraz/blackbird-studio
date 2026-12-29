@@ -17,7 +17,8 @@ import { useNav, useStoreValue } from './playback.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
-import { audioMenuItems, pickAudioFile, uploadToCue } from './audioMenu.ts';
+import { songsOf } from '../../src/shared/lyrics.ts';
+import { NO_LYRICS_AUDIO, audioMenuItems, pickAudioFile, uploadToCue } from './audioMenu.ts';
 import { useCueUpload } from './cueActivity.ts';
 import { RemoveAudioDialog } from './RemoveAudio.tsx';
 import { placeRemoved } from '../../src/shared/removed.ts';
@@ -117,7 +118,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
     if (!draft) return false;
     const d = draft;
     const next = await call('POST', `/api/scenes/${d.sceneId}/cues`, {
-      afterCueId: d.afterCueId, type: d.type, characterId: d.type === 'speech' ? d.characterId : null, text });
+      afterCueId: d.afterCueId, type: d.type, ...(d.type === 'music' && d.lyrics ? { lyrics: true } : {}), characterId: d.type === 'speech' ? d.characterId : null, text });
     if (!next) return false;
     if (more && next.created) startDraft(d.sceneId, next.created); else setDraft(null);
     return true;
@@ -173,7 +174,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
 }
 
 type Call = (method: string, url: string, body?: unknown, onProgress?: (done: number) => void) => Promise<SegmentContent | null>;
-interface Draft { sceneId: string; afterCueId: string | null; type: CueType; characterId: string | null }
+interface Draft { sceneId: string; afterCueId: string | null; type: CueType; lyrics?: boolean; characterId: string | null }
 interface DraftApi {
   draft: Draft | null; setDraft: (d: Draft | null) => void;
   startDraft: (sceneId: string, afterCueId: string | null) => void; saveDraft: (text: string, more: boolean) => Promise<boolean>;
@@ -255,9 +256,11 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   const moveTo = (id: string, sceneId: string, afterCueId: string | null) => void call('POST', `/api/cues/${id}/move`, { sceneId, afterCueId });
   const moveOf = (i: number): CueMove => {
     const id = seg.cues[i]!.id;
+    // A song moves with its lyrics: they are not places to move it to.
+    const songs = songsOf(seg.cues), list = seg.cues.filter((c) => songs.get(c.id) !== id), at = list.findIndex((c) => c.id === id);
     return {
-      up: i > 0 ? () => moveTo(id, seg.id, i >= 2 ? seg.cues[i - 2]!.id : null) : undefined,
-      down: i < seg.cues.length - 1 ? () => moveTo(id, seg.id, seg.cues[i + 1]!.id) : undefined,
+      up: at > 0 ? () => moveTo(id, seg.id, at >= 2 ? list[at - 2]!.id : null) : undefined,
+      down: at < list.length - 1 ? () => moveTo(id, seg.id, list[at + 1]!.id) : undefined,
       prevScene: prevScene ? () => moveTo(id, prevScene.id, prevScene.cues[prevScene.cues.length - 1]?.id ?? null) : undefined,
       nextScene: async () => {
         let to = nextScene?.id;
@@ -302,7 +305,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
         const draftAfter = (afterId: string | null) => {
           if (!here || here.afterCueId !== afterId) return null;
           const prev = seg.cues.find((c) => c.id === afterId);
-          const pseudo: Cue = { id: 'draft', laneId: '', type: here.type, characterId: here.characterId, startMs: prev ? prev.startMs + prev.lengthMs : 0,
+          const pseudo: Cue = { id: 'draft', laneId: '', type: here.type, lyrics: here.type === 'music' && !!here.lyrics, characterId: here.characterId, startMs: prev ? prev.startMs + prev.lengthMs : 0,
             lengthMs: 0, lengthAuto: true, muted: false, text: '', clipId: null, clips: [] };
           return <CueBlock key={'draft-' + afterId} cue={pseudo} lane={undefined} characters={characters} sceneCast={sceneCast} readOnly={false} call={call} isLast={afterId === (seg.cues[seg.cues.length - 1]?.id ?? null)}
             drafting={{ patch: (b) => setDraft({ ...here, ...b }), save: saveDraft, cancel: () => setDraft(null), upload: uploadDraft }}
@@ -514,6 +517,8 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
 
   const typeMenu: MenuItem[] = (['speech', 'sfx', 'music'] as CueType[]).map((t) => ({
     label: TYPE_LABEL[t], checked: cue.type === t, onClick: () => void patch({ type: t }) }));
+  // A music cue describes the music or holds a song's words.
+  const musicMenu: MenuItem[] = [false, true].map((lyrics) => ({ label: lyrics ? 'Lyrics' : 'Music', checked: !!cue.lyrics === lyrics, onClick: () => { if (!!cue.lyrics !== lyrics) void patch({ lyrics }); } }));
   // The characters already in the scene come first, then the others; each list by name.
   const byName = [...characters].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   const charItems = (list: Character[]) => list.map((c): MenuItem => ({ label: c.name, color: c.colour.toLowerCase() === '#000000' ? 'var(--text)' : c.colour, checked: cue.characterId === c.id, onClick: () => void patch({ characterId: c.id }) }));
@@ -557,11 +562,11 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
   const audioClass = 'audio-btn' + (audioMissing ? ' missing' : chosenClip ? ' has' : ' none');
   const audioTitle = cue.clips.length ? 'No take chosen' : 'No audio yet: record a take or choose audio';
   const audioName = chosenClip ? (audioMissing ? `${chosenClip.name} – file missing: re-upload it in the Library` : cue.muted ? `${chosenClip.name} (muted)` : chosenClip.name) : audioTitle;
-  const placeholder = transcribing ? 'Transcribing…' : cue.type === 'speech' ? 'Spoken text (Markdown)…' : cue.type === 'sfx' ? 'Describe the sound effect…' : 'Describe the music…';
+  const placeholder = transcribing ? 'Transcribing…' : cue.type === 'speech' ? 'Spoken text (Markdown)…' : cue.type === 'sfx' ? 'Describe the sound effect…' : cue.lyrics ? 'Lyrics…' : 'Describe the music…';
   const black = colour.toLowerCase() === '#000000';
   const isNarr = cue.type === 'speech' && !!character?.isNarrator;
   const showAudio = !drafting && (!canTake ? cue.clips.length > 0 : true);
-  const name = cue.type === 'speech' ? (character?.name ?? lane?.title ?? 'No character') : (lane?.title ?? TYPE_LABEL[cue.type]);
+  const name = cue.type === 'speech' ? (character?.name ?? lane?.title ?? 'No character') : cue.lyrics ? 'Lyrics' : (lane?.title ?? TYPE_LABEL[cue.type]);
   const nameStyle = { color: black ? 'var(--text)' : colour };
   // A character dragged from the Characters tab onto the cue: the cue becomes that character's speech.
   const [dropHere, setDropHere] = useState(false);
@@ -638,7 +643,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
         if (characters.some((c) => c.id === id)) void patch({ type: 'speech', characterId: id });
       }}
       style={isNarr ? ({ '--lane': colour } as CSSProperties) : undefined}
-      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (cue.review ? ' review-' + cue.review : '') + (waiting ? ' waiting' : '')} data-cue-id={cue.id} onClick={onCueClick}
+      className={'cue ' + (dropHere ? 'drop-char ' : '') + (cue.type === 'speech' && character && !character.isNarrator ? 'faced ' : '') + cue.type + (cue.lyrics ? ' lyrics' : '') + (isNarr ? ' narrator' : '') + (cue.muted ? ' muted' : '') + (editing ? ' editing' : '') + (editing && !drafting ? ' only-text' : '') + (isNow ? ' playhead' : '') + (played ? ' played' : '') + (recording ? ' recording' : '') + (cue.review ? ' review-' + cue.review : '') + (waiting ? ' waiting' : '')} data-cue-id={cue.id} onClick={onCueClick}
       title={waiting ? WAITING : undefined}>
       {waiting && <span className="cue-waiting" aria-hidden="true" />}
       <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
@@ -733,6 +738,8 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
         <div className="side-row side-mid">
           {cue.type === 'speech' && !readOnly ?
             <MenuButton className="name" items={charMenu} title="Character"><b style={nameStyle}>{name}</b></MenuButton> :
+            cue.type === 'music' && !readOnly ?
+            <MenuButton className="name" items={musicMenu} title="Music or lyrics"><b style={nameStyle}>{name}</b></MenuButton> :
             <span className="name"><b style={nameStyle}>{name}</b></span>}
           {readOnly ? <span className="type-btn"><TypeIcon type={cue.type} /></span> :
             <MenuButton className="type-btn" items={typeMenu} title={TYPE_LABEL[cue.type]}><TypeIcon type={cue.type} /></MenuButton>}
@@ -748,7 +755,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
                   onKeyDown={(e) => { if (e.key === 'Enter') commitLen(); if (e.key === 'Escape') setEditLen(null); }} />
               ) : drafting ? <span className="len">–</span> : readOnly ? <span className={'len' + estimated}>{formatTenths(cue.lengthMs)}</span> : (
                 <MenuButton className={'len' + estimated} items={lengthMenu} title={`${formatSeconds(cue.lengthMs)}${cue.lengthAuto ? ' · follows the text (auto)' : ''}`}>{formatTenths(cue.lengthMs)}</MenuButton>)}
-              {showAudio && (!canTake ? <span className={audioClass} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></span> :
+              {showAudio && (cue.lyrics ? <span className="audio-btn off" title={NO_LYRICS_AUDIO} aria-label={NO_LYRICS_AUDIO}><AudioIcon /></span> : !canTake ? <span className={audioClass} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></span> :
                 <MenuButton className={audioClass} items={audioMenu} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></MenuButton>)}
             </div>
           </div>

@@ -5,6 +5,7 @@
 import type { Character, Cue, CueType, DocContent, DocGroup, Lane, ProjectCard, Scene, SegmentContent, Story, StoryChapter } from '../types.ts';
 import { editionParam } from '../edition.ts';
 import { estimateSpeechMs, MIN_CUE_MS } from '../../../src/shared/estimate.ts';
+import { chapterIndexLabel } from '../../../src/shared/chapter-index.ts';
 import { cutText } from '../../../src/shared/cue-cut.ts';
 import { newUlid } from './ids.ts';
 
@@ -97,12 +98,13 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
       if (b.afterCueId && at === 0) return false;
       const prev = s.cues[at - 1];
       const type: CueType = b.type ?? prev?.type ?? 'speech';
+      const lyrics = type === 'music' && (b.lyrics ?? (b.type === undefined && !!prev?.lyrics));
       const characterId = type === 'speech' ? (b.characterId !== undefined ? b.characterId : prev?.characterId ?? null) : null;
       const text = b.text ?? '';
       const lengthMs = lengthOf(c, type, text);
       const startMs = prev ? prev.startMs + prev.lengthMs : 0;
       ripple(s, at, lengthMs);
-      s.cues.splice(at, 0, { id: b.id, laneId: '', type, characterId, startMs, lengthMs, lengthAuto: true, muted: false, text, clipId: null, clips: [], review: null });
+      s.cues.splice(at, 0, { id: b.id, laneId: '', type, lyrics, characterId, startMs, lengthMs, lengthAuto: true, muted: false, text, clipId: null, clips: [], review: null });
       (c as SegmentContent & { created?: string }).created = b.id;
       return undefined;
     }).then(async (r) => {
@@ -118,8 +120,8 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     label: 'Cue', kept: (w) => [segUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/cues\/([^/]+)/)],
     apply: async (ctx, url, b) => {
-      // Offline: the text, the type and the character; anything else (length, mute, review flags) needs a connection.
-      if (Object.keys(b).some((k) => !['text', 'type', 'characterId'].includes(k))) return null;
+      // Offline: the text, the type (lyrics too) and the character; anything else (length, mute, review flags) needs a connection.
+      if (Object.keys(b).some((k) => !['text', 'type', 'lyrics', 'characterId'].includes(k))) return null;
       const id = idOf(url, /^\/api\/cues\/([^/]+)/);
       let lane: { type: CueType; characterId: string | null } | null = null;
       const r = await onSegment(ctx, (c) => {
@@ -127,12 +129,14 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
         if (!f) return false;
         const q = f[0].cues[f[1]]!;
         const base: Body = {};
-        for (const k of ['text', 'type', 'characterId'] as const) if (b[k] !== undefined) base[k] = q[k];
+        for (const k of ['text', 'type', 'lyrics', 'characterId'] as const) if (b[k] !== undefined) base[k] = q[k];
         const type: CueType = b.type ?? q.type;
         let characterId = b.characterId !== undefined ? b.characterId : q.characterId;
         if (type !== 'speech') characterId = null;
         if (type !== q.type || characterId !== q.characterId) lane = { type, characterId };
         q.type = type; q.characterId = characterId;
+        q.lyrics = type === 'music' && (b.lyrics ?? !!q.lyrics);
+        if (q.lyrics) q.clipId = null; // its takes stay, none chosen
         if (b.text !== undefined) q.text = b.text;
         if (q.lengthAuto && (b.text !== undefined || b.type !== undefined)) {
           const next = lengthOf(c, type, q.text);
@@ -276,13 +280,11 @@ async function onStory(ctx: ApplyCtx, fn: (s: Story) => Body | undefined | false
   return { result: s, ...(base ? { base } : {}) };
 }
 
-/** Positions and file-name indexes as the server gives them: introductory chapters first (00A, 00B…), then 01, 02… */
+/** Positions and file-name indexes as the server gives them. */
 function reindex(s: Story) {
-  const intro = s.chapters.filter((c) => c.introductory), numbered = s.chapters.filter((c) => !c.introductory);
-  s.chapters = [...intro, ...numbered];
-  intro.forEach((c, i) => { c.index = `00${String.fromCharCode(65 + i)}`; });
-  numbered.forEach((c, i) => { c.index = String(i + 1).padStart(2, '0'); });
   s.chapters.forEach((c, i) => { c.position = i + 1; c.segments.forEach((g, j) => { g.position = j + 1; }); });
+  const appendixes = s.chapters.filter((c) => c.appendix).map((c) => c.position);
+  for (const c of s.chapters) c.index = chapterIndexLabel(c.position, c.appendix, appendixes);
 }
 
 const chapterOf = (s: Story, id: string) => s.chapters.find((c) => c.id === id);
@@ -296,23 +298,21 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
     label: 'New chapter', kept: (w) => [storyUrl(w)],
     targets: (_u, b) => [b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid() }),
     apply: (ctx, _url, b) => onStory(ctx, (s) => {
-      const introductory = !!b.introductory;
-      const ch: StoryChapter = { id: b.id, position: 0, index: '', title: b.title, introductory, segments: [] };
-      // At the end of its group: introductory chapters come before the numbered ones.
-      s.chapters.splice(introductory ? s.chapters.filter((c) => c.introductory).length : s.chapters.length, 0, ch);
+      const ch: StoryChapter = { id: b.id, position: 0, index: '', title: b.title, appendix: !!b.appendix, segments: [] };
+      s.chapters.push(ch);
       s.created = b.id;
       return undefined;
     }),
   }],
   ['PATCH', new RegExp(`^/api/chapters/${ID}$`), {
-    label: 'Chapter title', kept: (w) => [storyUrl(w)],
+    label: 'Chapter', kept: (w) => [storyUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/chapters\/([^/]+)/)],
     apply: (ctx, url, b) => onStory(ctx, (s) => {
-      if (b.introductory !== undefined) return false; // moving between the groups needs a connection
       const c = chapterOf(s, idOf(url, /^\/api\/chapters\/([^/]+)/));
       if (!c) return false;
-      const base = { title: c.title };
-      c.title = b.title;
+      const base: Body = {};
+      if (b.title !== undefined) { base.title = c.title; c.title = b.title; }
+      if (b.appendix !== undefined) { base.appendix = c.appendix; c.appendix = b.appendix; }
       return base;
     }),
   }],
@@ -323,9 +323,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
       const i = s.chapters.findIndex((c) => c.id === idOf(url, /^\/api\/chapters\/([^/]+)/));
       if (i < 0) return false;
       const c = s.chapters[i]!;
-      const group = s.chapters.filter((x) => x.introductory === c.introductory);
-      const lo = s.chapters.indexOf(group[0]!) + 1, hi = lo + group.length - 1;
-      const to = Math.min(hi, Math.max(lo, b.position));
+      const to = Math.min(s.chapters.length, Math.max(1, b.position));
       s.chapters.splice(i, 1);
       s.chapters.splice(to - 1, 0, c);
       return undefined;

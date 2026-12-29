@@ -15,7 +15,7 @@ const STEP_S = 0.01; // the level, speed and pitch follow their envelopes in ste
 const MP3_KBPS = 192;
 const BLOCK = RATE; // frames given to the MP3 encoder at a time
 
-/** Where the scene is in the story: its chapter's index (`01`, or `00A` for an introductory chapter) and its segment's number. */
+/** Where the scene is in the story: its chapter's index (`01`, or `03B` for an appendix) and its segment's number. */
 export interface ScenePlace { projectTitle: string; chapterIndex: string; chapterTitle: string; segment: number; segmentTitle: string }
 
 /** The file's name: `Ch01Sg02Sc3 - Title.ext`, the title without characters a file system refuses. */
@@ -35,7 +35,7 @@ function save(blob: Blob, name: string) {
 /** The scene as the snapshot writes it (same standard), under a header naming the project, chapter and segment, with the scene as the title. */
 export function sceneMarkdown(scene: Scene, index: number, place: ScenePlace, characters: Character[], refsOf?: (cueId: string) => { key: string; href?: string | null }[]): string {
   const speaker = (id: string) => { const c = characters.find((x) => x.id === id); return c && !c.isNarrator ? c.name : undefined; };
-  const cues = scene.cues.map((c) => ({ id: c.id, type: c.type, startMs: c.startMs, text: c.text, characterId: c.characterId, refs: refsOf?.(c.id) }));
+  const cues = scene.cues.map((c) => ({ id: c.id, type: c.type, lyrics: c.lyrics, startMs: c.startMs, text: c.text, characterId: c.characterId, refs: refsOf?.(c.id) }));
   const segment = `${String(place.segment).padStart(2, '0')} · ${place.segmentTitle}`;
   return [`**${place.projectTitle}**`, '', `__${place.chapterIndex} · ${place.chapterTitle} > ${segment}__`, '', '--------------',
     ...sceneMarkdownLines(scene.label?.trim() || `Scene ${index + 1}`, 1, cues, speaker)].join('\n') + '\n';

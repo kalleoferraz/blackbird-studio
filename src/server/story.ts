@@ -1,7 +1,7 @@
 import { isReview, type Review } from '../shared/review.js';
 import { editionOfEntity, resolveEdition } from './editions.js';
 import { onChapterCreated, onCueCreated, onCueMerged, onCueMoved, onCueRemoving, onCueSplit, onCueStructureChanged, onCueTextChanged, onCueTimingChanged, onSceneCreated, onSegmentCreated, onTitleChanged } from './edition-sync.js';
-import { introCountOf } from '../library/managed.js';
+import { appendixesOf } from '../library/managed.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, eq, inArray, sql, desc } from 'drizzle-orm';
 import { inTransaction, withDb, type Q, type Tx } from '../db/client.js';
@@ -58,6 +58,7 @@ import {
   mergeableNext,
   type CueType,
   splitCue,
+  refuseLyrics,
   mergeCueWithNext,
   moveCut,
 } from './content.js';
@@ -68,7 +69,7 @@ import { recordSegment, recordStory, undoNote } from './undo.js';
 import { eraseCueHistory, keepRemoved, removedIn, restoreRemoved, versionsOf } from './cue-versions.js';
 
 const MAX_NUMBERED = 99;
-const MAX_INTRODUCTORY = 26;
+const MAX_APPENDIXES = 26;
 const MAX_SEGMENTS = 99;
 const CUE_TYPES = ['speech', 'sfx', 'music'] as const;
 
@@ -103,7 +104,7 @@ export async function storyOf(q: Q, editionId: string) {
   const cueCount = new Map(counts.map((c) => [c.segmentId, Number(c.n)]));
   // Editions: how many cues of each segment wait for translation (chapters and segments show orange while any do).
   const toTranslate = new Map(counts.map((c) => [c.segmentId, Number(c.todo)]));
-  const introCount = chapters.filter((c) => c.introductory).length;
+  const appendixes = chapters.filter((c) => c.appendix).map((c) => c.position);
   const ed = (await q.select({ src: edition.sourceEditionId }).from(edition).where(eq(edition.id, editionId)).limit(1))[0];
   return {
     edition: editionId,
@@ -111,9 +112,9 @@ export async function storyOf(q: Q, editionId: string) {
     chapters: chapters.map((c) => ({
       id: c.id,
       position: c.position,
-      index: indexLabel(c.position, c.introductory, introCount),
+      index: indexLabel(c.position, c.appendix, appendixes),
       title: c.title,
-      introductory: c.introductory,
+      appendix: c.appendix,
       sourceId: c.sourceId,
       toTranslate: segments.filter((s) => s.chapterId === c.id).reduce((n, s) => n + (toTranslate.get(s.id) ?? 0), 0),
       segments: segments
@@ -130,16 +131,16 @@ async function segmentCount(q: Q, chapterId: string): Promise<number> {
 }
 
 async function chapterCounts(q: Q, editionId: string, excludeId?: string) {
-  const rows = await q.select({ id: chapter.id, introductory: chapter.introductory }).from(chapter).where(eq(chapter.editionId, editionId));
+  const rows = await q.select({ id: chapter.id, appendix: chapter.appendix }).from(chapter).where(eq(chapter.editionId, editionId));
   const others = rows.filter((r) => r.id !== excludeId);
-  return { intro: others.filter((r) => r.introductory).length, numbered: others.filter((r) => !r.introductory).length };
+  return { appendixes: others.filter((r) => r.appendix).length, numbered: others.filter((r) => !r.appendix).length };
 }
 
 async function segmentContent(tx: Q, segmentId: string) {
   const sc = (await tx.select().from(segment).where(eq(segment.id, segmentId)).limit(1))[0]!;
   const ch = (await tx.select().from(chapter).where(eq(chapter.id, sc.chapterId)).limit(1))[0]!;
   const pr = (await tx.select().from(project).where(eq(project.id, ch.projectId)).limit(1))[0]!;
-  const introCount = await introCountOf(tx, ch.editionId, pr.id);
+  const appendixes = await appendixesOf(tx, ch.editionId, pr.id);
   const scenes = await tx.select().from(scene).where(eq(scene.segmentId, segmentId)).orderBy(asc(scene.position));
   const lanes = await tx.select().from(lane).where(eq(lane.segmentId, segmentId)).orderBy(asc(lane.position));
   let start = 0;
@@ -161,6 +162,7 @@ async function segmentContent(tx: Q, segmentId: string) {
         id: c.id,
         laneId: c.laneId,
         type: c.type,
+        lyrics: c.lyrics,
         characterId: c.characterId,
         startMs: c.startMs,
         lengthMs: c.lengthMs,
@@ -177,7 +179,7 @@ async function segmentContent(tx: Q, segmentId: string) {
     start += length;
   }
   return {
-    segment: { id: sc.id, title: sc.title, position: sc.position, chapterId: ch.id, chapterTitle: ch.title, chapterIndex: indexLabel(ch.position, ch.introductory, introCount), projectId: pr.id },
+    segment: { id: sc.id, title: sc.title, position: sc.position, chapterId: ch.id, chapterTitle: ch.title, chapterIndex: indexLabel(ch.position, ch.appendix, appendixes), projectId: pr.id },
     project: { id: pr.id, title: pr.title, type: pr.type, language: pr.language },
     scenes: outScenes,
     lanes: lanes.map((l) => ({ id: l.id, title: l.title, colour: l.colour, characterId: l.characterId, position: l.position, auto: l.auto, muted: l.muted, solo: l.solo })),
@@ -192,6 +194,8 @@ function readCuePatch(body: Record<string, unknown>): CuePatch {
     if (typeof body.type !== 'string' || !(CUE_TYPES as readonly string[]).includes(body.type)) throw badRequest('invalid_type');
     patch.type = body.type as CueType;
   }
+  const lyrics = optBool(body, 'lyrics');
+  if (lyrics !== undefined) patch.lyrics = lyrics;
   if ('characterId' in body) {
     if (body.characterId === null) patch.characterId = null;
     else patch.characterId = checkId(body.characterId);
@@ -279,16 +283,16 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     const body = asBody(request.body);
     const title = reqString(body, 'title', 200);
-    const introductory = optBool(body, 'introductory') ?? false;
+    const appendix = optBool(body, 'appendix') ?? false;
     const result = await storyWrite(request, 'project', id, async (tx, _projectId, editionId) => {
       const counts = await chapterCounts(tx, editionId);
-      if (introductory && counts.intro >= MAX_INTRODUCTORY) throw new HttpError(400, 'too_many_chapters', 'At most 26 introductory chapters.');
-      if (!introductory && counts.numbered >= MAX_NUMBERED) throw new HttpError(400, 'too_many_chapters', 'At most 99 numbered chapters.');
-      const position = introductory ? counts.intro + 1 : counts.intro + counts.numbered + 1;
+      if (appendix && counts.appendixes >= MAX_APPENDIXES) throw new HttpError(400, 'too_many_chapters', 'At most 26 appendixes.');
+      if (!appendix && counts.numbered >= MAX_NUMBERED) throw new HttpError(400, 'too_many_chapters', 'At most 99 numbered chapters.');
+      const position = counts.appendixes + counts.numbered + 1;
       await openGap(tx, 'chapter', editionId, position);
       const chapterId = await idFor(has(tx, chapter), givenId(body));
       const now = new Date();
-      await tx.insert(chapter).values({ id: chapterId, projectId: id, editionId, position, title, introductory, createdAt: now, updatedAt: now });
+      await tx.insert(chapter).values({ id: chapterId, projectId: id, editionId, position, title, appendix, createdAt: now, updatedAt: now });
       await onChapterCreated(tx, chapterId);
       return { created: chapterId };
     }, body.edition ?? (request.query as { edition?: string }).edition);
@@ -299,25 +303,21 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const id = checkId((request.params as { id: string }).id);
     const body = asBody(request.body);
     const title = 'title' in body ? reqString(body, 'title', 200) : undefined;
-    const introductory = optBool(body, 'introductory');
+    const appendix = optBool(body, 'appendix');
     return storyWrite(request, 'chapter', id, async (tx, _projectId, editionId) => {
       const current = (await tx.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0]!;
-      checkBase(body.base, { title: current.title, introductory: current.introductory }, { title, introductory });
+      checkBase(body.base, { title: current.title, appendix: current.appendix }, { title, appendix });
       if (title !== undefined && title !== current.title) {
         await tx.update(chapter).set({ title, updatedAt: new Date() }).where(eq(chapter.id, id));
         await onTitleChanged(tx, 'chapter', id, title);
       }
-      if (introductory !== undefined && introductory !== current.introductory) {
+      if (appendix !== undefined && appendix !== current.appendix) {
         const counts = await chapterCounts(tx, editionId, id);
-        if (introductory && counts.intro >= MAX_INTRODUCTORY) throw new HttpError(400, 'too_many_chapters', 'At most 26 introductory chapters.');
-        if (!introductory && counts.numbered >= MAX_NUMBERED) throw new HttpError(400, 'too_many_chapters', 'At most 99 numbered chapters.');
-        await parkRow(tx, 'chapter', id);
-        await closeGap(tx, 'chapter', editionId, current.position);
-        const position = counts.intro + 1; // the end of the introductory group, or the start of the numbered one
-        await openGap(tx, 'chapter', editionId, position);
-        await tx.update(chapter).set({ introductory, position, updatedAt: new Date() }).where(eq(chapter.id, id));
+        if (appendix && counts.appendixes >= MAX_APPENDIXES) throw new HttpError(400, 'too_many_chapters', 'At most 26 appendixes.');
+        if (!appendix && counts.numbered >= MAX_NUMBERED) throw new HttpError(400, 'too_many_chapters', 'At most 99 numbered chapters.');
+        await tx.update(chapter).set({ appendix, updatedAt: new Date() }).where(eq(chapter.id, id));
       }
-    }, undefined, introductory === undefined ? 'script.translate' : 'script.edit'); // a title alone is a translator's change
+    }, undefined, appendix === undefined ? 'script.translate' : 'script.edit'); // a title alone is a translator's change
   });
 
   app.post('/api/chapters/:id/move', small, async (request) => {
@@ -327,9 +327,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     return storyWrite(request, 'chapter', id, async (tx, _projectId, editionId) => {
       const current = (await tx.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0]!;
       const counts = await chapterCounts(tx, editionId, id);
-      const lo = current.introductory ? 1 : counts.intro + 1;
-      const hi = current.introductory ? counts.intro + 1 : counts.intro + counts.numbered + 1;
-      const position = Math.min(hi, Math.max(lo, requested));
+      const position = Math.min(counts.appendixes + counts.numbered + 1, requested);
       if (position === current.position) return;
       await parkRow(tx, 'chapter', id);
       await closeGap(tx, 'chapter', editionId, current.position);
@@ -521,7 +519,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const patch = readCuePatch(body);
     const afterCueId = body.afterCueId === undefined || body.afterCueId === null ? null : checkId(body.afterCueId);
     const result = await segmentWrite(request, 'scene', id, async (tx) => {
-      const created = await insertCue(tx, id, { id: await idFor(has(tx, cue), givenId(body)), afterCueId, type: patch.type, characterId: patch.characterId, text: patch.text }, userId(request));
+      const created = await insertCue(tx, id, { id: await idFor(has(tx, cue), givenId(body)), afterCueId, type: patch.type, lyrics: patch.lyrics, characterId: patch.characterId, text: patch.text }, userId(request));
       await onCueCreated(tx, created, userId(request)); // the editions made from this one get it too
       return { created: created.id };
     });
@@ -536,7 +534,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const textOnly = Object.keys(patch).every((k) => k === 'text' || k === 'review' || k === 'reviewComment' || k === 'reviewClear');
     return segmentWrite(request, 'cue', id, async (tx, _segmentId, undoLater) => {
       const before = await cueRow(tx, id);
-      checkBase(body.base, { text: before.textMd, type: before.type, characterId: before.characterId }, { text: patch.text, type: patch.type, characterId: patch.characterId });
+      checkBase(body.base, { text: before.textMd, type: before.type, lyrics: before.lyrics, characterId: before.characterId }, { text: patch.text, type: patch.type, lyrics: patch.lyrics, characterId: patch.characterId });
       if (patch.review) patch.reviewBy = (await tx.select({ n: user.displayName }).from(user).where(eq(user.id, userId(request))).limit(1))[0]?.n;
       const after = await updateCue(tx, id, patch);
       // Editions down the chain: a new text waits for translation there; a new type or character is applied there.
@@ -756,6 +754,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const capture = upload ? null : captureOf(request.query as Record<string, unknown>);
     const { projectId, folder, name } = await withDb(async (db) => {
       const access = await accessToEntity(db, userId(request), 'cue', id, { need: 'take.add' });
+      refuseLyrics(await cueRow(db as unknown as Tx, id)); // before the file is stored
       const where = await storylineName(db, id, upload ? 'U' : 'R');
       return { projectId: access.projectId, folder: where.folder, name: where.base + (upload ? upload.ext : isWav(data) ? '.wav' : '.mp3') };
     });
@@ -943,7 +942,7 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       const access = await accessToEntity(db, userId(request), 'character', id, { need: 'project.view' });
       const ed = await resolveEdition(db, access.projectId, (request.query as { edition?: string }).edition);
       const rows = await db
-        .select({ cueId: cue.id, text: cue.textMd, clipId: cue.clipId, chapterPos: chapter.position, chapterTitle: chapter.title, intro: chapter.introductory,
+        .select({ cueId: cue.id, text: cue.textMd, clipId: cue.clipId, chapterPos: chapter.position, chapterTitle: chapter.title, appendix: chapter.appendix,
           segmentPos: segment.position, segmentTitle: segment.title, scenePos: scene.position, sceneLabel: scene.label })
         .from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId))
         .innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(lane, eq(lane.id, cue.laneId))
@@ -951,13 +950,13 @@ export function registerStoryRoutes(app: FastifyInstance): void {
         .orderBy(asc(chapter.position), asc(segment.position), asc(scene.position), asc(cue.startMs), asc(lane.position));
       const ids = rows.map((r) => r.cueId);
       const clips = ids.length ? await db.select({ cueId: clip.cueId, id: clip.id, origin: clip.origin, assetId: clip.assetId, createdAt: clip.createdAt }).from(clip).where(inArray(clip.cueId, ids)).orderBy(asc(clip.number)) : [];
-      const introCount = await introCountOf(db, ed.id, access.projectId);
+      const appendixes = await appendixesOf(db, ed.id, access.projectId);
       return {
         cues: rows.map((r) => {
           const mine = clips.filter((k) => k.cueId === r.cueId);
           const spoken = spokenText(r.text);
           return {
-            cueId: r.cueId, chapter: { index: chapterIndexLabel(r.chapterPos, r.intro, Number(introCount)), title: r.chapterTitle },
+            cueId: r.cueId, chapter: { index: chapterIndexLabel(r.chapterPos, r.appendix, appendixes), title: r.chapterTitle },
             segment: { position: r.segmentPos, title: r.segmentTitle }, scene: { position: r.scenePos, label: r.sceneLabel },
             text: spoken, chars: spoken.length, takes: mine.length,
             generatedTakes: mine.filter((k) => k.origin === 'generated' || k.origin === 'voice-converted').length,

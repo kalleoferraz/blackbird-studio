@@ -204,7 +204,7 @@ const quote = (s: string | null | undefined, max = 40) => {
   const t = (s ?? '').replace(/\s+/g, ' ').trim();
   return t ? `“${t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t}”` : '';
 };
-const CUE_FIELD: [string, string][] = [['textMd', 'Edit text of'], ['type', 'Change type of'], ['characterId', 'Change character of'], ['lengthMs', 'Resize'], ['lengthAuto', 'Resize'], ['review', 'Change flag of'], ['reviewInfo', 'Change flag of']];
+const CUE_FIELD: [string, string][] = [['textMd', 'Edit text of'], ['type', 'Change type of'], ['lyrics', 'Change type of'], ['characterId', 'Change character of'], ['lengthMs', 'Resize'], ['lengthAuto', 'Resize'], ['review', 'Change flag of'], ['reviewInfo', 'Change flag of']];
 const CLIP_FIELD: [string, string][] = [['gainDb', 'Change level of'], ['volumePoints', 'Change level envelope of'], ['speedPoints', 'Change speed envelope of'], ['pitchPoints', 'Change pitch envelope of'],
   ['speed', 'Change speed of'], ['pitchCents', 'Change pitch of'], ['fadeInMs', 'Change fades of'], ['fadeOutMs', 'Change fades of'], ['offsetMs', 'Trim audio of'], ['lengthMs', 'Trim audio of'], ['loops', 'Change loops of']];
 

@@ -17,7 +17,7 @@ export const ANSWER_FORMAT = {
       code: text('Code of the part to edit, move or remove; empty for add'),
       property: one(PROPERTIES, 'For edit: what changes; else none'),
       value: text('The complete new title, text, type or character name; for add its title or text; empty for move and remove'),
-      type: text('For an added cue: speech, sfx or music; for an added note: comment or task; else empty'),
+      type: text('For an added cue: speech, sfx, music or lyrics; for an added note: comment or task; else empty'),
       character: text('For an added speech cue: the character\'s name; else empty'),
       place: one(PLACES, 'For add and move: where, seen from beside; else none'),
       beside: text('Code of the part that place refers to; else empty'),
@@ -32,8 +32,8 @@ Each suggestion has all of these fields, empty ("" or "none") where they do not 
 - reason: why this change, in one or two sentences. It is shown before the change and is the only place where you explain it. The part it is about is shown right above it, so do not name it again. A reason never holds a code in square brackets: name another part in words, such as "the line before".
 - action: add, edit, move or remove. part: chapter, segment, scene, cue or note.
 - code: the code of the part to edit, move or remove, without brackets.
-- property and value, for edit: title (of a chapter, segment or scene), or text, type (speech, sfx, music) or character (a character's name) of a cue. value is always the complete new text, not only the changed words.
-- For add: value is the title or text; type is speech, sfx or music for a cue, comment or task for a note; character is who speaks.
+- property and value, for edit: title (of a chapter, segment or scene), or text, type (speech, sfx, music, lyrics) or character (a character's name) of a cue. value is always the complete new text, not only the changed words.
+- For add: value is the title or text; type is speech, sfx, music or lyrics for a cue, comment or task for a note; character is who speaks.
 - place and beside, for add and move: in, before or after the part with that code. A chapter stands before or after a chapter; a segment in a chapter, or before or after a segment; a scene in a segment, or before or after a scene; a cue in a scene, or before or after a cue; a note in whatever it is about. "in" means at its end.
 - new_code, for add: N1, N2 and so on, to be used as beside in later suggestions of the same answer.
 Scenes cannot be moved, and notes can only be added. Earlier suggestions appear in the conversation with a number, followed by what the people decided.`;

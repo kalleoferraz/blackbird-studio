@@ -21,7 +21,7 @@ export interface Suggestion {
   property: (typeof PROPERTIES)[number];
   /** The new title, text, type or character's name. */
   value: string;
-  /** Of an added cue (speech, sfx, music) or note (comment, task), and who speaks. */
+  /** Of an added cue (speech, sfx, music, lyrics) or note (comment, task), and who speaks. */
   type: string; character: string;
   place: (typeof PLACES)[number]; beside: PartLink;
   /** The name other suggestions of this answer use for what this one adds. */
