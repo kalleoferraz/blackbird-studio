@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
 import { editionParam } from './edition.ts';
@@ -6,9 +6,8 @@ import type { Story, StoryChapter, StoryScene, StorySegment } from './types.ts';
 import { Confirm, MenuButton, PlusIcon, errorText, useLocalState, type MenuItem } from './ui.tsx';
 import { plainIndex } from './format.ts';
 import { useNotes } from './notesContext.tsx';
-
-
-type Drag = { kind: 'chapter'; id: string } | { kind: 'segment'; id: string } | null;
+import { useDragOrder } from './dragOrder.ts';
+import { landing } from './landing.ts';
 
 const Arrow = () => <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
@@ -24,10 +23,8 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
   const [opened, setOpened] = useLocalState<string[]>(`story-scenes-${projectId}`, []);
   const [editing, setEditing] = useState<string | null>(null); // chapter or segment id; 'new-chapter' for the new row
   const [confirm, setConfirm] = useState<null | { title: string; message: string; run: () => Promise<void> }>(null);
-  const drag = useRef<Drag>(null);
   const notes = useNotes();
   const waiting = useOutbox().targets;
-  const [over, setOver] = useState<string | null>(null);
 
   /** A change to the story: it works offline too (it waits, and is sent when the connection is back). */
   const write = (method: string, url: string, body?: Record<string, unknown>) => save<Story>(method, url, body, { projectId });
@@ -56,23 +53,25 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
     } },
   ];
 
-  const onDropChapter = (target: StoryChapter) => {
-    const d = drag.current; drag.current = null; setOver(null);
-    if (!d) return;
-    if (d.kind === 'chapter' && d.id !== target.id) void run(() => write('POST', `/api/chapters/${d.id}/move`, { position: target.position }));
-    if (d.kind === 'segment') void run(() => write('POST', `/api/segments/${d.id}/move`, { chapterId: target.id, position: 1000 }));
-  };
+  const { source, target, mark } = useDragOrder((d, id, side) => {
+    if (d.kind === 'parent') {
+      const position = side === 'into' ? null : landing(story.chapters.map((c) => c.id), d.id, id, side);
+      if (position) void run(() => write('POST', `/api/chapters/${d.id}/move`, { position }));
+      return;
+    }
+    const to = story.chapters.find((c) => (side === 'into' ? c.id === id : c.segments.some((s) => s.id === id)));
+    const position = side === 'into' ? 1000 : to ? landing(to.segments.map((s) => s.id), d.id, id, side) : null; // into a chapter: at its end
+    if (to && position) void run(() => write('POST', `/api/segments/${d.id}/move`, { chapterId: to.id, position }));
+  });
 
   return (
     <nav className="story-index">
       {story.chapters.map((c, ci) => {
         const open = !collapsed.includes(c.id);
         return (
-          <div key={c.id} className="chapter">
-            <div className={'row-item chapter-row' + (over === c.id ? ' over' : '') + (c.toTranslate ? ' to-translate' : '') + (waiting.has(c.id) ? ' waiting' : '')} title={waiting.has(c.id) ? WAITING : c.toTranslate ? `${c.toTranslate} cue${c.toTranslate === 1 ? '' : 's'} to translate` : undefined} draggable={!readOnly && editing !== c.id}
-              onDragStart={() => { drag.current = { kind: 'chapter', id: c.id }; }}
-              onDragOver={(e) => { if (drag.current) { e.preventDefault(); setOver(c.id); } }} onDragLeave={() => setOver(null)}
-              onDrop={() => onDropChapter(c)} onClick={() => editing !== c.id && toggle(c.id)}>
+          <div key={c.id} className={'chapter' + mark(c.id)} {...target('parent', c.id)}>
+            <div className={'row-item chapter-row' + (c.toTranslate ? ' to-translate' : '') + (waiting.has(c.id) ? ' waiting' : '')} title={waiting.has(c.id) ? WAITING : c.toTranslate ? `${c.toTranslate} cue${c.toTranslate === 1 ? '' : 's'} to translate` : undefined} {...source('parent', c.id, !readOnly && editing !== c.id)}
+              onClick={() => editing !== c.id && toggle(c.id)}>
               <span className={'caret' + (open ? ' open' : '')} aria-hidden><Arrow /></span>
               <span className="idx">{plainIndex(c.index)}</span>
               {editing === c.id ? (
@@ -81,14 +80,9 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
               {!readOnly && <MenuButton className="more" items={chapterMenu(c, ci)} title="Chapter options">⋯</MenuButton>}
             </div>
             {open && c.segments.map((s, si) => { const scenes = scenesOf(s), shown = opened.includes(s.id); return (
-              <Fragment key={s.id}>
-              <div title={waiting.has(s.id) ? WAITING : s.toTranslate ? `${s.toTranslate} cue${s.toTranslate === 1 ? '' : 's'} to translate` : undefined} className={'row-item segment-row' + (s.id === currentSegmentId ? ' current' : '') + (over === s.id ? ' over' : '') + (s.toTranslate ? ' to-translate' : '') + (waiting.has(s.id) ? ' waiting' : '')}
-                draggable={!readOnly && editing !== s.id}
-                onDragStart={(e) => { e.stopPropagation(); drag.current = { kind: 'segment', id: s.id }; }}
-                onDragOver={(e) => { if (drag.current?.kind === 'segment') { e.preventDefault(); e.stopPropagation(); setOver(s.id); } }}
-                onDragLeave={() => setOver(null)}
-                onDrop={(e) => { e.stopPropagation(); const d = drag.current; drag.current = null; setOver(null);
-                  if (d?.kind === 'segment' && d.id !== s.id) void run(() => write('POST', `/api/segments/${d.id}/move`, { chapterId: c.id, position: s.position })); }}
+              <div key={s.id} className={'index-child' + mark(s.id)} {...target('child', s.id)}>
+              <div title={waiting.has(s.id) ? WAITING : s.toTranslate ? `${s.toTranslate} cue${s.toTranslate === 1 ? '' : 's'} to translate` : undefined} className={'row-item segment-row' + (s.id === currentSegmentId ? ' current' : '') + (s.toTranslate ? ' to-translate' : '') + (waiting.has(s.id) ? ' waiting' : '')}
+                {...source('child', s.id, !readOnly && editing !== s.id)}
                 onClick={() => { if (editing !== s.id) { onOpenSegment(s.id); onPick?.(s.id); } }}>
                 {scenes.length > 0 && <button type="button" className="seg-open" aria-expanded={shown} aria-label={`${shown ? 'Hide' : 'Show'} the scenes of ${s.title}`} title={shown ? 'Hide the scenes' : 'Show the scenes'}
                   onClick={(e) => { e.stopPropagation(); setOpened(shown ? opened.filter((x) => x !== s.id) : [...opened, s.id]); }}><span className={'caret' + (shown ? ' open' : '')} aria-hidden><Arrow /></span></button>}
@@ -115,7 +109,7 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
                   <span className="idx seg-idx" aria-hidden>{plainIndex(c.index)}.{s.position}</span>
                   <span className="title">{sc.label?.trim() || `Scene ${sc.position}`}</span>
                 </div>))}
-              </Fragment>); })}
+              </div>); })}
           </div>);
       })}
       {!readOnly && (editing === 'new-chapter' ? (

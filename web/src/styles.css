@@ -125,7 +125,13 @@ input.inline { background: transparent; border: 1px solid transparent; padding: 
 .story > .tabs { position: sticky; top: 0; z-index: 2; background: var(--panel); margin-bottom: 6px; } .story-index { display: block; } .center-col.off { display: none; }
 .row-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; position: relative; cursor: pointer; }
 .chapter-row { font-weight: 600; } .segment-row { padding-left: 26px; font-weight: 400; } .segment-row.current { background: #2a2022; box-shadow: inset 3px 0 var(--primary); }
-.row-item.over { background: #3a2a1a; } .idx { flex: none; width: 24px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: left; } .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A row being dragged, and the line (or, for a parent, the tint) where it would land. */
+.story-index .chapter, .index-child { position: relative; } .story-index .dragging { opacity: .45; }
+.story-index :is(.land-before, .land-after)::after { content: ""; position: absolute; left: 8px; right: 8px; height: 2px; margin: -1px 0; border-radius: 1px; background: var(--primary); pointer-events: none; z-index: 1; }
+.story-index .index-child:is(.land-before, .land-after)::after { left: 28px; }
+.story-index .land-before::after { top: 0; } .story-index .land-after::after { bottom: 0; }
+.story-index .land-into > .chapter-row { background: #3a2a1a; }
+.idx { flex: none; width: 24px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: left; } .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more { border: 0; background: none; padding: 0 6px; opacity: 0; color: var(--muted); } .row-item:hover .more, .more.show, .cue:hover .more, .scene-head .icon { opacity: 1; }
 .title-input { padding: 2px 6px; }
 .add-chapter { display: grid; place-items: center; margin: 8px auto; width: 30px; height: 30px; border-radius: 50%; padding: 0; color: var(--muted); } .add-chapter:hover:not(:disabled) { color: var(--text); }

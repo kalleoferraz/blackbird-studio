@@ -4,8 +4,9 @@ import { WAITING, save, useOutbox } from './offline/outbox.ts';
 import type { DocGroup } from './types.ts';
 import { Confirm, MenuButton, PlusIcon, errorText, useLocalState, type MenuItem } from './ui.tsx';
 import { useNotes } from './notesContext.tsx';
+import { useDragOrder } from './dragOrder.ts';
+import { landing } from './landing.ts';
 
-type Drag = { kind: 'group'; id: string } | { kind: 'document'; id: string } | null;
 type Doc = DocGroup['documents'][number];
 interface Removal { title: string; message: string; url: string; ids: string[]; offerFiles: boolean }
 
@@ -18,8 +19,6 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
   const [editing, setEditing] = useState<string | null>(null); // a group or document id; 'new-group'; `new:<group id>`
   const [removal, setRemoval] = useState<Removal | null>(null);
   const [withFiles, setWithFiles] = useState(false);
-  const [over, setOver] = useState<string | null>(null);
-  const drag = useRef<Drag>(null);
   const notes = useNotes();
   const waiting = useOutbox().targets;
 
@@ -64,25 +63,26 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
       message: `Delete “${d.title}”? This cannot be undone. ${consequences}` }) },
   ];
 
-  const drop = (g: DocGroup, position?: number) => {
-    const d = drag.current; drag.current = null; setOver(null);
-    if (!d) return;
-    if (d.kind === 'group') { if (d.id !== g.id) patchGroup(d.id, { position: groups.indexOf(g) + 1 }); return; }
-    const inGroup = g.documents.some((x) => x.id === d.id);
-    if (position === undefined && inGroup) return;
-    patchDoc(d.id, { ...(inGroup ? {} : { groupId: g.id }), ...(position === undefined ? {} : { position }) });
-  };
+  const { source, target, mark } = useDragOrder((d, id, side) => {
+    if (d.kind === 'parent') {
+      const position = side === 'into' ? null : landing(groups.map((g) => g.id), d.id, id, side);
+      if (position) patchGroup(d.id, { position });
+      return;
+    }
+    const to = groups.find((g) => (side === 'into' ? g.id === id : g.documents.some((x) => x.id === id)));
+    if (!to) return;
+    const position = side === 'into' ? to.documents.length + 1 : landing(to.documents.map((x) => x.id), d.id, id, side); // into a group: at its end
+    if (position) patchDoc(d.id, { ...(to.documents.some((x) => x.id === d.id) ? {} : { groupId: to.id }), position });
+  });
 
   return (
     <nav className="story-index documents-index">
       {groups.map((g, gi) => {
         const open = !collapsed.includes(g.id);
         return (
-          <div key={g.id} className="chapter">
-            <div className={'row-item chapter-row' + (over === g.id ? ' over' : '')} draggable={!readOnly && editing !== g.id}
-              onDragStart={() => { drag.current = { kind: 'group', id: g.id }; }}
-              onDragOver={(e) => { if (drag.current) { e.preventDefault(); setOver(g.id); } }} onDragLeave={() => setOver(null)}
-              onDrop={() => drop(g)} onClick={() => editing !== g.id && toggle(g.id)}>
+          <div key={g.id} className={'chapter' + mark(g.id)} {...target('parent', g.id)}>
+            <div className="row-item chapter-row" {...source('parent', g.id, !readOnly && editing !== g.id)}
+              onClick={() => editing !== g.id && toggle(g.id)}>
               <span className={'caret' + (open ? ' open' : '')} aria-hidden>
                 <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
               {editing === g.id ? <NameInput value={g.name} max={80} onDone={(v) => { setEditing(null); if (v && v !== g.name) patchGroup(g.id, { name: v }); }} />
@@ -90,18 +90,16 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
               {!readOnly && <MenuButton className="more" items={groupMenu(g, gi)} title="Group options">⋯</MenuButton>}
             </div>
             {open && g.documents.map((d, i) => (
-              <div key={d.id} title={waiting.has(d.id) ? WAITING : undefined} className={'row-item segment-row' + (d.id === currentId ? ' current' : '') + (over === d.id ? ' over' : '') + (waiting.has(d.id) ? ' waiting' : '')}
-                draggable={!readOnly && editing !== d.id}
-                onDragStart={(e) => { e.stopPropagation(); drag.current = { kind: 'document', id: d.id }; }}
-                onDragOver={(e) => { if (drag.current?.kind === 'document') { e.preventDefault(); e.stopPropagation(); setOver(d.id); } }}
-                onDragLeave={() => setOver(null)}
-                onDrop={(e) => { e.stopPropagation(); if (drag.current?.id !== d.id) drop(g, i + 1); }}
+              <div key={d.id} className={'index-child' + mark(d.id)} {...target('child', d.id)}>
+              <div title={waiting.has(d.id) ? WAITING : undefined} className={'row-item segment-row' + (d.id === currentId ? ' current' : '') + (waiting.has(d.id) ? ' waiting' : '')}
+                {...source('child', d.id, !readOnly && editing !== d.id)}
                 onClick={() => { if (editing !== d.id) onOpen(d.id); }}>
                 <span className={'doc-bullet' + (dirty.has(d.id) ? ' unsaved' : '')}
                   {...(dirty.has(d.id) ? { role: 'img', 'aria-label': 'Unsaved changes', title: 'Unsaved changes' } : { 'aria-hidden': true })} />
                 {editing === d.id ? <NameInput value={d.title} max={200} onDone={(v) => { setEditing(null); if (v && v !== d.title) patchDoc(d.id, { title: v }); }} />
                   : <span className="title" title={d.title} onDoubleClick={() => !readOnly && setEditing(d.id)}>{d.title}</span>}
                 {!readOnly && <MenuButton className="more" items={docMenu(g, d, i)} title="Document options">⋯</MenuButton>}
+              </div>
               </div>))}
             {open && editing === `new:${g.id}` && <div className="row-item segment-row"><NameInput value="" max={200} onDone={(v) => { setEditing(null); if (v) void create(g.id, v); }} /></div>}
             {open && !readOnly && editing !== `new:${g.id}` && <button className="add-document" onClick={() => setEditing(`new:${g.id}`)}>+ New document</button>}
