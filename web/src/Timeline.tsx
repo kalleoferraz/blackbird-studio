@@ -19,6 +19,7 @@ import { useCapture } from './RecordCue.tsx';
 import { measureMix, type ClipRegion, type MixAnalysis } from './clip-regions.ts';
 import { CompressRegionDialog } from './CompressRegionDialog.tsx';
 import { cutsFor, withCuts } from './compress-region.ts';
+import { TimelineHelp } from './TimelineHelp.tsx';
 import { Confirm, InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
 import { ExportIcon, MergeIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, mergeablePairs, splitBody } from './cueCut.ts';
@@ -947,7 +948,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
         <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene (Ctrl/Cmd+0)">Fit</button>
         {readOnly ? <span className="muted small">View only</span> : (
-          <InfoTip label="How to edit the timeline" corner>Drag a cue to move it (Ctrl: no magnet)<br />Shift: select several<br />Drag its right edge to resize<br />C: split the cue expanded for automation at the playhead<br />Backspace/Delete: delete the selected cue<br />Ctrl+↑/↓: level<br />(with Shift: a point at the playhead)<br />Wheel: along the timeline<br />Ctrl/Cmd+wheel: zoom at the pointer<br />Ctrl/Cmd +/−: zoom, 0: fit the scene<br />Alt+wheel: the lanes<br />←/→: 1 s (Shift: 10 s), Page Up/Down: one window<br />↑/↓ or Tab: to another lane; there ←/→ go from cue to cue, Esc ends it<br />Enter: audio settings of the selected cue<br />R or Ctrl+R: record a take for it<br />Ctrl+B: balance, Ctrl+C: compression, Ctrl+L: lane level<br />M or Ctrl+M: mute the lane, or the cue<br />S or Ctrl+S: solo the lane</InfoTip>)}
+          <TimelineHelp />)}
       </div>
       <div className="tl-main">
       <div className="tl-body" ref={scroller}>

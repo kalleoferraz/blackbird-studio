@@ -1112,7 +1112,17 @@ label.bal-lift { display: flex; gap: 8px; align-items: flex-start; margin: 10px 
 .tl-ap-info { display: inline-flex; color: var(--muted); cursor: help; outline: none; } .tl-ap-info:hover, .tl-ap-info:focus { color: var(--text); }
 .tl-ap-tip { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 2; padding: 8px 10px; background: #F6D77A; border: 1.5px solid var(--primary); border-radius: 8px; box-shadow: 0 8px 22px rgba(0, 0, 0, .5); color: #2B1A0E; font-size: .8rem; line-height: 1.4; }
 .tl-ap-info:hover .tl-ap-tip, .tl-ap-info:focus .tl-ap-tip { display: block; }
-.tl-ap-info.corner { position: relative; } .tl-ap-info.corner .tl-ap-tip { left: auto; right: 0; width: 290px; top: calc(100% + 8px); z-index: 60; }
+.tl-help { display: inline-flex; padding: 2px; border: 0; background: none; border-radius: 50%; color: var(--muted); } .tl-help:hover { color: var(--text); }
+.tl-help-wrap { position: relative; display: inline-flex; } .tl-help-wrap .tl-ap-tip { left: auto; width: max-content; max-width: 90vw; z-index: 60; }
+.tl-help:hover + .tl-ap-tip, .tl-help:focus-visible + .tl-ap-tip { display: block; }
+/* the reference of shortcuts: its head and Close stay, what is between scrolls */
+.dialog:has(> .help-body) { width: min(760px, 94vw); max-height: 90dvh; display: flex; flex-direction: column; overflow: hidden; }
+.dialog:has(> .help-body) > * { flex: none; } .dialog > .help-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.help-cols { columns: 2 300px; column-gap: 32px; } .help-cols section { break-inside: avoid; padding-bottom: 14px; }
+.help-cols h3 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; color: var(--primary); }
+.help-cols dl { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr); gap: 7px 12px; margin: 0; align-items: baseline; font-size: .86rem; }
+.help-cols dt { display: flex; flex-wrap: wrap; gap: 4px; } .help-cols dd { margin: 0; }
+.help-cols kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--panel2); white-space: nowrap; }
 
 /* The master level meter beside the timeline */
 .tl-main { flex: 1; display: flex; min-height: 0; } .tl-main > .tl-body { flex: 1; min-width: 0; }
