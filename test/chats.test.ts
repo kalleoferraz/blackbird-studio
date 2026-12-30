@@ -95,7 +95,7 @@ describe('private chats', () => {
     assert.ok(Math.abs(Object.values(m[1].used.parts as Record<string, number>).reduce((x, y) => x + y, 0) - 0.006) < 1e-9, 'the parts add up');
     await say('eva', 'E agora?');
     await promptsIdle();
-    assert.match(talk(asked[1]!), /Oi\n<\/message>\n\n<message from="Quill \(assistant\)">\nOlá\.\n<\/message>\n\n<message from="The person">\nE agora\?/);
+    assert.match(talk(asked[1]!), /Oi\n<\/message>\n\n<message from="Quill \(assistant\)">\nOlá\.\n<\/message>\n\(Tokens: [\d,]+ in, [\d,]+ out; \$[\d.]+\)\n\n<message from="The person">\nE agora\?/);
     const row = (await withDb((db) => db.select().from(aiRun).where(eq(aiRun.model, `ch-${run}`)).orderBy(asc(aiRun.createdAt))))[0]!;
     assert.deepEqual([row.userId, row.payerId, row.state], [p.ids.eva, p.ids.ann, 'done']);
   });
@@ -154,10 +154,11 @@ describe('private chats', () => {
     assert.equal((await p.call('ann', 'PATCH', url, { reads: { script: true, notes: true } })).status, 200, 'also before the first message');
     assert.deepEqual([await reads('ann'), await reads('eva')], [{ script: true, parts: [], documents: [], notes: true }, null]);
     asked = []; await say('ann', 'Oi'); await promptsIdle();
-    const whole = system();
+    // Without the conversation and its costs, which grow.
+    const whole = system(), rest = (t: string) => t.replace(/# Conversation[\s\S]*?# You/, '').replace(/# Costs[\s\S]*?# Now/, '');
     await p.call('ann', 'PATCH', url, { reads: { script: false } });
     asked = []; await say('ann', 'Oi'); await promptsIdle();
-    assert.ok(system().length < whole.length, 'less is read');
+    assert.ok(rest(system()).length < rest(whole).length, 'less is read');
     assert.equal((await chat('ann')).length, 4, 'the talk stays');
   });
 

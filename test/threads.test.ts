@@ -75,7 +75,8 @@ describe('shared threads', () => {
     const m = (await open('eva', id)).messages;
     assert.deepEqual(m.map((x: any) => [x.kind, x.text, x.asLead]), [['user', 'Onde cortar?', false], ['assistant', 'Sou Moss.', false], ['assistant', 'Sou Quill.', true]]);
     assert.ok(!said(asked[0]!).includes('Sou'));
-    assert.match(said(asked[1]!), /<message from="Moss \(assistant\)">\nSou Moss\./);
+    assert.match(said(asked[1]!), /<message from="Moss \(assistant\)">\nSou Moss\.\n<\/message>\n\(Tokens: 1,000 in, 100 out; \$0\.0060\)/);
+    assert.ok(!said(asked[0]!).includes('# Costs'), 'nothing was spent yet');
     assert.match(said(asked[1]!), /You lead: answer the last request/);
     // Moss reads no script by itself, but the thread's cue is always there; people go by their role.
     assert.match(system(asked[0]!), /O relógio de sal\./);
@@ -142,6 +143,14 @@ describe('shared threads', () => {
     assert.equal(asked[0]!.turns.at(-1)!.role, 'user');
     assert.match(talk, /<message from="Quill \(assistant\)">\nSou Quill\./);
     assert.ok(!talk.includes('You lead:')); // asked alone
+    // What each assistant took, stopped answers too, and the whole; after what is cached, before the request.
+    const paid = (await open('eva', id)).messages.filter((m: any) => m.used).slice(0, -1), sum = (k: string, who?: string) => paid.filter((m: any) => !who || m.assistantId === who).reduce((n: number, m: any) => n + m.used[k], 0);
+    const table = talk.match(/# Costs\n\| Assistant \| Tokens In \| Tokens Out \| \$ \|\n\|---\|---\|---\|---\|\n([\s\S]*?)\n\n# Now/)![1]!.split('\n').map((l) => l.slice(2, -2).split(' | '));
+    const row = (name: string, who?: string) => [name, sum('input', who).toLocaleString('en-US'), sum('output', who).toLocaleString('en-US')];
+    assert.equal(paid.length, 3);
+    assert.deepEqual(table.map((x) => x.slice(0, 3)), [row('Moss', moss), row('Quill', quill), row('Total for the thread')]);
+    assert.ok(Math.abs(Number(table[2]![3]) - sum('cost')) < 0.001);
+    assert.match(talk, /Hum[^<]*<\/message>\n\(Tokens: about /);
   });
 
   it('sends only what changed since', async () => {

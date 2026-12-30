@@ -11,7 +11,7 @@ import { listModels } from '../server/models.js';
 import { getUserSetting } from '../settings/settings.js';
 import { chargedUsage, costOf, costParts, shareOut, type CostParts, type LlmProviderId, type Price, type Usage } from '../shared/llm.js';
 import type { Suggestion } from '../shared/suggestions.js';
-import { privatePrompt, saidOf, sharedPrompt } from './shared.js';
+import { costsOf, privatePrompt, saidOf, sharedPrompt } from './shared.js';
 import { loadStory, roughTokens, split, tokensOf, turnsOf, type PromptParts, type Story } from './context.js';
 import { marksOf } from './marks.js';
 import { ANSWER_FORMAT, partialText, readAnswer, type Proposed } from './reply.js';
@@ -99,7 +99,7 @@ async function prepare(run: Run) {
     const persona = { id: who.id, nickname: who.nickname, prompt: who.prompt }, general = (await getUserSetting(db, run.payerId, AI_GENERAL_PROMPT)) ?? '';
     const thread = (await db.select().from(aiThread).where(eq(aiThread.id, message.threadId)).limit(1))[0]!, promptId = message.promptId!;
     const parts = thread.kind === 'shared' ? await sharedPrompt(db, story, thread, persona, run.context, { general, promptId, asLead: message.asLead })
-      : privatePrompt(story, persona, run.context, (await db.select().from(aiMessage).where(eq(aiMessage.threadId, message.threadId)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id))).map(saidOf), { general, promptId });
+      : privatePrompt(story, persona, run.context, (await db.select().from(aiMessage).where(eq(aiMessage.threadId, message.threadId)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id))).map(saidOf), { general, promptId, costs: await costsOf(db, message.threadId, 'chat') });
     if (!parts.talk.length) throw new HttpError(410, 'gone', 'The message to answer was removed.');
     return { model, price: model.price as Price, key, story, parts, rough: tokensOf([...parts.system, ...parts.talk, ...parts.fresh]) };
   });

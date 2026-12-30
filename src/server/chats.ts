@@ -4,7 +4,7 @@ import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiTrace, assistant } from '../db/schema.js';
 import { loadStory, split, tokensOf, type Said } from '../llm/context.js';
-import { privatePrompt, saidOf } from '../llm/shared.js';
+import { costsOf, privatePrompt, saidOf } from '../llm/shared.js';
 import { kickPrompts, newRun, stopPrompt } from '../llm/jobs.js';
 import { partRefs } from '../llm/refs.js';
 import { getUserSetting } from '../settings/settings.js';
@@ -162,7 +162,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
     const story = await loadStory(db, edition, context.hidden);
     const thread = await chatOf(db, userId, a.id), focus = await focusOf(db, a.projectId, b.focusCueId);
     const next: Said = { id: 'next', kind: 'user', assistantId: null, userId, promptId: null, asLead: false, text: '.', focus, removed: false, at: Date.now() };
-    const parts = split(privatePrompt(story, a, context, [...(thread ? (await messagesOf(db, thread.id)).map(saidOf) : []), next], { general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '', promptId: 'next' }));
+    const parts = split(privatePrompt(story, a, context, [...(thread ? (await messagesOf(db, thread.id)).map(saidOf) : []), next], { general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '', promptId: 'next', ...(thread ? { costs: await costsOf(db, thread.id, 'chat') } : {}) }));
     return estimateOf(db, r, tokensOf(parts.kept), text, 0, tokensOf(parts.fresh));
   }));
 }
