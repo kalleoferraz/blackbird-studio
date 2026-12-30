@@ -1,4 +1,4 @@
-// The changes an assistant suggests, under its words: what would change, why, and accepting or rejecting it. In a private
+// The changes an assistant suggests, in its balloon under its words: what would change, why, and accepting or rejecting it. In a private
 // chat nothing can be accepted: a suggestion is taken to a shared thread.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { MessageView } from '../../src/server/prompts.ts';

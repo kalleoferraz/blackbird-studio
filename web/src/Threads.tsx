@@ -211,8 +211,8 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
                 {picked && <input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" />}
                 {bot && <Dot colour={bot.colour} />}<b>{who}</b>{m.asLead && <LeadIcon />}<span className="muted" title={formatDateTime(m.movedAt ?? m.at)}>{ago(m.movedAt ?? m.at)}</span>
                 {!picked && !pending(m) && canRemove(m) && <MenuButton className="more show" title="Message" items={[{ label: 'Remove…', danger: true, disabled: !online, onClick: () => setRemoving(m) }]}>⋯</MenuButton>}</div>
-              {m.text && <div className="ai-bubble">{m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />}</div>}
-              {!picked && <Suggestions aim={aimed?.messageId === m.id ? aimed.no ?? aimed.code : undefined} m={m} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}
+              {(m.text || (!picked && m.suggestions.length > 0)) && <div className="ai-bubble">{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />)}
+              {!picked && <Suggestions aim={aimed?.messageId === m.id ? aimed.no ?? aimed.code : undefined} m={m} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}</div>}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={who} onStop={stop}
                 onRetry={answering || bot?.removed ? undefined : () => void act(async () => { await api('POST', `/api/ai-messages/${m.id}/retry`, {}); return api('GET', url); }, true)} />}
             </article>);

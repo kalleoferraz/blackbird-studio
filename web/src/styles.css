@@ -1582,6 +1582,9 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 
 /* Suggested changes under an answer */
 .ai-suggestions { display: grid; gap: 7px; margin-top: 7px; } .ai-suggestions > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px; } .ai-suggestions > header span { display: flex; gap: 6px; }
+.ai-bubble > .ai-suggestions { margin: 8px 5px 4px; } .ai-bubble > .ai-suggestions:first-child { margin-top: 0; }
+/* In a narrow balloon the buttons go to a line of their own, and the title stays whole. */
+.ai-suggestions > header { flex-wrap: wrap; } .ai-suggestions > header > .ai-fold { flex: 1 0 auto; white-space: nowrap; } .ai-suggestions > header > :not(.ai-fold) { margin-left: auto; }
 .ai-suggestions button:not(.ai-ref):not(.ai-fold) { min-height: 0; padding: 3px 10px; font-size: .92em; }
 .ai-suggestion { display: grid; gap: 5px; padding: 8px 11px; border: 1px solid var(--line); border-left: 3px solid var(--primary); border-radius: 6px; background: var(--panel); overflow-wrap: anywhere; line-height: 1.45; } .ai-suggestion.accepted { border-left-color: var(--green); } .ai-suggestion.rejected, .ai-suggestion.invalid { border-left-color: var(--line); }
 .ai-suggestion.rejected > :not(.ai-suggestion-foot) { opacity: .6; }
