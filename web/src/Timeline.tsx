@@ -51,13 +51,14 @@ const MAX_MS = 99 * 60 * 1000;
 const DRAG_PX = 3;
 const DEFAULT_PPS = 34; // a new scene opens zoomed in enough to show the grid of seconds
 const SNAP_MS = 1000; // a dragged cue is pulled to an edge of another cue when it is this near
+const SNAP_HEAD_PX = 10; // and to the paused playhead when it is this near on screen: a click leaves the playhead at the cue's start, so a pull measured in time would hold every small move back
 
 const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 export const laneColour = (c: string) => (c.toLowerCase() === '#000000' ? '#EDE4DC' : c);
 
 interface Drag { cueId: string; kind: 'move' | 'resize'; startMs: number; lengthMs: number; shift: number; /** The cues of a selection moving together: id to new start. */ group?: Map<string, number>; /** Cues of the lane pushed ahead of a cue moved to the right: id to new start. */ pushed?: Map<string, number> }
 /** A resized speech cue waiting for the answer to "shift the later cues too?". */
-interface Ask { drag: Drag; later: number; x: number; y: number; clamped: boolean }
+interface Ask { drag: Drag; later: number; x: number; y: number; clamped: boolean; /** The lanes with later cues, and the ones among them whose cues stay. */ lanes: { id: string; title: string; colour: string; n: number }[]; off: string[] }
 
 export function Timeline({ content, readOnly, onContent, onError, audioEdit, onAudioEdit, windowFollows = true, characters = [] }: {
   /** The project's characters: the Narrator's lane comes first among the speech lanes. */
@@ -168,8 +169,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         if (!box || currentSection() !== 'timeline' || el?.closest('input:not([type=range]), textarea, select, [contenteditable="true"]') || document.querySelector('.backdrop')) return;
         e.preventDefault(); // not the browser's zoom
         if (fitAll) { setZoom(null); return; }
-        const pos = store?.pos, px = pos && store?.currentSceneId() === keyState.current.scene.id ? labelRef.current + (pos.ms / 1000) * ppsRef.current - box.scrollLeft : -1;
-        zoomAt(closer ? 1.5 : 1 / 1.5, px >= labelRef.current && px <= box.clientWidth ? px : (labelRef.current + box.clientWidth) / 2);
+        zoomAt(closer ? 1.5 : 1 / 1.5, (labelRef.current + box.clientWidth) / 2);
         return;
       }
       if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
@@ -269,7 +269,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   const pps = zoom ?? fit;
   const width = Math.max(vw, (extentMs / 1000) * pps);
   const x = (ms: number) => (ms / 1000) * pps;
-  // Zooming keeps the moment under `cx` (pixels from the left edge of the scroll area) where it is.
+  // Zooming keeps the playhead where it is on screen; when it is out of view, the moment under `cx` (pixels from the left edge of the scroll area).
   const ppsRef = useRef(pps); ppsRef.current = pps;
   const fitRef = useRef(fit); fitRef.current = fit;
   const labelRef = useRef(labelW); labelRef.current = labelW;
@@ -279,6 +279,11 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const cur = ppsRef.current;
     const next = Math.min(400, Math.max(fitRef.current * 0.5, cur * f));
     if (!el || next === cur) return;
+    const head = canvasRef.current?.querySelector<HTMLElement>('.tl-playhead'); // as drawn: while playing it glides ahead of the store
+    if (head && head.style.display !== 'none') {
+      const px = labelRef.current + parseFloat(head.style.left) - el.scrollLeft;
+      if (px >= labelRef.current && px <= el.clientWidth) cx = px;
+    }
     anchor.current = { t: (el.scrollLeft + cx - labelRef.current) / cur, cx };
     setZoom(next);
   };
@@ -308,7 +313,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     if (!el) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey) { zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - el.getBoundingClientRect().left); return; } // zoom around the pointer
+      if (e.ctrlKey || e.metaKey) { zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - el.getBoundingClientRect().left); return; } // around the pointer when the playhead is out of view
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
       const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
       if (e.altKey) el.scrollTop += d || e.deltaX * unit; // Alt: the lanes, up and down (some systems turn Alt+wheel sideways)
@@ -517,11 +522,12 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
   };
   const answer = async (mode: 'ripple' | 'trim' | null) => {
     const a = ask; setAsk(null);
-    if (a && mode) await commit(a.drag.cueId, { lengthMs: a.drag.lengthMs, mode });
+    if (a && mode) await commit(a.drag.cueId, { lengthMs: a.drag.lengthMs, mode, ...(mode === 'ripple' && a.off.length ? { laneIds: a.lanes.filter((l) => !a.off.includes(l.id)).map((l) => l.id) } : {}) });
   };
+  const shifting = !ask ? 0 : ask.lanes.length ? ask.lanes.reduce((n, l) => n + (ask.off.includes(l.id) ? 0 : l.n), 0) : ask.later; // how many cues "Shift" would move
   useEffect(() => {
     if (!ask) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') void answer(null); else if (e.key === 'Enter') void answer('ripple'); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') void answer(null); else if (e.key === 'Enter' && !(e.target as HTMLElement).closest('.tl-ask button') && shifting > 0) void answer('ripple'); }; // on a button, Enter presses that button
     const away = (e: PointerEvent) => { if (!(e.target as HTMLElement).closest('.tl-ask')) void answer(null); };
     window.addEventListener('keydown', key); window.addEventListener('pointerdown', away, true);
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('pointerdown', away, true); };
@@ -531,13 +537,20 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     catch (e) { onError(errorText(e)); }
   };
 
-  /** How far the moving cues must be shifted more to align with an edge of a cue that stays: a start with an end, or an end with a start, within SNAP_MS. */
+  /** The magnet of the paused playhead: its place in this scene (null while playing or in another scene) and how near it pulls, both in ms. */
+  const headMagnet = () => ({
+    head: store?.pos && !store.playing && store.currentSceneId() === scene.id ? Math.round(store.pos.ms) : null,
+    reach: Math.min(SNAP_MS, (SNAP_HEAD_PX / pps) * 1000),
+  });
+  /** How far the moving cues must be shifted more to align with an edge of a cue that stays: a start with an end, or an end with a start, within SNAP_MS; or a start or an end with the paused playhead, within SNAP_HEAD_PX. */
   const snapDelta = (moving: Cue[], others: Cue[], d: number): { adj: number; at: number } | null => {
     let best: { adj: number; at: number } | null = null;
-    const consider = (adj: number, at: number) => { if (Math.abs(adj) <= SNAP_MS && (!best || Math.abs(adj) < Math.abs(best.adj))) best = { adj, at }; };
+    const { head, reach } = headMagnet();
+    const consider = (adj: number, at: number, within = SNAP_MS) => { if (Math.abs(adj) <= within && (!best || Math.abs(adj) < Math.abs(best.adj))) best = { adj, at }; };
     for (const c of moving) {
       const s = c.startMs + d, en = s + c.lengthMs;
       for (const o of others) { consider(o.startMs + o.lengthMs - s, o.startMs + o.lengthMs); consider(o.startMs - en, o.startMs); }
+      if (head !== null) { consider(head - s, head, reach); consider(head - en, head, reach); }
     }
     return best;
   };
@@ -661,9 +674,12 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         last = { cueId: cue.id, kind, startMs: start, lengthMs: cue.lengthMs, shift: 0, pushed: push.pushed };
       } else {
         let len = Math.max(MIN_CUE_MS, cue.lengthMs + dms);
+        const { head, reach } = headMagnet();
+        if (!ev.ctrlKey && !ev.metaKey && head !== null && head - cue.startMs >= MIN_CUE_MS && Math.abs(head - cue.startMs - len) <= reach) len = head - cue.startMs;
         // A sound effect or music stops at the next cue of its lane; a speech cue may grow, and the author decides on release.
         if (cue.type !== 'speech' && nextStart !== Infinity) len = Math.min(len, Math.max(MIN_CUE_MS, nextStart - cue.startMs));
         len = Math.min(len, MAX_MS - cue.startMs);
+        setSnap(!ev.ctrlKey && !ev.metaKey && cue.startMs + len === head ? head : null);
         last = { cueId: cue.id, kind, startMs: cue.startMs, lengthMs: len, shift: 0 };
       }
       setDrag(last);
@@ -682,10 +698,13 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       if (kind === 'move') { if (last.startMs !== cue.startMs) void commit(cue.id, { startMs: last.startMs, push: true }); }
       else if (last.lengthMs !== cue.lengthMs) {
         const oldEnd = cue.startMs + cue.lengthMs;
-        const later = scene.cues.filter((c) => c.id !== cue.id && c.startMs >= oldEnd).length;
+        const under = songs.has(cue.id); // a line of lyrics in a song moves only the lyrics after it: no lanes to choose
+        const after = scene.cues.filter((c) => c.id !== cue.id && c.startMs >= oldEnd && (under || !songs.has(c.id))); // the lyrics of a song go with it
+        const later = after.length;
+        const byLane = under ? [] : lanes.map((l) => ({ id: l.id, title: l.title, colour: laneColour(l.colour), n: after.filter((c) => c.laneId === l.id).length })).filter((l) => l.n > 0);
         if (cue.type !== 'speech') void commit(cue.id, { lengthMs: last.lengthMs, mode: 'trim' });
         else if (later === 0 && (nextStart === Infinity || cue.startMs + last.lengthMs <= nextStart)) void commit(cue.id, { lengthMs: last.lengthMs, mode: 'ripple' });
-        else setAsk({ drag: { ...last, shift: last.lengthMs - cue.lengthMs }, later, x: ev.clientX, y: ev.clientY, clamped: nextStart !== Infinity && cue.startMs + last.lengthMs > nextStart });
+        else setAsk({ drag: { ...last, shift: last.lengthMs - cue.lengthMs }, later, x: ev.clientX, y: ev.clientY, clamped: nextStart !== Infinity && cue.startMs + last.lengthMs > nextStart, lanes: byLane, off: [] });
       }
     };
     document.body.classList.add('resizing');
@@ -1045,10 +1064,20 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
       {ask && (
         <div className="tl-ask" role="dialog" style={{ left: Math.max(8, Math.min(window.innerWidth - 330, ask.x - 150)), bottom: window.innerHeight - ask.y + 14 }}>
-          <div>Shift the {ask.later} later cue{ask.later === 1 ? '' : 's'} with it?</div>
-          {ask.clamped && <div className="muted small">If they stay, this cue stops where the next one on its lane begins.</div>}
+          <div>Shift {shifting === 0 ? 'no later cues' : `the ${shifting} later cue${shifting === 1 ? '' : 's'}`} with it?</div>
+          {ask.lanes.length > 0 && (
+            <div className="tl-ask-lanes">
+              {ask.lanes.map((l) => (
+                <label key={l.id}>
+                  <input type="checkbox" checked={!ask.off.includes(l.id)} onChange={(e) => { const on = e.target.checked; setAsk((a) => a && { ...a, off: on ? a.off.filter((i) => i !== l.id) : [...a.off, l.id] }); }} />
+                  <i style={{ background: l.colour }} /><span>{l.title}</span><small className="muted">{l.n} cue{l.n === 1 ? '' : 's'}</small>
+                </label>
+              ))}
+            </div>
+          )}
+          {ask.clamped && <div className="muted small">If the cues on its own lane stay, this cue stops where the next one begins.</div>}
           <div className="row">
-            <button className="primary" autoFocus onClick={() => void answer('ripple')}>Shift them</button>
+            <button className="primary" autoFocus disabled={shifting === 0} onClick={() => void answer('ripple')}>Shift them</button>
             <button onClick={() => void answer('trim')}>Keep them in place</button>
             <button className="tl-ask-x" onClick={() => void answer(null)}>Cancel</button>
           </div>

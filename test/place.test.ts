@@ -108,6 +108,34 @@ describe('timeline placement', () => {
     assert.equal(cueOf(g.body, ids.a).startMs, a.startMs - 500 + 2000);
   });
 
+  it('ripples only the chosen lanes, and cuts the cue at the next one when its own lane stays', async () => {
+    const c0 = await content();
+    const a0 = cueOf(c0, ids.a);
+    const m = await add('music', 'theme', ids.a); // on another lane, after a
+    let c = await content();
+    const b = cueOf(c, ids.b), a = cueOf(c, ids.a), mu = cueOf(c, m);
+    assert.notEqual(mu.laneId, a.laneId);
+    assert.ok(mu.startMs >= b.startMs + b.lengthMs);
+    // only the lane of b and a: the music stays
+    const own = await place(ids.b, { lengthMs: b.lengthMs + 1000, mode: 'ripple', laneIds: [b.laneId] });
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    assert.equal(cueOf(own.body, ids.a).startMs, a.startMs + 1000);
+    assert.equal(cueOf(own.body, m).startMs, mu.startMs);
+    // only the music: a stays, b stops at it, and the music moves by what b really grew
+    c = own.body;
+    const b2 = cueOf(c, ids.b), a2 = cueOf(c, ids.a), room = a2.startMs - (b2.startMs + b2.lengthMs);
+    const other = await place(ids.b, { lengthMs: b2.lengthMs + room + 3000, mode: 'ripple', laneIds: [mu.laneId] });
+    assert.equal(other.status, 200, JSON.stringify(other.body));
+    assert.equal(cueOf(other.body, ids.b).lengthMs, b2.lengthMs + room);
+    assert.equal(cueOf(other.body, ids.a).startMs, a2.startMs);
+    assert.equal(cueOf(other.body, m).startMs, mu.startMs + room);
+    assert.equal((await place(ids.b, { lengthMs: 1000, mode: 'ripple', laneIds: 'x' })).status, 400);
+    // as it was, for the tests below
+    await call('ann', 'DELETE', `/api/cues/${m}`);
+    await place(ids.a, { startMs: a0.startMs });
+    await place(ids.b, { lengthMs: b.lengthMs, mode: 'trim' });
+  });
+
   it('pushes the cues in the way ahead of a cue moved right with push, and refuses without it', async () => {
     const x = await add('music', 'theme one');
     const y = await add('music', 'theme two', x);

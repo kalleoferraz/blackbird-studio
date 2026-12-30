@@ -499,6 +499,11 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 .tl-ask { position: fixed; z-index: 60; width: 320px; padding: 12px 14px; background: var(--raised, #261D1F); border: 1px solid var(--primary); border-radius: 8px; box-shadow: 0 6px 24px #000a; display: flex; flex-direction: column; gap: 8px; font-size: .85rem; }
 .tl-ask .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .tl-ask-x { margin-left: auto; }
+.tl-ask-lanes { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; }
+.tl-ask-lanes label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
+.tl-ask-lanes input[type=checkbox] { width: auto; flex: none; margin: 0; accent-color: var(--primary); }
+.tl-ask-lanes i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.tl-ask-lanes span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tlbtn { width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); display: grid; place-items: center; }
 .tlbtn:hover { background: var(--line); color: var(--text); }
 .tlbtn.on { color: var(--primary); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }

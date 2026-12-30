@@ -509,6 +509,8 @@ export interface CuePlace {
   lengthMs?: number;
   /** For a new length: `ripple` moves the later cues by the change, `trim` cuts the cue where the next one on its lane begins. */
   mode?: 'ripple' | 'trim';
+  /** With `ripple`: only the later cues of these lanes move (all lanes when left out). If the cue's own lane is not among them, the cue is also cut where the next one on it begins. */
+  laneIds?: string[];
   /** For a new start: cues of the lane that the moved cue runs into (to its right) are pushed ahead of it instead of refusing the move. */
   push?: boolean;
 }
@@ -584,7 +586,8 @@ export async function placeCue(tx: Tx, cueId: string, place: CuePlace): Promise<
 
   if (place.lengthMs !== undefined && place.lengthMs !== current.lengthMs) {
     let lengthMs = Math.max(100, place.lengthMs);
-    if (place.mode === 'trim') {
+    const stays = place.mode !== 'trim' && place.laneIds ? all.filter((c) => !place.laneIds!.includes(c.laneId)).map((c) => c.id) : [];
+    if (place.mode === 'trim' || (place.laneIds && !place.laneIds.includes(current.laneId))) {
       const next = siblings.filter((o) => o.startMs >= current.startMs + 1).sort((a, b) => a.startMs - b.startMs)[0];
       if (next) lengthMs = Math.min(lengthMs, Math.max(100, next.startMs - current.startMs));
     }
@@ -592,7 +595,7 @@ export async function placeCue(tx: Tx, cueId: string, place: CuePlace): Promise<
     const delta = lengthMs - current.lengthMs;
     await tx.update(cue).set({ lengthMs, lengthAuto: false, updatedAt: new Date() }).where(eq(cue.id, cueId));
     if (place.mode !== 'trim' && under) await pushLyrics(tx, cueId);
-    else if (place.mode !== 'trim' && delta !== 0) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [cueId]);
+    else if (place.mode !== 'trim' && delta !== 0) await applyRipple(tx, current.sceneId, current.startMs + current.lengthMs, delta, [cueId, ...stays]);
     await fitClipToCue(tx, current, lengthMs);
   }
   if (was.lyrics) {

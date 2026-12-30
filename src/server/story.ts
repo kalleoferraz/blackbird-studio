@@ -563,6 +563,10 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       if (body.mode !== 'ripple' && body.mode !== 'trim') throw badRequest('invalid_mode');
       place.mode = body.mode;
     }
+    if ('laneIds' in body) {
+      if (!Array.isArray(body.laneIds) || body.laneIds.length > 500) throw badRequest('invalid_laneIds');
+      place.laneIds = [...new Set(body.laneIds.map((l: unknown) => checkId(l)))];
+    }
     if ('push' in body) {
       if (typeof body.push !== 'boolean') throw badRequest('invalid_push');
       place.push = body.push;

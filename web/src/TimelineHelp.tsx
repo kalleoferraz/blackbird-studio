@@ -5,9 +5,9 @@ import { Dialog } from './ui.tsx';
 type Line = [string[], string];
 const SECTIONS: [string, Line[]][] = [
   ['Cues', [
-    [['Drag'], 'Move a cue (with Ctrl: no magnet)'],
+    [['Drag'], 'Move a cue; it is drawn to other cues and the playhead (with Ctrl: no magnet)'],
     [['Shift'], 'Select several'],
-    [['Drag right edge'], 'Resize'],
+    [['Drag right edge'], 'Resize; the edge is drawn to the playhead (with Ctrl: no magnet)'],
     [['C'], 'Split the cue expanded for automation at the playhead'],
     [['Backspace', 'Delete'], 'Delete the selected cue'],
     [['Enter'], 'Audio settings of the selected cue'],
@@ -32,7 +32,7 @@ const SECTIONS: [string, Line[]][] = [
   ['Wheel and zoom', [
     [['Wheel'], 'Along the timeline'],
     [['Alt+Wheel'], 'Through the lanes'],
-    [['Ctrl/Cmd+Wheel'], 'Zoom at the pointer'],
+    [['Ctrl/Cmd+Wheel'], 'Zoom around the playhead, or at the pointer when the playhead is out of view'],
     [['Ctrl/Cmd +', 'Ctrl/Cmd −'], 'Zoom in or out'],
     [['Ctrl/Cmd+0'], 'Fit the scene'],
   ]],
