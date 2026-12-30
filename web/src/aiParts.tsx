@@ -1,12 +1,12 @@
 // Pieces shared by the private chat and the shared threads: balloons' text and footers, what a prompt reads, amounts.
-import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CURRENCIES, formatMoney, formatSum, type Currency, type Price } from '../../src/shared/llm.ts';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { ModelView } from '../../src/server/models.ts';
 import type { Choice } from '../../src/shared/contextTree.ts';
 import type { Estimate, MessageView } from '../../src/server/prompts.ts';
 import { CostsIcon } from './icons.tsx';
+import { usePriceBalloon } from './priceBalloon.tsx';
 import type { PartRef } from '../../src/llm/refs.ts';
 import { TraceDialog, type Side } from './AiTrace.tsx';
 import { needsOnline, useOnline } from './offline/status.ts';
@@ -49,17 +49,14 @@ const SEARCHES = 'Web search', REASONING = 'of it hidden reasoning';
 const countOf = (row: string, n: number) => (row === SEARCHES ? `${n} ${n === 1 ? 'search' : 'searches'}` : `${n.toLocaleString('en-US')} tokens`);
 /** What an answer cost. Pointing at it (or tapping it) opens a balloon with what the amount is made of. */
 function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
-  const [at, setAt] = useState<{ right: number; bottom: number } | null>(null);
-  const c = u.parts, money = (x: number) => formatMoney(x, u.currency), shut = () => setAt(null);
-  const show = (e: { currentTarget: HTMLElement }) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ right: Math.max(8, window.innerWidth - r.right - 4), bottom: window.innerHeight - r.top + 6 }); };
+  const { trigger, balloon } = usePriceBalloon(true);
+  const c = u.parts, money = (x: number) => formatMoney(x, u.currency);
   const rows: [string, number, number | undefined][] = [['Cache, read', u.cached, c?.cacheRead], ['Cache, written', u.cacheWrite, c?.cacheWrite], ['Input', u.input - u.cached - u.cacheWrite, c?.input], ['Output', u.output, c?.output],
     ...(u.reasoning ? [[REASONING, u.reasoning, c && u.output > 0 ? (c.output * u.reasoning) / u.output : undefined] as [string, number, number | undefined]] : []), [SEARCHES, u.webSearches, c?.webSearch]];
-  // Scrolling the talk would leave the balloon behind.
-  useEffect(() => { if (!at) return; window.addEventListener('scroll', shut, true); return () => window.removeEventListener('scroll', shut, true); }, [at]);
   return <>
     <button type="button" className="ai-cost ai-num" aria-label={`Cost ${money(u.cost)}: ${rows.map(([k, n, v]) => `${k} ${v === undefined ? countOf(k, n) : money(v)}`).join(', ')}`}
-      onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(e); }} onPointerLeave={shut} onFocus={show} onBlur={shut} onClick={show}>{u.guessed ? 'about ' : ''}{money(u.cost)}</button>
-    {at && createPortal(<div className="ai-cost-pop" role="tooltip" style={at}>
+      {...trigger}>{u.guessed ? 'about ' : ''}{money(u.cost)}</button>
+    {balloon(<>
       <div className="muted">{u.model}</div>
       <table><tbody>
         {rows.map(([k, n, v]) => <tr key={k} className={k === REASONING ? 'part' : undefined}><th>{k}:</th><td className="muted">{countOf(k, n)}</td><td>{v === undefined ? '' : money(v)}</td></tr>)}
@@ -67,22 +64,17 @@ function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
       </tbody></table>
       {u.provider === 'openrouter' && c && <div className="muted">OpenRouter tells the total only: split by list prices.</div>}
       {u.guessed && <div className="muted">Estimated: the answer was cut off.</div>}
-    </div>, document.body)}
+    </>)}
   </>;
 }
 
 const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n < 99_950 ? 1 : 0)}k` : String(n));
 /** A bare coin; pointing at it (or tapping it) opens the amounts above it. */
 export function Coin({ label, children }: { label: string; children: ReactNode }) {
-  const [at, setAt] = useState<CSSProperties | null>(null);
-  const shut = () => setAt(null);
-  const show = (e: { currentTarget: HTMLElement }) => {
-    const r = e.currentTarget.getBoundingClientRect(), bottom = window.innerHeight - r.top + 6;
-    setAt(window.innerWidth < 520 ? { left: 8, right: 8, bottom } : { right: Math.max(8, window.innerWidth - r.right - 4), bottom });
-  };
+  const { trigger, balloon } = usePriceBalloon();
   return <>
-    <button type="button" className="ai-coin" aria-label={label} onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(e); }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') shut(); }} onFocus={show} onBlur={shut} onClick={show}><CostsIcon /></button>
-    {at && createPortal(<div className="ai-cost-pop ai-estimate" role="tooltip" style={at}>{children}</div>, document.body)}
+    <button type="button" className="ai-coin" aria-label={label} {...trigger}><CostsIcon /></button>
+    {balloon(children, 'ai-estimate')}
   </>;
 }
 /** What asking will about cost: only the coin; pointing at it (or tapping it) opens the amounts, by model and kind of tokens. */
