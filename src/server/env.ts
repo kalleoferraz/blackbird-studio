@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { withDb } from '../db/client.js';
-import { getSetting, putSetting } from '../settings/settings.js';
+import { desc, like } from 'drizzle-orm';
+import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
+import { withDb, type Db } from '../db/client.js';
+import { appSetting } from '../db/schema.js';
+import { putSetting } from '../settings/settings.js';
 import { signedIn } from './auth-routes.js';
 
 /**
@@ -27,35 +29,106 @@ async function commitHere(): Promise<string | null> {
   return /^[0-9a-f]{40}$/.test(known) ? known : null;
 }
 
-/** What the app runs from: the same files in Preview and in the app published from it. */
+/**
+ * What the app runs from: the same files in Preview and in the app published from it. The built web files with a hash
+ * in their name (`assets`) are left out: `index.html` and `precache.json` name them, so they tell one build from another.
+ */
 const RUNS_FROM = ['src', 'public/app', 'drizzle', 'package.json'];
+const LEFT_OUT = 'public/app/assets';
 
 async function filesUnder(path: string): Promise<string[]> {
   const entries = await readdir(path, { withFileTypes: true }).catch(() => null);
   if (!entries) return [path];
-  return (await Promise.all(entries.filter((e) => !e.name.startsWith('.')).map((e) => filesUnder(`${path}/${e.name}`)))).flat();
+  return (await Promise.all(entries.filter((e) => !e.name.startsWith('.') && `${path}/${e.name}` !== LEFT_OUT).map((e) => filesUnder(`${path}/${e.name}`)))).flat();
 }
 
-/** One hash of those files, by their names and contents. */
-async function fingerprint(): Promise<string> {
-  const hash = createHash('sha1');
-  for (const file of (await Promise.all(RUNS_FROM.map(filesUnder))).flat().sort()) {
-    const body = await readFile(file).catch(() => null);
-    if (body) hash.update(`${file}\0${body.length}\0`).update(body);
+/** A short hash of a file's content, or null when it is not here. */
+const hashOf = (file: string): Promise<string | null> =>
+  readFile(file).then((body) => createHash('sha1').update(body).digest('hex').slice(0, 12), () => null);
+
+/** The files of a commit, each with its hash, as Preview notes them. */
+type Noted = Record<string, string>;
+const KEY = 'commit:';
+/** How many commits are remembered: the published app may be some behind Preview. */
+const KEPT = 30;
+
+async function filesHere(): Promise<Noted> {
+  const files = (await Promise.all(RUNS_FROM.map(filesUnder))).flat().sort();
+  const noted: Noted = {};
+  for (const file of files) {
+    const hash = await hashOf(file);
+    if (hash) noted[file] = hash;
   }
-  return hash.digest('hex');
+  return noted;
+}
+
+const notes = (db: Db) => db.select({ key: appSetting.key, value: appSetting.value }).from(appSetting).where(like(appSetting.key, `${KEY}%`)).orderBy(desc(appSetting.updatedAt));
+
+let lastNote = '';
+/** Where the commit can be read, keeps it with its files in the database. Writes only when something changed since the last time. */
+export async function noteCommit(): Promise<string | null> {
+  const here = await commitHere();
+  if (!here) return null;
+  const value = JSON.stringify(await filesHere());
+  if (lastNote === here + value) return here;
+  await withDb(async (db) => {
+    await putSetting(db, KEY + here, value);
+    for (const old of (await notes(db)).slice(KEPT)) await putSetting(db, old.key, null);
+  });
+  lastNote = here + value;
+  return here;
+}
+
+/**
+ * The noted commit whose files are all here, the latest first. Only its own files are compared: publishing leaves files
+ * of earlier versions behind, which say nothing. Without a match, `why` names what the closest one differs in.
+ */
+async function commitByFiles(): Promise<{ commit: string | null; why?: string }> {
+  const rows = await withDb(notes), hashes = new Map<string, string | null>();
+  let closest: { commit: string; differ: string[] } | null = null;
+  for (const { key, value } of rows) {
+    let noted: Noted;
+    try { noted = JSON.parse(value) as Noted; } catch { continue; } // the first form of these notes had only the hash
+    const commit = key.slice(KEY.length), differ: string[] = [];
+    for (const [file, hash] of Object.entries(noted)) {
+      if (!hashes.has(file)) hashes.set(file, await hashOf(file));
+      const own = hashes.get(file);
+      if (own !== hash) differ.push(own ? file : `${file} (missing)`);
+    }
+    if (!Object.keys(noted).length) continue;
+    if (!differ.length) return { commit };
+    if (!closest || differ.length < closest.differ.length) closest = { commit, differ };
+  }
+  return { commit: null, why: closest ? `closest is ${closest.commit.slice(0, 7)}, ${closest.differ.length} files differ: ${closest.differ.slice(0, 8).join(', ')}` : 'Preview has noted no commit yet' };
 }
 
 /**
  * The commit the app runs. The published app has neither the repository nor a filled COMMIT, but Preview, which runs
- * the same files first, can read it: there it is kept in the database they share, under the files' fingerprint.
- * Asked at startup too, so that opening Preview is not needed before publishing.
+ * the same files first, can read it, and notes it with its files in the database they share.
  */
 export async function commit(): Promise<string | null> {
-  const key = `commit:${await fingerprint()}`, here = await commitHere();
-  if (!here) return withDb((db) => getSetting(db, key)).catch(() => null);
-  await withDb((db) => putSetting(db, key, here)).catch(() => {});
+  const here = await commitHere();
+  if (!here) return commitByFiles().then((r) => r.commit, () => null);
+  await noteCommit().catch(() => {});
   return here;
+}
+
+/**
+ * At startup, and then every minute where the commit can be read: an update that changes only the web app does not
+ * restart Preview. Where it cannot be read and is not known either, the log says why.
+ */
+export async function watchCommit(log: FastifyBaseLogger): Promise<void> {
+  try {
+    if (await noteCommit()) {
+      setInterval(() => { void noteCommit().catch(() => {}); }, 60_000).unref();
+      return;
+    }
+    const { commit: known, why } = await commitByFiles();
+    if (known) log.info(`Commit ${known}`);
+    else log.warn(`Commit unknown: ${why}`);
+  } catch (err) {
+    log.warn(err, 'The commit could not be noted or looked up');
+  }
 }
 
 /** Everyone outside the live app; in it, developers. */

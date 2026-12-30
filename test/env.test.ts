@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 import { runMigrations } from '../src/db/migrate.js';
 import { buildApp } from '../src/server/app.js';
+import { noteCommit } from '../src/server/env.js';
 
 it('the published app learns its commit from the one with the repository', { skip: !process.env.DB_HOST }, async () => {
   await runMigrations();
@@ -28,6 +29,17 @@ it('the published app learns its commit from the one with the repository', { ski
     await write('preview', { ...code, '.git/HEAD': `${sha}\n` });
     assert.equal(await commitAt('preview'), sha);
     assert.equal(await commitAt('published'), sha);
+    // Publishing leaves the files of earlier versions behind.
+    await write('published', { 'src/old.ts': 'gone since', 'public/app/assets/index-old.js': 'old build' });
+    assert.equal(await commitAt('published'), sha, 'left-over files do not matter');
+    // An update of the web app alone: Preview notes the new commit without a restart.
+    const next = 'b2'.repeat(20), page = { 'public/app/index.html': 'new page' };
+    await write('preview', { ...page, '.git/HEAD': `${next}\n` });
+    process.chdir(join(dir, 'preview'));
+    assert.equal(await noteCommit(), next);
+    assert.equal(await commitAt('published'), sha, 'not published yet');
+    await write('published', page);
+    assert.equal(await commitAt('published'), next);
     await write('published', { 'src/a.ts': 'other code' });
     assert.equal(await commitAt('published'), null, 'other files are not taken for that commit');
   } finally {
