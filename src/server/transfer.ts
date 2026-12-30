@@ -480,7 +480,7 @@ export function parseBundle(raw: unknown) {
       language, title: str(o.title, `${w}.title`, 200), subtitle: optStr(o.subtitle, `${w}.subtitle`, 200), nickname: optStr(o.nickname, `${w}.nickname`, 200),
       source: i === 0 ? null : source, cover: assetRef(o.cover, `${w}.cover`),
       folder: (() => { const f = optStr(o.folder, `${w}.folder`, 120); return f && !/[\\/]/.test(f) && f === f.trim() ? f : null; })(),
-      speechUnits: typeof o.speechUnits === 'number' && o.speechUnits >= 0 && o.speechUnits < 1e12 ? o.speechUnits : 0, speechMs: optInt(o.speechMs, `${w}.speechMs`, 0, Number.MAX_SAFE_INTEGER) ?? 0,
+      speechUnits: typeof o.speechUnits === 'number' && o.speechUnits >= 0 && o.speechUnits < 1e12 ? o.speechUnits : 0, speechMs: optInt(o.speechMs, `${w}.speechMs`, 0, Number.MAX_SAFE_INTEGER) ?? 0, createdAt: optDate(o.createdAt, `${w}.createdAt`),
       characters: i === 0 ? [] : arr(o.characters ?? [], `${w}.characters`, 500).map((c, ci) => {
         const wc = `${w}.characters[${ci}]`, co = obj(c, wc);
         const v = co.voice === null || co.voice === undefined ? null : obj(co.voice, `${wc}.voice`);
@@ -738,9 +738,12 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
     }
     };
     await insertStory(chapters, editionId, 0);
+    // Editions keep their dates and the file's order (they are listed by creation time).
+    let editionAt = now.getTime();
     const first = parsed.editions[0];
     if (first) {
-      await tx.update(edition).set({ title: first.title, subtitle: first.subtitle, nickname: first.nickname, language: first.language, speechUnits: first.speechUnits, speechMs: first.speechMs,
+      editionAt = (first.createdAt ?? now).getTime();
+      await tx.update(edition).set({ title: first.title, subtitle: first.subtitle, nickname: first.nickname, language: first.language, speechUnits: first.speechUnits, speechMs: first.speechMs, createdAt: new Date(editionAt),
         coverAssetId: first.cover === null ? null : assetIds[first.cover]! }).where(eq(edition.id, editionId));
     }
     // The other editions, each after its source, with their parts linked to the source's parts by path.
@@ -749,12 +752,13 @@ export async function importBundle(userId: string, raw: unknown, folderOverride?
       if (i === 0) continue;
       const eid = newUlid();
       editionIds.push(eid);
+      editionAt = Math.max(editionAt + 1, (e.createdAt ?? now).getTime());
       await tx.insert(edition).values({
         id: eid, projectId, language: e.language, title: e.title, subtitle: e.subtitle, nickname: e.nickname, sourceEditionId: editionIds[e.source!]!, isOriginal: false,
         // The folder the file's library paths use (Editions/{folder}/...), when it is free; else a new one.
         folder: e.folder && !(await tx.select({ id: edition.id }).from(edition).where(and(eq(edition.projectId, projectId), eq(edition.folder, e.folder))).limit(1)).length
           ? e.folder : await editionFolderName(tx, projectId, e.language, e.title), coverAssetId: e.cover === null ? null : assetIds[e.cover]!,
-        speechUnits: e.speechUnits, speechMs: e.speechMs, createdByUserId: userId, createdAt: now, updatedAt: now,
+        speechUnits: e.speechUnits, speechMs: e.speechMs, createdByUserId: userId, createdAt: new Date(editionAt), updatedAt: now,
       });
       for (const [ci, c] of e.characters.entries()) {
         if (!charIds[ci]) continue;

@@ -409,4 +409,25 @@ describe('export, import and library zip', () => {
     const own = (await call('ann', 'GET', `/api/projects/${ids.p}`)).body.title;
     assert.equal((await call('ann', 'DELETE', `/api/projects/${ids.p}`, { confirmTitle: own })).status, 200);
   });
+
+  it('keeps the dates and the order of the editions', async () => {
+    const book = (await call('ann', 'POST', '/api/projects', { type: 'audiobook', title: `Editions ${run}`, language: 'pt-BR' })).body.id;
+    const source = (await call('ann', 'GET', `/api/projects/${book}/editions`)).body.editions[0].id;
+    for (const [title, language] of [['One', 'en-US'], ['Two', 'de-DE'], ['Three', 'en-US']]) {
+      const made = await call('ann', 'POST', `/api/projects/${book}/editions`, { source, title, language });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+    }
+    const of = (b: any) => b.editions.map((e: any) => [e.title, e.createdAt]);
+    const out = (await exportOf('ann', book)).json();
+    const again = async (file: any, repoFolder: string) => {
+      const made = await call('cy', 'POST', '/api/projects/import', { file, repoFolder });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+      return (await exportOf('cy', made.body.id)).json();
+    };
+    assert.deepEqual(of(await again(out, `editions-a-${run}`)), of(out));
+    // A file without the dates still keeps the order: every edition gets a moment of its own.
+    const undated = of(await again({ ...out, editions: out.editions.map((e: any) => ({ ...e, createdAt: undefined })) }, `editions-b-${run}`));
+    assert.deepEqual(undated.map(([title]: string[]) => title), of(out).map(([title]: string[]) => title));
+    assert.equal(new Set(undated.map(([, at]: string[]) => at)).size, 4);
+  });
 });
