@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { BlackbirdIcon } from './Brand.tsx';
+import { Spinner } from './Spinner.tsx';
 import { errorText, Message, PasswordInput } from './ui.tsx';
 
 /** The domain added to a bare user name typed in the login's email field. */
@@ -25,11 +26,11 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   };
   return (
     <form className="card narrow" onSubmit={submit}>
-      <h1 className="brand"><BlackbirdIcon />Blackbird Studio</h1>
+      <h1 className="brand">{busy ? <Spinner size="page" /> : <BlackbirdIcon />}Blackbird Studio</h1>
       <label>Email<input type="text" inputMode="email" autoCapitalize="none" spellCheck={false} autoFocus autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => setEmail(completeEmail(email))} /></label>
       <label>Password<PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       <Message text={error} onClose={() => setError('')} />
-      <button className="primary" disabled={busy || !email || !password}>Sign in</button>
+      <button className="primary" disabled={busy || !email || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
     </form>
   );
 }

@@ -1,6 +1,7 @@
 // "Generate speeches with this voice" (Bible, decision log 2026-11-23; named "Regenerate" until 2026-12-02): the character's speech cues, chosen with
 // checkboxes, are spoken again with the Voice card's current settings; each new take becomes the one its cue plays.
 // The browser runs it, one cue at a time.
+import { Spinner } from './Spinner.tsx';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api.ts';
 import { undoGroup } from './undo/history.ts';
@@ -159,7 +160,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
         <button type="button" disabled={running} onClick={() => choose('all')}>All</button>
         <button type="button" disabled={running} onClick={() => pickOnly(() => false)}>None</button>
       </div>
-      {!cues && !error && <p className="muted">Loading…</p>}
+      {!cues && !error && <Spinner />}
       {cues && !shown.length && <p className="muted">{character.name} has no speech cues yet.</p>}
       <ul className="voice-list fill rg-list">
         {chapters.map(([title, list]) => {

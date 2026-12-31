@@ -1,5 +1,6 @@
 // A character's voice (Bible, decision log 2026-11-20): choose one (this project, the account, the public library),
 // clone one from the Voice Samples folder, and the "Voice Settings": directions as text plus sliders.
+import { Spinner } from './Spinner.tsx';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentSink } from './contentSink.ts';
 import { GenerateSpeechesDialog } from './GenerateSpeeches.tsx';
@@ -434,7 +435,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
           </li>))}
       </ul>
       {!loading && !rows.length && !error && <p className="muted">{tab === 'project' ? 'No character of this project has a voice yet.' : tab === 'excluded' ? 'No voice is excluded in this project.' : 'No voices found.'}</p>}
-      {loading && <p className="muted">Loading…</p>}
+      {loading && <Spinner />}
       {more && !loading && <button type="button" onClick={() => void load(true)}>Load more</button>}
       <Message text={error} onClose={() => setError('')} />
       <div className="row end"><button type="button" onClick={onClose}>Close</button></div>
@@ -634,7 +635,7 @@ function ManageClone({ projectId, voiceId, character, onClose, onChanged }: {
   const users = d ? [...d.usedBy.map((u) => `${u.name} (${u.project})`), ...(d.usedElsewhere ? [`${d.usedElsewhere} character${d.usedElsewhere === 1 ? '' : 's'} in projects you are not a member of`] : [])] : [];
   return (
     <Dialog title={d?.category === 'generated' ? 'Manage designed voice' : 'Manage cloned voice'} wide onClose={() => { if (!busy) onClose(); }}>
-      {!d && !error && <p className="muted">Loading…</p>}
+      {!d && !error && <Spinner />}
       {d && <>
         <label>Name in the ElevenLabs account<input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></label>
         <label>Description<textarea rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} /></label>

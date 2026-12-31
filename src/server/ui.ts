@@ -11,6 +11,11 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.map': 'application/json',
 };
 
+/** Which bundle the built page loads now; null while it is not built. */
+export async function builtEntry(): Promise<string | null> {
+  try { return (await readFile(appFolder + 'index.html', 'utf8')).match(/<script[^>]*type="module"[^>]*src="[^"]*\/(index-[\w-]+\.js)"/)?.[1] ?? null; } catch { return null; }
+}
+
 export function registerUi(app: FastifyInstance): void {
   const send = async (reply: import('fastify').FastifyReply, file: string) => {
     const ext = file.slice(file.lastIndexOf('.'));
@@ -36,12 +41,6 @@ export function registerUi(app: FastifyInstance): void {
       return reply.send({ ok: true, name: 'blackbird-studio', ui: 'not built' });
     }
     return send(reply, 'index.html');
-  });
-  // Which bundle the built page loads now. The page on a developer's own computer checks it and reloads when a new build is in place (web/src/devReload.ts).
-  app.get('/build-id', async (_req, reply) => {
-    let entry: string | null = null;
-    try { entry = (await readFile(appFolder + 'index.html', 'utf8')).match(/<script[^>]*type="module"[^>]*src="[^"]*\/(index-[\w-]+\.js)"/)?.[1] ?? null; } catch { /* not built */ }
-    return reply.header('cache-control', 'no-store').send({ entry });
   });
   // Installable app (PWA): the manifest and service worker live at the root so the worker can control the whole site.
   app.get('/manifest.webmanifest', async (_req, reply) => send(reply, 'manifest.webmanifest'));

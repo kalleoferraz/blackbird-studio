@@ -1,5 +1,6 @@
 // The script's Integrations dialog: one tab each for ElevenLabs, the AI providers and GitHub snapshots. The accounts are the ones
 // of the project's owner, who alone sets them (decision log 2026-12-25); from the account menu, the signed-in person's own; the speech model and output format are the media project's.
+import { Spinner } from './Spinner.tsx';
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { api } from './api.ts';
 import { ago, formatDateTime } from './format.ts';
@@ -85,7 +86,7 @@ export function IntegrationsDialog({ projectId, check, onClose }: { projectId?: 
   const changes = g?.dirtySince ? Math.max(1, g.revision - (g.lastSnapshot?.revision ?? 0)) : 0;
   return (
     <Dialog title="Integrations" wide onClose={onClose}>
-      {!info && !error && <p className="muted">Loading…</p>}
+      {!info && !error && <Spinner />}
       <Message text={error} onClose={() => { if (info) setError(''); else onClose(); }} />
       {found && (found.none || found.problems.length > 0) && <div className="integ-notice" role="alert">
         {found.none ? <p>No key is saved yet. The projects you own need yours for voices, AI assistants and snapshots. Enter them here, or import a key file.</p>

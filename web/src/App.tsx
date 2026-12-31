@@ -9,6 +9,8 @@ import { claimFor, wipeOffline } from './offline/cache.ts';
 import { waitingCount } from './offline/outbox.ts';
 import { OfflinePanel } from './offline/OfflineUi.tsx';
 import { Login, ChangePassword } from './Login.tsx';
+import { Spinner } from './Spinner.tsx';
+import { UpdateWatch } from './UpdateWatch.tsx';
 import { Admin } from './Admin.tsx';
 import { Projects } from './Projects.tsx';
 import { ProjectView } from './ProjectView.tsx';
@@ -36,6 +38,10 @@ export const mayLeave = () => !unsaved.docs.size || window.confirm(`${unsaved.do
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
+  return <><Pages me={me} setMe={setMe} /><UpdateWatch who={me?.user.id} busy={() => unsaved.docs.size > 0} /></>;
+}
+
+function Pages({ me, setMe }: { me: Me | null | undefined; setMe: (me: Me | null) => void }) {
   const [route, setRoute] = useState<Route>(() => parse(location.hash));
   const [account, setAccount] = useState(false);
   // Switching the edition shows the script anew, in that edition (the views are kept per edition).
@@ -44,8 +50,8 @@ export function App() {
 
   const load = useCallback(async () => {
     try { const m = await api<Me>('GET', '/api/me'); await claimFor(m.user.id); setMe(m); } catch { setMe(null); }
-  }, []);
-  useEffect(() => { setUnauthorizedHandler(() => setMe(null)); void load(); }, [load]);
+  }, [setMe]);
+  useEffect(() => { setUnauthorizedHandler(() => setMe(null)); void load(); }, [load, setMe]);
   const userId = me?.user.id;
   useEffect(() => { void loadEnv(); }, [userId]);
   // Once per load or sign-in: do the keys this person saved work? If not, or with none saved, Integrations opens by itself.
@@ -73,7 +79,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', h);
   }, []);
 
-  if (me === undefined) return <div className="center muted">Loading…</div>;
+  if (me === undefined) return <Spinner size="page" />;
   if (me === null) return <Login onLogin={(m) => { void claimFor(m.user.id).then(() => setMe(m)); }} />;
   if (me.user.mustChangePassword) return <ChangePassword forced onDone={setMe} />;
   const logout = async () => { if (!mayLeave()) return;

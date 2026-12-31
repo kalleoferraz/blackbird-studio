@@ -1,5 +1,6 @@
 // "From previous editions" in a cue's audio menu (Bible, section 5, Editions): the takes of the linked cues in every
 // earlier edition, nearest first, each edition under its "{lang} - {title}" heading; the one each edition plays is marked.
+import { Spinner } from './Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { api } from './api.ts';
 import { formatTakeTime } from './format.ts';
@@ -13,7 +14,7 @@ export function EarlierTakes({ cueId, pick }: { cueId: string; pick: (clipId: st
   const [error, setError] = useState('');
   useEffect(() => { void api<{ editions: Earlier[] }>('GET', `/api/cues/${cueId}/earlier-takes`).then((r) => setList(r.editions)).catch((e) => setError(errorText(e))); }, [cueId]);
   if (error) return <div className="menu-label">{error}</div>;
-  if (!list) return <div className="menu-label">Loading…</div>;
+  if (!list) return <Spinner size="small" />;
   if (!list.some((e) => e.takes.length)) return <div className="menu-label">No takes in earlier editions</div>;
   return (
     <div className="earlier-takes">

@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { desc, like } from 'drizzle-orm';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { withDb, type Db } from '../db/client.js';
 import { appSetting } from '../db/schema.js';
 import { putSetting } from '../settings/settings.js';
 import { signedIn } from './auth-routes.js';
+import { builtEntry } from './ui.js';
 
 /**
  * Where the app runs, told by the address it was opened with (Bible, decision log 2026-12-26): each environment has its own.
@@ -113,6 +114,21 @@ export async function commit(): Promise<string | null> {
   return here;
 }
 
+let looked: { at: number; page: number; commit: string | null } | null = null;
+/**
+ * The same for pages that ask every few seconds (`GET /api/version`): nothing is noted, and where the commit has to be
+ * found by comparing files, that is done again only for another page, or once a minute (every ten seconds while unknown).
+ */
+async function commitNow(): Promise<string | null> {
+  const here = await commitHere();
+  if (here) return here;
+  const page = await stat('public/app/index.html').then((s) => s.mtimeMs, () => 0), now = Date.now();
+  if (looked && looked.page === page && now - looked.at < (looked.commit ? 60_000 : 10_000)) return looked.commit;
+  looked = { at: now, page, commit: looked?.page === page ? looked.commit : null }; // others who ask meanwhile do not start it again
+  looked = { at: now, page, commit: await commitByFiles().then((r) => r.commit, () => null) };
+  return looked.commit;
+}
+
 /**
  * At startup, and then every minute where the commit can be read: an update that changes only the web app does not
  * restart Preview. Where it cannot be read and is not known either, the log says why.
@@ -139,4 +155,7 @@ export function registerEnvRoutes(app: FastifyInstance): void {
     const env = envOf(request);
     return reply.header('cache-control', 'no-store').send(await seesCommit(request, env) ? { env, commit: await commit() } : { env });
   });
+  // What the open page compares itself with (web/src/UpdateWatch.tsx). Empty for those who are not told the commit.
+  app.get('/api/version', async (request, reply) => reply.header('cache-control', 'no-store')
+    .send(await seesCommit(request, envOf(request)) ? { commit: await commitNow(), entry: await builtEntry() } : {}));
 }

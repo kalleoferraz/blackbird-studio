@@ -8,6 +8,7 @@ import { it } from 'node:test';
 import { runMigrations } from '../src/db/migrate.js';
 import { buildApp } from '../src/server/app.js';
 import { noteCommit } from '../src/server/env.js';
+import { isNewVersion } from '../web/src/updates.js';
 
 it('the published app learns its commit from the one with the repository', { skip: !process.env.DB_HOST }, async () => {
   await runMigrations();
@@ -40,6 +41,11 @@ it('the published app learns its commit from the one with the repository', { ski
     assert.equal(await commitAt('published'), sha, 'not published yet');
     await write('published', page);
     assert.equal(await commitAt('published'), next);
+    // What an open page asks every few seconds: the same commit, without a sign-in only outside the live app.
+    const version = async (host: string) => (await app.inject({ url: '/api/version', headers: { host } })).json();
+    assert.equal((await version('localhost')).commit, next);
+    assert.ok('entry' in await version('x.preview.example.com'));
+    assert.deepEqual(await version('blackbirdstudio.app'), {});
     await write('published', { 'src/a.ts': 'other code' });
     assert.equal(await commitAt('published'), null, 'other files are not taken for that commit');
   } finally {
@@ -47,4 +53,13 @@ it('the published app learns its commit from the one with the repository', { ski
     await app.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+it('an open page knows a newer version by its commit or its bundle', () => {
+  const start = { commit: 'a', entry: 'index-1.js' };
+  assert.equal(isNewVersion(start, start, 'index-1.js'), false);
+  assert.equal(isNewVersion(start, { commit: 'b', entry: 'index-1.js' }, 'index-1.js'), true, 'only the server changed');
+  assert.equal(isNewVersion(start, { commit: 'a', entry: 'index-2.js' }, 'index-1.js'), true, 'a build without a commit');
+  assert.equal(isNewVersion(start, { commit: null, entry: 'index-1.js' }, 'index-1.js'), false, 'the commit is not known for a moment');
+  assert.equal(isNewVersion(start, { commit: 'b', entry: null }, 'index-1.js'), false, 'the build is not there yet');
 });

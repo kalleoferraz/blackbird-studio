@@ -1,4 +1,5 @@
 import { keep, keptOffline, readKept } from './offline/cache.ts';
+import { holdUpdates } from './updates.ts';
 import { reportReach } from './offline/status.ts';
 import { GROUP_HEADER, UNDO_HEADER, noteSteps } from './undo/history.ts';
 
@@ -27,6 +28,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
     if (!navigator.onLine) return fromKept<T>(url);
   }
   let res: Response;
+  const release = method === 'GET' ? undefined : holdUpdates(); // a change on its way is not cut off
   try {
     res = await fetch(url, {
       method,
@@ -38,7 +40,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
     reportReach(false);
     if (kept) return fromKept<T>(url);
     throw offlineError();
-  }
+  } finally { release?.(); }
   reportReach(true);
   let data: any = null;
   try { data = await res.json(); } catch { /* no body */ }
@@ -62,6 +64,7 @@ async function fromKept<T>(url: string): Promise<T> {
 export function uploadFile<T = any>(method: 'PUT' | 'POST', url: string, file: File | Blob, onProgress?: (done: number) => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest();
+    x.onloadend = holdUpdates();
     x.open(method, url);
     x.withCredentials = true;
     x.setRequestHeader('content-type', 'application/octet-stream');

@@ -1,3 +1,4 @@
+import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, assetUrl, startDownload, uploadFile } from './api.ts';
 import { go } from './App.tsx';
@@ -48,7 +49,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
     try { await api('GET', `/api/projects/${projectId}/export/check`); startDownload(`/api/projects/${projectId}/export?stamp=${encodeURIComponent(stamp())}`); setError(''); } catch (e) { setError(errorText(e)); } finally { setExporting(false); }
   };
   if (error && !p) return <Message text={error} onClose={() => go('/')} />;
-  if (!p) return <div className="center muted">Loading…</div>;
+  if (!p) return <Spinner size="page" />;
   const author = p.role === 'author';
 
   return (
@@ -343,7 +344,7 @@ function WorkPanel({ projectId, edition, mode, embedded }: { projectId: string; 
         ? <h3 className="xl-ed-head">{edition.flag} {edition.title}{list && list.playing.length > 0 && <span className="xl-playing"> as {list.playing.map((c, i) => <span key={c.id}>{i > 0 && (i === list.playing.length - 1 ? ' and ' : ', ')}<b style={{ color: c.colour }}>{c.name}</b></span>)}</span>}
             <span className="muted small">{list ? ` · ${total} left` : ''}</span></h3>
         : <h2>{mode === 'translate' ? 'To translate' : 'To record'} <span className="muted small">{edition.flag} {edition.title}{list ? ` · ${total} left` : ''}</span></h2>}
-      {!list ? <p className="muted small">Loading…</p> : total === 0 ? <p className="muted">{mode === 'translate' ? 'Nothing left to translate.' : 'Nothing left to record.'}</p> : (
+      {!list ? <Spinner /> : total === 0 ? <p className="muted">{mode === 'translate' ? 'Nothing left to translate.' : 'Nothing left to record.'}</p> : (
         <div className="xl-scroll">
           {list.characters.length > 0 && head('chars', 'xl-ch', 'Characters', list.characters.length)}
           {opened.has('chars') && list.characters.map((c) => (
@@ -503,7 +504,7 @@ function RemoveEditionDialog({ edition, onClose, onRemoved, setError }: {
   const name = `${edition.languageLabel} - ${edition.title}`;
   return (
     <Dialog title="Remove edition" onClose={onClose} wide={!!info?.used.length}>
-      {!info ? <p className="muted">Checking its files…</p> : info.used.length === 0 ? (<>
+      {!info ? <Spinner size="small" text="Checking its files…" /> : info.used.length === 0 ? (<>
         <p>Remove <b>{name}</b>? Its script, notes and {info.files} file{info.files === 1 ? '' : 's'} are deleted. This cannot be undone.</p>
         <div className="row end"><button onClick={onClose}>Cancel</button>
           <button className="danger solid" disabled={busy} onClick={() => void remove()}>Remove</button></div>

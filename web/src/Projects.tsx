@@ -1,3 +1,4 @@
+import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, assetUrl } from './api.ts';
 import { go } from './App.tsx';
@@ -71,7 +72,7 @@ export function Projects({ me, onLogout, onAccount }: { me: Me; onLogout: () => 
         <button className="primary" onClick={() => setCreating(true)}>New project</button>
         <input ref={picker} type="file" hidden accept=".zip,.json,application/zip,application/json" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); e.target.value = ''; }} /></div>
       <Message text={message} onClose={() => setMessage('')} />
-      {list === null ? <p className="muted">Loading…</p> : list.length === 0 ? <p className="muted">No projects yet. Create the first one.</p> : (
+      {list === null ? <Spinner size="page" /> : list.length === 0 ? <p className="muted">No projects yet. Create the first one.</p> : (
         <div className="grid">
           {list.map((p) => (
             <a key={p.id} className="project-card" href={`#/p/${p.id}/s`}>

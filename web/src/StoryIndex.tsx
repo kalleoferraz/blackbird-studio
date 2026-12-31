@@ -1,3 +1,4 @@
+import { Spinner } from './Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
@@ -151,7 +152,7 @@ function LinkChoices({ kind, id, onDone }: { kind: 'chapters' | 'segments'; id: 
     try { await api('POST', `/api/${kind}/${id}/link`, { sourceId }); await onDone(); } catch (e) { setError(errorText(e)); }
   };
   if (error) return <div className="menu-label">{error}</div>;
-  if (!o) return <div className="menu-label">Loading…</div>;
+  if (!o) return <Spinner size="small" />;
   return (
     <div className="link-choices">
       <button type="button" className="menu-item" disabled={!o.linked} onClick={() => void link(null)}>Unlink</button>

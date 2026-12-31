@@ -2,6 +2,7 @@
 // speech cue without a character from the take and has its words written into the cue; a take for an existing cue is only
 // added to it. Recording from the timeline runs the playhead along. Every recording ends with the review dialog, to trim
 // the take (2026-12-02; before, only one started from the timeline).
+import { holdUpdates } from './updates.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { api, uploadFile } from './api.ts';
@@ -135,6 +136,7 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
 }) {
   const mic = useRef<MicRecorder | null>(null);
   const take = useRef<Take | null>(null);
+  useEffect(() => holdUpdates(), []);
   const [phase, setPhase] = useState<Phase>('opening');
   const [ms, setMs] = useState(0);
   const [message, setMessage] = useState('');

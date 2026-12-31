@@ -1,10 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import './styles.css';
-import { watchForNewBuild } from './devReload.ts';
 
 createRoot(document.getElementById('root')!).render(<App />);
-watchForNewBuild();
 
 // Service worker: lets Chrome install the app (desktop and Android). Skipped in the dev server.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

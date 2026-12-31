@@ -1,5 +1,6 @@
 // "Generate audio…" (Bible, decision log 2026-11-20): from text (speech with the character's voice, a sound effect or
 // music from the cue's text) or from a take (the voice changer). The result becomes the cue's next take, chosen.
+import { Spinner } from './Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import type { Character, Cue, SegmentContent } from './types.ts';
@@ -137,7 +138,7 @@ function SfxDialog({ cue, onContent, onClose }: { cue: Cue; onContent: (c: Segme
   const [note, setNote] = useState('');
   const n = useRef(0), costs = useVoiceCosts();
   useEffect(() => { api<SfxSettings>('GET', `/api/cues/${cue.id}/sfx`).then(setS).catch((e) => setError(errorText(e))); }, [cue.id]);
-  if (!s) return error ? <Message text={error} onClose={onClose} /> : <Dialog title="Generate a sound effect" onClose={onClose}><p className="muted">Loading…</p></Dialog>;
+  if (!s) return error ? <Message text={error} onClose={onClose} /> : <Dialog title="Generate a sound effect" onClose={onClose}><Spinner /></Dialog>;
   const set = (p: Partial<SfxSettings>) => setS({ ...s, ...p });
   const body = { prompt: s.prompt, durationMs: s.durationMs, loop: s.loop, promptInfluence: s.promptInfluence, model: s.model };
   const run = async (kind: 'gen' | 'keep' | 'save', fn: () => Promise<void>) => { setBusy(kind); setError(''); setNote(''); try { await fn(); } catch (e) { setError(errorText(e)); } setBusy(''); };

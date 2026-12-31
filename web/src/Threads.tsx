@@ -1,4 +1,5 @@
 // Right panel, Assistants: the shared threads (Bible, decision log 2026-12-25). Their list, a thread, and starting one.
+import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
@@ -172,7 +173,7 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
   };
   const events = useMemo(() => (page?.made ?? []).map((m) => ({ ...m, event: true as const })), [page?.made]);
   if (gone) return <div className="panel-body"><p className="muted">{gone}</p><button type="button" onClick={onBack}>Back</button></div>;
-  if (!page) return <div className="panel-body"><Message text={error} onClose={onBack} />{!online ? <><OfflineNote /><p className="muted small">This thread was not loaded before.</p><button type="button" onClick={onBack}>Back</button></> : !error && <p className="muted small">Loading…</p>}</div>;
+  if (!page) return <div className="panel-body"><Message text={error} onClose={onBack} />{!online ? <><OfflineNote /><p className="muted small">This thread was not loaded before.</p><button type="button" onClick={onBack}>Back</button></> : !error && <Spinner />}</div>;
   const t = page.thread, lead = assistants.find((a) => a.id === t.leadId), spent = spentOn(page.messages), from = t.from;
   const canStop = (m: MessageView) => page.canRemoveAll || page.canSetUp || page.messages.find((x) => x.id === m.promptId)?.userId === meId;
   const canRemove = (m: MessageView) => page.canRemoveAll || (m.kind === 'user' ? m.userId : page.messages.find((x) => x.id === m.promptId)?.userId) === meId;

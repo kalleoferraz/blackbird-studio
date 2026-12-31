@@ -14,6 +14,8 @@ import { EditionCtx, chooseEdition, chosenEdition, editionParam } from './editio
 import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
+import { holdUpdates } from './updates.ts';
+import { Spinner } from './Spinner.tsx';
 import { useSceneImport } from './ImportScene.tsx';
 import { foldKey } from '../../src/shared/documents.ts';
 import { ScriptColumn } from './ScriptColumn.tsx';
@@ -550,6 +552,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   useLayoutEffect(() => { playbacks.setHoldScene(!autoNext); }, [playbacks, autoNext]);
   const [editingN, setEditingN] = useState(0);
   const editing = editingN > 0;
+  useEffect(() => (editingN > 0 ? holdUpdates() : undefined), [editingN > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const setEditing = useCallback((on: boolean) => setEditingN((n) => Math.max(0, n + (on ? 1 : -1))), []);
   const contentRef = useRef(content); contentRef.current = content;
   const playbackNow = useRef(playback); playbackNow.current = playback;
@@ -752,7 +755,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const rearrange = (next: Views) => { if (next.active === viewsRef.current.active) setViews(next); else switchTo(next.active, next); };
 
   if (error && !project) return <Message text={error} onClose={() => go('/')} />;
-  if (!project || !story) return <div className="center muted">Loading…</div>;
+  if (!project || !story) return <Spinner size="page" />;
   const transport = !covered; // the timeline belongs to a script view; the bar stays while a document is in front
 
   return (

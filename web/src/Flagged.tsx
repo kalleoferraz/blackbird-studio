@@ -1,3 +1,4 @@
+import { Spinner } from './Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { REVIEWS, REVIEW_LABEL, type Review } from '../../src/shared/review.ts';
 import { api } from './api.ts';
@@ -31,7 +32,7 @@ export function FlaggedPanel({ editionId, characters, story, onOpenCue }: { edit
     return () => { live = false; };
   }, [editionId, story]);
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  if (!cues) return <div className="panel-body"><p className="muted small">Loading…</p></div>;
+  if (!cues) return <div className="panel-body"><Spinner /></div>;
   if (!cues.length) return <div className="panel-body"><p className="muted">Nothing flagged in this edition.</p></div>;
 
   const chapters: Group<Group<Group<never>>>[] = [];

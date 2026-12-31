@@ -1,5 +1,6 @@
 // Right panel, Assistants (Bible, decision log 2026-12-25): the project's AI assistants, their settings for the owner, and
 // the private chat each person has with each of them.
+import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Choice } from '../../src/shared/contextTree.ts';
 import { llmProviderName } from '../../src/shared/llm.ts';
@@ -73,7 +74,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
     <div className="panel-body ai-list">
       <Message text={error} onClose={() => setError('')} />
       <OfflineNote />
-      {!view && !error && online && <p className="muted small">Loading…</p>}
+      {!view && !error && online && <Spinner />}
       {view?.owner && <div className="ai-actions">
         <RoundButton title="Prompts for all assistants" off={!online} onClick={() => setDialog('prompts')}><PromptsIcon /></RoundButton>
         <RoundButton title="AI costs and monthly limit" off={!online} onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>

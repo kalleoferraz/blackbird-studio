@@ -1,6 +1,7 @@
 import { EyeClosedIcon, EyeOpenIcon } from './icons.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type RefObject, type InputHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
+import { holdUpdates } from './updates.ts';
 import { PALETTE } from '../../src/shared/palette.ts';
 
 export type MenuItem =
@@ -190,6 +191,7 @@ const openDialogs: object[] = [];
 export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   // With one dialog over another (an error over a form), Escape closes only the one on top.
   const me = useRef({});
+  useEffect(() => holdUpdates(), []); // a new version of the app waits until the dialog is closed
   useEffect(() => { const it = me.current; openDialogs.push(it); return () => { openDialogs.splice(openDialogs.indexOf(it), 1); }; }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

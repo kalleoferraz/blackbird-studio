@@ -1,4 +1,5 @@
 // The Trash: deleted files wait here, the last section of the Library, and are erased after the time chosen for the project.
+import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.ts';
 import { formatBytes, formatDateTime, formatDuration } from './format.ts';
@@ -45,7 +46,7 @@ export function useTrash(projectId: string, enabled: boolean, onError: (m: strin
 export function TrashPanel({ projectId, trash, onRestored }: { projectId: string; trash: ReturnType<typeof useTrash>; onRestored: () => void }) {
   const [erase, setErase] = useState<TrashItem | 'all' | null>(null);
   const { list, run } = trash;
-  if (!list) return <p className="muted small">Loading…</p>;
+  if (!list) return <Spinner />;
   const restore = async (f: TrashItem) => {
     if (!(await run('POST', `/api/trash/${f.id}/restore`))) return;
     window.dispatchEvent(new Event(LIBRARY_CHANGED));

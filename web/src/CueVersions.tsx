@@ -1,4 +1,5 @@
 // The versions of a cue's text in its menu, removing cues (to be put back, or for good), and putting them back (Bible, decision log 2026-12-26).
+import { Spinner } from './Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { CueVersionView, RemovedCueView } from '../../src/server/cue-versions.ts';
 import { grouped, wordDiff } from '../../src/shared/wording.ts';
@@ -17,7 +18,7 @@ export function CueVersions({ cueId, onPick }: { cueId: string; onPick: (text: s
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => { void api<{ versions: CueVersionView[] }>('GET', `/api/cues/${cueId}/versions`).then((r) => setList(r.versions), (e) => setError(errorText(e))); }, [cueId]);
   if (error) return <div className="cue-versions"><p className="muted small">{error}</p></div>;
-  if (!list) return <div className="cue-versions"><p className="muted small">Loading…</p></div>;
+  if (!list) return <div className="cue-versions"><Spinner size="small" /></div>;
   if (!list.length) return <div className="cue-versions"><p className="muted small">This cue has no text yet.</p></div>;
   const now = list.find((v) => v.current)?.text ?? '';
   const row = (v: CueVersionView) => {

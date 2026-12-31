@@ -242,8 +242,8 @@ textarea.cue-text { resize: none; overflow: hidden; padding: 0; background: tran
 .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; color: var(--text); }
 .brand .logo { width: 28px; height: 28px; flex: none; }
 .card.narrow h1.brand { display: flex; flex-direction: column; justify-content: center; gap: 14px; margin-top: 8px; font-size: 1.5rem; text-align: center; }
-.card.narrow h1.brand .logo { width: 160px; height: 160px; }
-@media (max-height: 640px) { .card.narrow h1.brand { gap: 8px; } .card.narrow h1.brand .logo { width: 96px; height: 96px; } }
+.card.narrow h1.brand :is(.logo, .sp-badge) { width: 160px; height: 160px; }
+@media (max-height: 640px) { .card.narrow h1.brand { gap: 8px; } .card.narrow h1.brand :is(.logo, .sp-badge) { width: 96px; height: 96px; } }
 .copy-row { display: flex; align-items: center; gap: 10px; }
 .copy-btn { display: inline-flex; align-items: center; gap: 6px; }
 .copy-btn svg { width: 15px; height: 15px; } .copy-hint { display: inline-flex; align-items: center; gap: 6px; } .copy-hint > span { display: inline-flex; } .copy-hint code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85em; padding: 1px 6px; border-radius: 4px; background: var(--line); } .copy-hint svg { width: 15px; height: 15px; }
@@ -379,7 +379,7 @@ textarea.cue-text { cursor: text; }
 /* ---- audio files in the library ---- */
 .lib-status.working { color: var(--primary); }
 .lib-status.failed { color: #e5675f; }
-.spinner { display: inline-block; width: 9px; height: 9px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: spin .8s linear infinite; }
+.encoding-spinner { display: inline-block; width: 9px; height: 9px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Audio piece picker */
@@ -1679,3 +1679,17 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 .imp-left { margin-right: auto; align-self: center; }
 .imp-bar-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; } .imp-bar { margin-bottom: 14px; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .imp-list li { flex-wrap: wrap; } .imp-who { flex: 1 0 100%; } }
+
+/* The blackbird spinner (Spinner.tsx): sizes come from --sp. It appears a moment late, so that what loads at once does not flash. */
+.spinner { display: flex; align-items: center; justify-content: center; gap: 10px; animation: sp-in .2s .15s both; } .sp-page { height: 100%; min-height: 50vh; } .sp-panel { padding: 28px 0; } .sp-small { justify-content: flex-start; padding: 5px 10px; }
+.sp-badge { position: relative; flex: none; width: var(--sp); height: var(--sp); } .sp-badge img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sp-ring { position: absolute; inset: 5.6%; animation: sp-turn 1.5s linear infinite; }
+.sp-ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(#261D1F 0 22%, #E55A06 52%, #EF9B0B 78%, #FFD43C 97% 100%); -webkit-mask: radial-gradient(closest-side, transparent 87.6%, #000 88.2% 99.4%, transparent 100%); mask: radial-gradient(closest-side, transparent 87.6%, #000 88.2% 99.4%, transparent 100%); }
+.sp-ring::after { content: ""; position: absolute; left: 50%; top: 3.1%; width: 5.9%; height: 5.9%; border-radius: 50%; background: #FFD43C; transform: translate(-50%, -50%); }
+@keyframes sp-turn { to { transform: rotate(360deg); } } @keyframes sp-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sp-ring { animation-duration: 6s; } }
+/* A new version of the app (UpdateWatch.tsx) */
+.updating { position: fixed; inset: 0; z-index: 10000; display: grid; place-content: center; justify-items: center; gap: 34px; background: color-mix(in srgb, var(--bg) 68%, transparent); backdrop-filter: blur(3px); outline: 0; animation: sp-in .25s both; }
+.updating .sp-page, .brand .sp-page { height: auto; min-height: 0; animation: none; } .updating p { margin: 0; padding: 0 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; font-size: 21px; } .updating p.late { font-size: 15px; color: var(--muted); }
+.updating code { font: 600 18px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 4px 10px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); } .updating code.new { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, var(--line)); }
+.update-note { position: fixed; z-index: 9999; top: 58px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--primary); color: var(--text); font-size: 13px; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .5); }

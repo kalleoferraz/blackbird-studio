@@ -1,3 +1,4 @@
+import { Spinner } from './Spinner.tsx';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { asUploadable, needsConversion } from './audioConvert.ts';
@@ -280,7 +281,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
                     {file.pointer && <svg className="pointer-mark" viewBox="0 0 12 12" width="11" height="11" aria-label="Points to a file of an earlier edition"><path d="M3 9.5 9 3.5M5 3.5h4v4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>}</span>
                   <span className="grow"><span className="lib-name">{file.name}</span>
                     <span className="muted small lib-meta">{formatBytes(file.size)}{file.width ? ` · ${file.width}×${file.height}` : ''}{file.durationMs ? ` · ${formatDuration(file.durationMs)}` : ''}{file.usage?.length ? ` · ${file.usage.join(', ')}` : ''}
-                    {(file.status === 'pending' || file.status === 'processing') && <span className="lib-status working"> · <span className="spinner" aria-hidden /> {file.format === 'wav' ? 'making the MP3…' : 'preparing…'}</span>}
+                    {(file.status === 'pending' || file.status === 'processing') && <span className="lib-status working"> · <span className="encoding-spinner" aria-hidden /> {file.format === 'wav' ? 'making the MP3…' : 'preparing…'}</span>}
                     {file.status === 'failed' && <span className="lib-status failed" title={file.error ?? ''}> · encoding failed</span>}</span></span>
                 </button>
                 <MenuButton className="more show" title="File" items={[
@@ -294,7 +295,7 @@ export function LibraryPanel({ focus, onFocused, projectId, readOnly, onError, o
                   ...(readOnly ? [] : ['sep' as const, { label: 'Move to Trash…', danger: true, disabled: !!file.usage?.length, hint: file.usage?.length ? 'in use' : undefined, onClick: () => setRemoveFile(file) }]),
                 ]}>⋯</MenuButton>
               </div>))}
-          </>) : <div className="muted small" style={{ paddingLeft: (depth + 1) * 14 + 30 }}>Loading…</div>)}
+          </>) : <div style={{ paddingLeft: (depth + 1) * 14 + 20 }}><Spinner size="small" px={22} /></div>)}
       </div>
     );
   };

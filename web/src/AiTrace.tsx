@@ -1,4 +1,5 @@
 // What was sent for an answer and what came back, for developing the prompts (not in the live app; the project's owner alone).
+import { Spinner } from './Spinner.tsx';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { InputGuess, OutputCost, TraceView } from '../../src/server/trace.ts';
 import { formatMoney } from '../../src/shared/llm.ts';
@@ -77,7 +78,7 @@ export function TraceDialog({ messageId, name, side, onSide, onClose }: { messag
         <span className="grow" />{pick(!json, 'Readable', () => setJson(false))}{pick(json, 'JSON', () => setJson(true))}</div>
       <div className="trace-body" key={`${side}${json}`}>
         <Message text={error} onClose={() => { if (t) setError(''); else onClose(); }} />
-        {!t && !error && <p className="muted">Loading…</p>}
+        {!t && !error && <Spinner />}
         {t && (side === 'request' ? json ? <InputJson t={t} text={text} /> : <Input t={t} /> : json ? <pre className="trace-json">{text}</pre> : <Value v={answer} />)}
       </div>
       {t && <Sums t={t} side={side} />}

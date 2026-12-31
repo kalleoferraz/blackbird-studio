@@ -1,3 +1,4 @@
+import { Spinner } from './Spinner.tsx';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, api, assetUrl, uploadFile } from './api.ts';
 import { asUploadable, needsConversion } from './audioConvert.ts';
@@ -258,7 +259,7 @@ export function DocumentView({ viewId, projectId, docId, active, hotkeys, style,
     else window.open(href, '_blank', 'noopener');
   };
 
-  if (!doc) return <main data-view-id={viewId} className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}><p className="muted">{error ? 'This document could not be loaded.' : 'Loading…'}</p><Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
+  if (!doc) return <main data-view-id={viewId} className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>{error ? <p className="muted">This document could not be loaded.</p> : <Spinner size="page" />}<Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
 
   return (
     <main data-view-id={viewId} className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
@@ -315,7 +316,7 @@ export function DocumentView({ viewId, projectId, docId, active, hotkeys, style,
           onDropCapture={(e) => { const f = [...e.dataTransfer.files]; if (f.length) { e.preventDefault(); e.stopPropagation(); void addFiles(f); } }}
           onPasteCapture={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); e.stopPropagation(); void addFiles(f); } }}>
           {mode === 'formatted'
-            ? <Suspense fallback={<p className="muted">Loading the editor…</p>}>
+            ? <Suspense fallback={<Spinner />}>
               <DocEditor key={load} projectId={projectId} initial={draft} readOnly={readOnly} onChange={setDraft} handle={editor} />
             </Suspense>
             : <textarea ref={area} className="doc-markdown" value={draft} readOnly={readOnly} spellCheck onChange={(e) => setDraft(e.target.value)} aria-label="Markdown" />}

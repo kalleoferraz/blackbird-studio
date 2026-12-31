@@ -1,3 +1,4 @@
+import { Spinner } from './Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api, uploadFile } from './api.ts';
 import { formatBytes } from './format.ts';
@@ -94,7 +95,7 @@ export function RestoreLibrary({ projectId, zip, title = 'Update assets only', o
     <Dialog title={title} wide={stage === 'choose'} onClose={finished ? onClose : () => undefined}>
       <p className="muted small">{zip.name}</p>
       <Message text={fatal} onClose={onClose} />
-      {stage === 'scan' && !fatal && <p>Reading the zip…</p>}
+      {stage === 'scan' && !fatal && <Spinner size="small" text="Reading the zip…" />}
       {stage === 'choose' && <>
         <p>{existing.length === 1 ? 'This file is' : `These ${existing.length} files are`} already in the library. Keep the version that is here, or replace it with the one from the zip? A replaced audio file gets a new waveform, and the cues that play it get the task “Check if new audio is fitting”.</p>
         <div className="row"><button onClick={() => setAll('keep')}>Keep all</button><button onClick={() => setAll('replace')}>Replace all</button></div>
