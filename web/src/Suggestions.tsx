@@ -1,4 +1,5 @@
-// The changes an assistant suggests, in its balloon under its words: what would change, why, and accepting or rejecting it. In a private
+// The changes an assistant suggests, in its balloon under its words: a list with the state and the reason of each; one that
+// is clicked expands to what would change, and accepting or rejecting it. In a private
 // chat nothing can be accepted: a suggestion is taken to a shared thread.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { MessageView } from '../../src/server/prompts.ts';
@@ -6,6 +7,7 @@ import { REJECTION_LABEL, REJECTION_MAX, needsOf, withoutCodes, type Needs, type
 import type { OpenPart, Refs } from './aiParts.tsx';
 import { api } from './api.ts';
 import { useAi } from './aiThreads.tsx';
+import { SuggestionIcon } from './icons.tsx';
 import { needsOnline, useOnline } from './offline/status.ts';
 import { useNav } from './playback.ts';
 import { undoGroup } from './undo/history.ts';
@@ -13,6 +15,7 @@ import { errorText } from './ui.tsx';
 
 const PART: Record<string, string> = { chapter: 'chapter', segment: 'segment', scene: 'scene', cue: 'cue', note: 'note', comment: 'comment', task: 'task', speech: 'cue', sfx: 'sound cue', music: 'music cue', lyrics: 'lyrics cue' };
 const KIND: Record<string, string> = { speech: 'Speech', sfx: 'SFX', music: 'Music', lyrics: 'Lyrics' };
+const STATE = { open: 'Open', applying: 'Being made', accepted: 'Accepted', rejected: 'Rejected', invalid: 'Cannot be made' };
 const NO = <span className="ai-no-x" aria-hidden="true">{'✖\uFE0E'}</span>;
 export const openOnes = (m: Pick<MessageView, 'suggestions'>) => m.suggestions.filter((s) => s.state === 'open');
 
@@ -36,10 +39,19 @@ export function Suggestions({ m, aim, refs, can, people, onOpenPart, onDone, onT
   const [busy, setBusy] = useState<number | 'all' | null>(null);
   const [rejecting, setRejecting] = useState<number | 'all' | null>(null);
   const [opened, setOpened] = useState(false);
+  const [expanded, setExpanded] = useState<number[]>([]); // the suggestions shown whole, rather than as a line of the list
+  const list = useRef<HTMLElement>(null), refocus = useRef<number | null>(null);
+  const expand = (no: number) => setExpanded((x) => (x.includes(no) ? x : [...x, no]));
+  const flip = (no: number) => { refocus.current = no; if (rejecting === no) setRejecting(null); setExpanded((x) => (x.includes(no) ? x.filter((y) => y !== no) : [...x, no])); };
+  useLayoutEffect(() => { // the button that was pressed is gone: the focus goes to the one in its place
+    if (refocus.current === null) return;
+    list.current?.querySelector<HTMLElement>(`[data-no="${refocus.current}"].ai-sug-line, [data-no="${refocus.current}"] .ai-sug-less`)?.focus({ preventScroll: true });
+    refocus.current = null;
+  }, [expanded]);
   const [error, setError] = useState<{ no: number; text: string } | null>(null);
   const nav = useNav();
   const about = (s: Suggestion) => aim !== undefined && (typeof aim === 'number' ? s.no === aim : [s.link, s.beside, s.created ?? ''].some((x) => x.endsWith(`${aim}]`)));
-  useLayoutEffect(() => { if (m.suggestions.some(about)) setOpened(true); }, [aim]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { const those = m.suggestions.filter(about); if (those.length) { setOpened(true); those.forEach((s) => expand(s.no)); } }, [aim]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The script goes to the cue a suggestion is about, unless it is there. */
   const focus = (s: Suggestion) => {
     const p = refs[(s.action === 'add' ? s.created ?? s.beside : s.link).slice(1, -1)];
@@ -61,6 +73,8 @@ export function Suggestions({ m, aim, refs, can, people, onOpenPart, onDone, onT
   const place = (s: Suggestion): ReactNode => (s.place === 'none' || !s.beside ? s.part === 'chapter' ? ' at the end' : null : <> {s.part === 'note' ? 'on' : s.place === 'in' ? 'at the end of' : s.place} {name(s.beside)}</>);
   const head = (s: Suggestion): ReactNode => s.action === 'add' ? <>Add a {PART[s.type] ?? PART[s.part]}{place(s)}</>
     : s.action === 'edit' ? <>Change the {s.property === 'title' && s.part === 'scene' ? 'title' : s.property} of {name(s.link)}</> : s.action === 'move' ? <>Move {name(s.link)}{place(s)}</> : <>Remove {name(s.link)}</>;
+  /** For the list, when the assistant gave no reason. */
+  const brief = (s: Suggestion) => { const part = PART[s.type] ?? PART[s.part] ?? 'part'; return s.action === 'add' ? `Add a ${part}` : s.action === 'edit' ? `Change the ${s.property} of a ${part}` : s.action === 'move' ? `Move a ${part}` : `Remove a ${part}`; };
   const shown = (s: Suggestion, v: string) => (s.property === 'type' ? KIND[v] ?? v : v);
   const by = (s: Suggestion) => (s.by && people?.[s.by] ? ` by ${people[s.by]}` : '');
   const allowed = (s: Suggestion) => !!can?.[needsOf(s)], open = openOnes(m), mine = open.filter(allowed);
@@ -69,7 +83,7 @@ export function Suggestions({ m, aim, refs, can, people, onOpenPart, onDone, onT
     if (what === 'accept' && list.length === 1) { if (list[0]!.action === 'add') setAdded(list[0]!.no); else if (list[0]!.action !== 'remove') focus(list[0]!); }
     const group = list.length > 1 ? undoGroup('Accepted suggestions') : undefined;
     let at = list[0]!.no;
-    try { for (const s of list) { at = s.no; await api('POST', `/api/ai-messages/${m.id}/suggestions/${s.no}/${what}`, what === 'reject' ? { reason } : {}, group); } } catch (e) { setError({ no: at, text: errorText(e) }); }
+    try { for (const s of list) { at = s.no; await api('POST', `/api/ai-messages/${m.id}/suggestions/${s.no}/${what}`, what === 'reject' ? { reason } : {}, group); } } catch (e) { setError({ no: at, text: errorText(e) }); expand(at); }
     if (what === 'accept') ai.changed();
     await onDone?.();
     ai.reload();
@@ -77,16 +91,21 @@ export function Suggestions({ m, aim, refs, can, people, onOpenPart, onDone, onT
     setBusy(null);
   };
   return (
-    <section className="ai-suggestions" aria-label="Suggested changes">
+    <section ref={list} className="ai-suggestions" aria-label="Suggested changes">
       <header className="small">
         <button type="button" className="ai-fold" aria-expanded={opened} onClick={() => setOpened(!opened)}><span className="ai-caret" aria-hidden="true">›</span><b>{m.suggestions.length === 1 ? '1 suggestion' : `${m.suggestions.length} suggestions`}</b>
           {open.length < m.suggestions.length && <span className="muted">{open.length ? `${open.length} open` : 'all decided'}</span>}</button>
         {opened && (onTake ? open.length > 1 && <button type="button" {...needsOnline(online)} onClick={() => onTake()}>Take all to a thread</button>
           : mine.length > 1 && rejecting !== 'all' && <span><button type="button" disabled={!!busy || !online} onClick={() => setRejecting('all')}>Reject all</button><button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send(mine, 'accept', 'all')}>{busy === 'all' ? 'Working…' : 'Accept all'}</button></span>)}</header>
       {opened && rejecting === 'all' && <RejectRow what={`all ${mine.length} open suggestions`} busy={busy === 'all'} online={online} onBack={() => setRejecting(null)} onClose={() => setRejecting(null)} onReject={(why) => void send(mine, 'reject', 'all', why)} />}
-      {opened && m.suggestions.map((s) => (
-        <article key={s.no} className={`ai-suggestion ${s.state}${about(s) ? ' aimed' : ''}`}>
-          <div className="ai-suggestion-head"><span className="muted ai-num">{s.no}</span><span>{head(s)}</span></div>
+      {opened && m.suggestions.map((s) => !expanded.includes(s.no) ? (
+        <button key={s.no} type="button" data-no={s.no} className={`ai-sug-line ${s.state}`} aria-expanded={false} title={`Suggestion ${s.no}: ${STATE[s.state].toLowerCase()}. Click to expand`} onClick={() => flip(s.no)}>
+          <span role="img" aria-label={STATE[s.state]}><SuggestionIcon state={s.state === 'accepted' ? 'accepted' : s.state === 'rejected' || s.state === 'invalid' ? 'rejected' : 'open'} /></span>
+          <span className="ai-sug-why">{withoutCodes(s.reason) || brief(s)}</span></button>
+      ) : (
+        <article key={s.no} data-no={s.no} className={`ai-suggestion ${s.state}${about(s) ? ' aimed' : ''}`}>
+          <div className="ai-suggestion-head"><span className="muted ai-num">{s.no}</span><span>{head(s)}</span>
+            <button type="button" className="ai-sug-less" aria-expanded title="Contract" aria-label={`Contract suggestion ${s.no}`} onClick={() => flip(s.no)}><span className="ai-caret" aria-hidden="true">›</span></button></div>
           {s.reason && <p>{withoutCodes(s.reason)}</p>}
           {s.action === 'edit' && s.was !== null && <del>{shown(s, s.was) || '(empty)'}</del>}
           {(s.action === 'add' || s.action === 'edit') && <ins>{s.character && <b>{s.character}: </b>}{shown(s, s.value) || (s.part === 'scene' ? '(without a title)' : '(empty)')}</ins>}

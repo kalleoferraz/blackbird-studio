@@ -1586,6 +1586,12 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 /* In a narrow balloon the buttons go to a line of their own, and the title stays whole. */
 .ai-suggestions > header { flex-wrap: wrap; } .ai-suggestions > header > .ai-fold { flex: 1 0 auto; white-space: nowrap; } .ai-suggestions > header > :not(.ai-fold) { margin-left: auto; }
 .ai-suggestions button:not(.ai-ref):not(.ai-fold) { min-height: 0; padding: 3px 10px; font-size: .92em; }
+/* A suggestion as a line of the list: its state and its reason. Expanded, the arrow at its corner contracts it. */
+.ai-suggestions button.ai-sug-line:not(.ai-ref):not(.ai-fold) { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 6px 9px; border: 1px solid transparent; border-radius: 6px; background: var(--panel); color: inherit; font: inherit; line-height: 1.45; text-align: left; overflow-wrap: anywhere; }
+.ai-suggestions button.ai-sug-line:not(.ai-ref):not(.ai-fold):hover { border-color: var(--primary); }
+.ai-sug-line > span:first-child { flex: none; display: flex; color: var(--muted); } .ai-sug-line svg { width: 20px; height: 20px; } .ai-sug-line .ai-sug-why { flex: 1; min-width: 0; }
+.ai-sug-line:is(.rejected, .invalid) .ai-sug-why { color: var(--muted); } .ai-sug-line.rejected .ai-sug-why { text-decoration: line-through; }
+.ai-suggestions button.ai-sug-less:not(.ai-ref):not(.ai-fold) { flex: none; align-self: flex-start; display: grid; place-items: center; width: 26px; height: 26px; margin: -3px -6px 0 auto; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 1em; } .ai-suggestions button.ai-sug-less:not(.ai-ref):not(.ai-fold):hover { background: var(--line); } .ai-sug-less .ai-caret { transform: rotate(-90deg); }
 .ai-suggestion { display: grid; gap: 5px; padding: 8px 11px; border: 1px solid var(--line); border-left: 3px solid var(--primary); border-radius: 6px; background: var(--panel); overflow-wrap: anywhere; line-height: 1.45; } .ai-suggestion.accepted { border-left-color: var(--green); } .ai-suggestion.rejected, .ai-suggestion.invalid { border-left-color: var(--line); }
 .ai-suggestion.rejected > :not(.ai-suggestion-foot) { opacity: .6; }
 .ai-suggestion p { margin: 0; } .ai-suggestion-head { display: flex; gap: 8px; align-items: baseline; } .ai-suggestion del, .ai-suggestion ins { white-space: pre-wrap; text-decoration: none; padding: 3px 8px; border-radius: 5px; }
