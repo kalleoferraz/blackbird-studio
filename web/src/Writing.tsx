@@ -1,7 +1,7 @@
 import { CueMark, useAi } from './aiThreads.tsx';
 import { REVIEW_LABEL, stronger, type Review } from '../../src/shared/review.ts';
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
-import { ExportIcon, ImportIcon, SplitIcon } from './icons.tsx';
+import { ExportIcon, ImportIcon, SplitIcon, TypeIcon } from './icons.tsx';
 import type { ImportItems } from './ImportScene.tsx';
 import { MIN_CUT_MS, canCutAt, cutMsForText, splitBody } from './cueCut.ts';
 import { ReviewIcon } from './ReviewExport.tsx';
@@ -46,16 +46,6 @@ interface Props {
   onOpenCharacter?: (c: Character) => void;
 }
 
-/** Simple monochrome type icons: a mouth for speech, a waveform for sfx, a note for music. */
-function TypeIcon({ type }: { type: CueType }) {
-  return (
-    <svg className="type-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {type === 'speech' && <><path d="M1.800 8c2.200-2.800 4.200-3.300 6.200-1.800 2-1.500 4-1 6.200 1.800-2.200 3.200-4.200 4-6.200 4S4 11.200 1.800 8Z" /><path d="M2 8h12" /></>}
-      {type === 'sfx' && <path d="M2 7v2M4.500 5v6M7 2.500v11M9.500 4.500v7M12 6v4M14 7.500v1" />}
-      {type === 'music' && <><path d="M6.200 12V3.500L13 2v8.500" /><circle cx="4.600" cy="12" r="1.700" /><circle cx="11.400" cy="10.500" r="1.700" /></>}
-    </svg>
-  );
-}
 /** What made a take, for the shape of the audio icon: recorded (a microphone), generated (a speaker with a star); any other audio (uploaded, chosen in the library) is the plain speaker. */
 export type TakeShape = 'recorded' | 'generated';
 export const takeShape = (origin: string | null | undefined): TakeShape | undefined =>

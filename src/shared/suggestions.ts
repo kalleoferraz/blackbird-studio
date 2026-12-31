@@ -27,7 +27,7 @@ export interface Suggestion {
   /** The name other suggestions of this answer use for what this one adds. */
   newCode: string;
   reason: string;
-  /** What stood there when the assistant read it: an edit is refused when it changed since. */
+  /** What stood there when the assistant read it: an edit is refused when it changed since. Of what is moved or removed, its title or text. */
   was: string | null;
   state: 'open' | 'applying' | 'accepted' | 'rejected' | 'invalid';
   /** Why it cannot be accepted. */
@@ -47,3 +47,14 @@ export const withoutCodes = (text: string): string => text
 export type Needs = 'text' | 'script' | 'notes';
 export const needsOf = (s: Pick<Suggestion, 'action' | 'part' | 'property'>): Needs =>
   s.part === 'note' ? 'notes' : s.action === 'edit' && ((s.part === 'cue' && s.property === 'text') || s.part === 'chapter' || s.part === 'segment') ? 'text' : 'script';
+
+/**
+ * How each suggestion of a talk is called: numbered per assistant, from 1. `no`, which counts through the whole talk, stays its key.
+ * By that count, not by place, so that an answer tried again later never renumbers what came after it.
+ */
+export function ownNumbers(messages: readonly { id: string; assistantId: string | null; suggestions?: readonly Suggestion[] | null }[]): (messageId: string, no: number) => number {
+  const all = messages.flatMap((m, i) => (m.suggestions ?? []).map((s) => ({ key: `${m.id}:${s.no}`, who: m.assistantId, no: s.no, i }))).sort((a, b) => a.no - b.no || a.i - b.i);
+  const last = new Map<string | null, number>(), out = new Map<string, number>();
+  for (const s of all) { const n = (last.get(s.who) ?? 0) + 1; last.set(s.who, n); out.set(s.key, n); }
+  return (messageId, no) => out.get(`${messageId}:${no}`) ?? no;
+}

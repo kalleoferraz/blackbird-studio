@@ -159,8 +159,8 @@ describe('suggestions', () => {
     assert.ok(JSON.stringify((await p.call('ann', 'GET', `/api/projects/${book}/notes`)).body).includes('Gravar no porto?'));
     says({ action: 'remove', part: 'segment', code: code(story.chapters[1].segments[0].id) });
     const gone = await ask();
-    assert.ok(JSON.stringify(asked.at(-1)!.turns).includes('Author 1 rejected suggestion 2. Reason for rejection: Perde o ritmo.'));
-    assert.match((asked.at(-1)!.turns[0] as any).text, /<decisions>\nAuthor 1 accepted suggestion 3\. It is now \[\w{6}\]\./);
+    assert.ok(JSON.stringify(asked.at(-1)!.turns).includes('Author 1 rejected suggestion 2 of Quill. Reason for rejection: Perde o ritmo.'));
+    assert.match((asked.at(-1)!.turns[0] as any).text, /<decisions>\nAuthor 1 accepted suggestion 3 of Quill\. It is now \[\w{6}\]\./);
     assert.equal((await decide('ann', gone.id, gone.suggestions[0].no)).status, 200);
     assert.equal((await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[1].segments.length, 1);
   });
@@ -231,6 +231,7 @@ describe('suggestions', () => {
     assert.equal((await decide('ann', r.id, r.suggestions[0].no)).status, 200);
     assert.deepEqual(await of(added), ['remove', 'accepted', r.id, r.suggestions[0].no]);
     assert.match((await p.call('ann', 'GET', `/api/ai-threads/${thread}`)).body.refs[made].name, /^SFX: Mar/);
+    assert.deepEqual((await p.call('ann', 'GET', `/api/ai-threads/${thread}`)).body.refs[made].cue, { type: 'sfx', lyrics: false, characterId: null, who: null, text: 'Mar.' });
     await p.call('ann', 'DELETE', `/api/segments/${segment}/removed-cues/${added}`);
   });
 });

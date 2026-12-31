@@ -10,7 +10,7 @@ import { CharacterNoteIcons, useNotes } from './notesContext.tsx';
 import type { Edition, Character, LibListing, NoteFocus, NoteItem, NoteRequest, Story } from './types.ts';
 import { CHARACTER_DRAG, ColourPicker, Confirm, Dialog, errorText, useLocalState, Message } from './ui.tsx';
 import { nextColour } from '../../src/shared/palette.ts';
-import { Initials } from './characterArt.tsx';
+import { CastContext, Initials } from './characterArt.tsx';
 import { CharacterVoice } from './CharacterVoice.tsx';
 import { usePerms } from './permissions.tsx';
 import { FlagIcon, FlaggedPanel } from './Flagged.tsx';
@@ -247,7 +247,7 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
         </div>)}
       <PanelTabs tabs={tabs} current={tab} onPick={(id) => { setTab(id); if (id === 'characters' && editor) onCloseEditor(); }}
         before={onFold && <button type="button" className="fold" aria-label="Collapse the right panel" title="Collapse" onClick={() => onFold(true)}><ChevronIcon right /></button>} />
-      {tab === 'assistants' && !folded && <AssistantsPanel projectId={projectId} meId={meId} story={story} edition={edition ?? null} onOpenPart={onOpenPart} onIntegrations={onIntegrations} />}
+      {tab === 'assistants' && !folded && <CastContext.Provider value={allCharacters}><AssistantsPanel projectId={projectId} meId={meId} story={story} edition={edition ?? null} onOpenPart={onOpenPart} onIntegrations={onIntegrations} /></CastContext.Provider>}
       {tab === 'flagged' && <FlaggedPanel editionId={edition?.id ?? null} characters={allCharacters} story={story} onOpenCue={(c) => onOpenCue(c as FileCue)} />}
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}
         request={noteRequest} onChanged={onNotesChanged} onError={onError} />}

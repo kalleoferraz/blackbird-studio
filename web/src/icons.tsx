@@ -1,5 +1,6 @@
 // Flat one-colour icons, drawn in the quill's manner.
 import type { ReactNode } from 'react';
+import type { CueType } from './types.ts';
 
 /** The sign of a script view: a quill and the line it writes, gray, or for the script in focus the feather in yolk and the line in white (from Kalleo's drawing, 2026-12-26). */
 export const QuillIcon = () => (
@@ -42,6 +43,8 @@ export const LockIcon = () => <Line><rect x="5" y="11" width="14" height="9.500"
 export const ThreadsIcon = () => <Line><path d="M4.500 4h9A1.500 1.500 0 0 1 15 5.500v5a1.500 1.500 0 0 1-1.500 1.500H8l-3 2.700V12h-.5A1.500 1.500 0 0 1 3 10.500v-5A1.500 1.500 0 0 1 4.500 4z" /><path d="M18.200 9h1.300a1.500 1.500 0 0 1 1.500 1.500v5a1.500 1.500 0 0 1-1.500 1.500H19v3l-3.200-3h-4.300a1.500 1.500 0 0 1-1.300-.8" /></Line>;
 /** A pencil: edit. */
 export const PencilIcon = () => <Line><path d="M4 20l1-4.200L16.300 4.500a1.700 1.700 0 0 1 2.400 0l.8.8a1.700 1.700 0 0 1 0 2.400L8.200 19zM14.500 6.300l3.200 3.200" /></Line>;
+/** Choosing among several: a list with two of its lines checked. */
+export const ChooseIcon = () => <Line><path d="M3.500 6.500l1.800 1.800 3.200-3.600M3.500 13l1.800 1.800 3.200-3.600M12.500 6.500h8M12.500 13h8M12.500 19.300h8M4.500 19.300h2.500" /></Line>;
 /** Prompts for all assistants: a page with written lines. */
 export const PromptsIcon = () => <Line><path d="M7 3.500h10A1.500 1.500 0 0 1 18.500 5v14a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500zM9 8.500h6M9 12h6M9 15.500h3.500" /></Line>;
 /** What the assistants cost: a coin with a dollar sign. */
@@ -56,6 +59,17 @@ export const SuggestionIcon = ({ state }: { state: 'open' | 'accepted' | 'reject
     <path fill="currentColor" stroke="none" d="M9.80 1.00C8.08 6.14 6.14 8.08 1.00 9.80C6.14 11.52 8.08 13.46 9.80 18.60C11.52 13.46 13.46 11.52 18.60 9.80C13.46 8.08 11.52 6.14 9.80 1.00z" />
     <path className="sug-sign" strokeWidth="2.800" d={{ open: 'M18.500 14.500v8M14.500 18.500h8', accepted: 'M14.300 18.800l2.900 2.900 5.300-6.500', rejected: 'M15.200 15.200l6.600 6.600M21.800 15.200l-6.600 6.600' }[state]} />
   </svg>
+);
+type Decision = 'open' | 'accepted' | 'rejected';
+const DECISION: Record<Decision, string> = { open: 'M12 4.500v15M4.500 12h15', accepted: 'M4 12.800l5.200 5.200L20 6', rejected: 'M5.500 5.500l13 13M18.500 5.500l-13 13' };
+/** The same in a list of suggestions, where the star would only repeat itself: a yolk plus, a green check mark or a red cross. */
+export const DecisionIcon = ({ state }: { state: Decision }) => (
+  <svg className={`sug-ic ${state}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.200" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path className="sug-sign" d={DECISION[state]} /></svg>
+);
+/** The sign with a number. One drawing: beside an icon, a browser moves text to a whole pixel, and the two no longer stand level. */
+export const DecisionCount = ({ state, n }: { state: Decision; n: number }) => (
+  <svg className={`sug-ic ${state}`} viewBox={`0 0 ${16 + String(n).length * 8.5} 16`} width={16 + String(n).length * 8.5} height="16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path className="sug-sign" strokeWidth="3.200" transform="translate(0 1.500) scale(.54167)" d={DECISION[state]} /><text x="15" y="12.650">{n}</text></svg>
 );
 export const NoteIcon = () => (
   <Flat name="flat-icon"><path fillRule="evenodd" d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 5v-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM7 7.400V9h10V7.400zM7 11.200v1.600h6.500v-1.600z" /></Flat>
@@ -106,3 +120,14 @@ export const EyeClosedIcon = () => (
     <path d="M3 3l18 18" />
   </Eye>
 );
+
+/** Simple monochrome type icons: a mouth for speech, a waveform for sfx, a note for music. */
+export function TypeIcon({ type }: { type: CueType }) {
+  return (
+    <svg className="type-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {type === 'speech' && <><path d="M1.800 8c2.200-2.800 4.200-3.300 6.200-1.800 2-1.500 4-1 6.200 1.800-2.200 3.200-4.200 4-6.200 4S4 11.200 1.800 8Z" /><path d="M2 8h12" /></>}
+      {type === 'sfx' && <path d="M2 7v2M4.500 5v6M7 2.500v11M9.500 4.500v7M12 6v4M14 7.500v1" />}
+      {type === 'music' && <><path d="M6.200 12V3.500L13 2v8.500" /><circle cx="4.600" cy="12" r="1.700" /><circle cx="11.400" cy="10.500" r="1.700" /></>}
+    </svg>
+  );
+}

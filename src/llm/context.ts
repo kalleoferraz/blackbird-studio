@@ -3,7 +3,7 @@ import type { Q } from '../db/client.js';
 import { chapter, cue, document, documentGroup, lane, note, project, scene, segment, type AssistantContext } from '../db/schema.js';
 import { characterTextsIn, type EditionRow } from '../server/editions.js';
 import { chapterIndexLabel } from '../library/managed.js';
-import { REJECTION_LABEL, type Suggestion } from '../shared/suggestions.js';
+import { ownNumbers, REJECTION_LABEL, type Suggestion } from '../shared/suggestions.js';
 import { FORMAT_RULES } from './reply.js';
 import type { SystemPart, Turn } from './types.js';
 
@@ -224,18 +224,18 @@ export function threadPlace(story: Story, crew: Crew): string {
   ].filter(Boolean).join('\n');
 }
 
-function suggestionText(s: Suggestion): string {
+function suggestionText(s: Suggestion, no: number): string {
   const where = s.place !== 'none' && s.beside ? ` ${s.place} ${s.beside}` : '', kind = [s.type, s.character].filter(Boolean).join(', ');
   const what = s.action === 'add' ? `${s.part}${s.newCode ? ` ${s.newCode}` : ''}${where}${kind ? ` (${kind})` : ''}: ${s.value}` : s.action === 'edit' ? `${s.part} ${s.link}, ${s.property}: ${s.value}` : `${s.part} ${s.link}${where}`;
-  return `<suggestion number="${s.no}">\n${s.reason ? `Reason: ${s.reason}\n` : ''}${s.action} ${what}\n</suggestion>`;
+  return `<suggestion number="${no}">\n${s.reason ? `Reason: ${s.reason}\n` : ''}${s.action} ${what}\n</suggestion>`;
 }
 
 /** The people who decided or wrote, in the order they first appear. */
 export const peopleIn = (said: Said[]): string[] => [...new Set(entries(said).map((e) => e.userId).filter((x): x is string => !!x))];
-type Entry = { at: number; userId: string | null } & ({ message: Said } | { decided: Suggestion });
+type Entry = { at: number; userId: string | null } & ({ message: Said } | { decided: Suggestion; of: Said });
 function entries(said: Said[]): Entry[] {
   const out: Entry[] = said.map((s) => ({ at: s.at, userId: s.userId, message: s }));
-  for (const s of said) if (!s.removed) for (const x of s.suggestions ?? []) if ((x.state === 'accepted' || x.state === 'rejected') && x.at) out.push({ at: Date.parse(x.at), userId: x.by ?? null, decided: x });
+  for (const s of said) if (!s.removed) for (const x of s.suggestions ?? []) if ((x.state === 'accepted' || x.state === 'rejected') && x.at) out.push({ at: Date.parse(x.at), userId: x.by ?? null, decided: x, of: s });
   return out.sort((a, b) => a.at - b.at);
 }
 
@@ -256,12 +256,13 @@ export function talkParts(said: Said[], promptId: string, asLead: boolean, peopl
   talk = talk.slice(talk.indexOf(first));
   const name = (id: string | null) => (id && people.get(id)) || 'A former member', out: (SystemPart & { prompt?: boolean })[] = [];
   let decisions: string[] = [];
+  const number = ownNumbers(said);
   const flush = () => { if (decisions.length) out.push({ title: 'Decisions', text: `<decisions>\n${decisions.join('\n')}\n</decisions>` }); decisions = []; };
   for (const e of talk) {
-    if ('decided' in e) { decisions.push(`${name(e.userId)} ${e.decided.state} suggestion ${e.decided.no}.${e.decided.created ? ` It is now ${e.decided.created}.` : ''}${e.decided.rejection ? ` ${REJECTION_LABEL} ${e.decided.rejection}` : ''}`); continue; }
+    if ('decided' in e) { decisions.push(`${name(e.userId)} ${e.decided.state} suggestion ${number(e.of.id, e.decided.no)} of ${plain(nicknames.get(e.of.assistantId ?? '') ?? 'an assistant')}.${e.decided.created ? ` It is now ${e.decided.created}.` : ''}${e.decided.rejection ? ` ${REJECTION_LABEL} ${e.decided.rejection}` : ''}`); continue; }
     flush();
     const s = e.message, from = s.kind === 'assistant' ? `${plain(nicknames.get(s.assistantId ?? '') ?? 'An assistant')} (assistant)` : name(s.userId), focus = s.focus && refs.get(s.focus);
-    out.push({ title: `Conversation: ${from}`, prompt: s === prompt || asked.has(s.id), text: `${out.length ? '' : '# Conversation\n'}<message from="${plain(from)}">\n${[focus && `(Looking at cue [${focus}])`, s.text.trim(), ...(s.suggestions ?? []).map(suggestionText)].filter(Boolean).join('\n')}\n</message>${s.cost ? `\n${s.cost}` : ''}` });
+    out.push({ title: `Conversation: ${from}`, prompt: s === prompt || asked.has(s.id), text: `${out.length ? '' : '# Conversation\n'}<message from="${plain(from)}">\n${[focus && `(Looking at cue [${focus}])`, s.text.trim(), ...(s.suggestions ?? []).map((x) => suggestionText(x, number(s.id, x.no)))].filter(Boolean).join('\n')}\n</message>${s.cost ? `\n${s.cost}` : ''}` });
   }
   flush();
   // Marked at its end and where the request before ended: some providers look for what they kept only at marks.

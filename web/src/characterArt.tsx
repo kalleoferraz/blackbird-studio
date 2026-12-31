@@ -42,3 +42,15 @@ export function CueFace({ character, colour, onOpen }: { character: Character; c
     </>
   );
 }
+
+/** A character's tiny profile circle in its colour (its picture, else its initials); the name shows on hover. */
+export function MiniFace({ character }: { character: Pick<Character, 'name' | 'colour' | 'pictureAssetId'> }) {
+  return (
+    <span className="avatar mini" style={{ borderColor: character.colour.toLowerCase() === '#000000' ? '#8a7d76' : character.colour }} title={character.name}>
+      {character.pictureAssetId ? <img src={assetUrl(character.pictureAssetId, true)} alt={character.name} /> : <Initials name={character.name} colour={character.colour} />}
+    </span>
+  );
+}
+
+/** The characters of the open script, for where a cue is shown by a face. */
+export const CastContext = createContext<readonly Character[]>([]);

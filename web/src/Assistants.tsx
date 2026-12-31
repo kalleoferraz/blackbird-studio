@@ -14,6 +14,7 @@ import { editionParam } from './edition.ts';
 import { LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './icons.tsx';
 import { ContextPicker } from './ContextPicker.tsx';
 import { Suggestions } from './Suggestions.tsx';
+import { ownNumbers } from '../../src/shared/suggestions.ts';
 import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
 import { AnswerText, Dot, Foot, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin, OfflineNote } from './aiParts.tsx';
 import { useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
@@ -84,7 +85,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       {view?.assistants.map((a) => (
         <div key={a.id} className="ai-row">
           <Dot colour={a.colour} />
-          <div className="ai-row-name"><b>{a.nickname}</b><span className="muted small">{a.model?.name ?? 'No model'}</span>{a.problem && <span className="ai-problem small">{a.problem}</span>}</div>
+          <div className="ai-row-name"><b style={{ color: a.colour }}>{a.nickname}</b><span className="muted small">{a.model?.name ?? 'No model'}</span>{a.problem && <span className="ai-problem small">{a.problem}</span>}</div>
           <RoundButton title={`Private chat with ${a.nickname}`} off={!online && !keptOf(chatKey(a.id, projectId))} onClick={() => setAt({ kind: 'chat', id: a.id })}><LockIcon /></RoundButton>
           <RoundButton title={of?.id === a.id ? 'Show all threads' : `Threads with ${a.nickname}: ${countOf(a.id)}`} on={of?.id === a.id} count={countOf(a.id)} onClick={() => setAt({ kind: 'list', of: of?.id === a.id ? undefined : a.id })}><ThreadsIcon /></RoundButton>
           {view.owner && <RoundButton title={`Edit ${a.nickname}`} off={!online} onClick={() => setDialog(a)}><PencilIcon /></RoundButton>}
@@ -240,13 +241,13 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
     if (await act(() => api('POST', url, { text: t, context, focusCueId: withCue && cueId ? cueId : undefined, ...edition() }))) setText('');
     setSending('');
   };
-  const spent = spentOn(data?.messages ?? []);
+  const spent = spentOn(data?.messages ?? []), number = ownNumbers(data?.messages ?? []);
   const items = [...(data?.messages ?? []).map((m) => ({ ...m, event: false as const })), ...(data?.threads ?? []).map((t) => ({ ...t, event: true as const }))].sort((a, b) => a.at.localeCompare(b.at));
   return (
     <div className="ai-chat" style={{ '--c': assistant.colour } as CSSProperties}>
       <header>
         <button type="button" className="linklike" aria-label="Back to the assistants" onClick={onBack}>←</button>
-        <Dot colour={assistant.colour} /><div className="ai-row-name"><b>{assistant.nickname}</b><span className="muted small">{assistant.model?.name ?? 'No model'} · only you read this chat</span></div>
+        <Dot colour={assistant.colour} /><div className="ai-row-name"><b style={{ color: assistant.colour }}>{assistant.nickname}</b><span className="muted small">{assistant.model?.name ?? 'No model'} · only you read this chat</span></div>
         {spent && <span className="muted small ai-num" title="What this chat cost so far">{spent}</span>}
         <MenuButton className="more show" title="Chat" items={[{ label: 'Chat settings', disabled: !data || !online, onClick: () => setSettings(own ?? first()) }, { label: 'New topic', hint: 'stops reading what is above', disabled: !online || !!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic', onClick: () => void act(() => api('POST', `${url}/topic`, {})) }, { label: 'New thread from messages…', disabled: !online || !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
       </header>
@@ -263,7 +264,7 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
             <article key={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" /></div>}
               {(m.text || (!picked && m.suggestions.length > 0)) && <div className="ai-bubble">{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />)}
-              {!picked && <Suggestions m={m} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: `${n} suggestion${n === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} />}</div>}
+              {!picked && <Suggestions m={m} number={number} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: `${n} suggestion${n === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} />}</div>}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={assistant.nickname} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
             </article>);
         })}

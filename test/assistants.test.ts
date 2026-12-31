@@ -1,3 +1,4 @@
+import { ownNumbers } from '../src/shared/suggestions.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
@@ -179,7 +180,10 @@ describe('what an assistant reads', () => {
     assert.deepEqual(texts(two).slice(0, 1), texts(one));
     assert.deepEqual(texts(three).slice(0, two.length), texts(two));
     assert.match(texts(two)[1]!, /So\.\n<suggestion number="1">\nReason: Shorter\.\nedit cue \[K3F9QZ\], text: Chove\./);
-    assert.equal(three.at(-2)!.text, '<decisions>\nEditor 1 accepted suggestion 1.\n</decisions>');
+    // Each assistant counts its own; one tried again later does not renumber the others.
+    const own = ownNumbers([{ id: 'a', assistantId: 'q', suggestions: [{ ...s, no: 1 }, { ...s, no: 7 }] }, { id: 'b', assistantId: 'm', suggestions: [{ ...s, no: 3 }] }, { id: 'c', assistantId: 'q', suggestions: [{ ...s, no: 4 }] }]);
+    assert.deepEqual([own('a', 1), own('a', 7), own('b', 3), own('c', 4)], [1, 3, 1, 2]);
+    assert.equal(three.at(-2)!.text, '<decisions>\nEditor 1 accepted suggestion 1 of Quill.\n</decisions>');
     assert.deepEqual(three.map((x) => !!x.cache), [false, false, true, false, false, true], 'marked where the request before ended, and at the end');
     n = 0;
     const long = Array.from({ length: 131 }, (_, i) => say(i % 2 ? 'assistant' : 'user', String(i)));

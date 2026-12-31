@@ -1,18 +1,19 @@
 // Pieces shared by the private chat and the shared threads: balloons' text and footers, what a prompt reads, amounts.
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CURRENCIES, formatMoney, formatSum, type Currency, type Price } from '../../src/shared/llm.ts';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { ModelView } from '../../src/server/models.ts';
 import type { Choice } from '../../src/shared/contextTree.ts';
 import type { Estimate, MessageView } from '../../src/server/prompts.ts';
-import { CostsIcon } from './icons.tsx';
+import { CastContext, MiniFace } from './characterArt.tsx';
+import { CostsIcon, TypeIcon } from './icons.tsx';
 import { usePriceBalloon } from './priceBalloon.tsx';
 import type { PartRef } from '../../src/llm/refs.ts';
 import { TraceDialog, type Side } from './AiTrace.tsx';
 import { needsOnline, useOnline } from './offline/status.ts';
 import { PartLinks, renderMd } from './md.tsx';
 import { useNav, useStoreValue } from './playback.ts';
-import type { Story } from './types.ts';
+import type { CueType, Story } from './types.ts';
 
 /** `stay`: the script goes there, but on a phone this panel stays in front. */
 export type OpenPart = (p: { segmentId: string; cueId: string | null; stay?: boolean }) => void;
@@ -29,10 +30,20 @@ export function Loading({ name, colour, by, lead, onStop }: { name: string; colo
   const what = stopping ? 'Stopping…' : '';
   return (
     <article className="ai-msg assistant loading" style={{ '--c': colour } as CSSProperties} role="status" aria-label={what || `${name} is answering`}>
-      {by && <div className="ai-by small"><Dot colour={colour} /><b>{name}</b>{lead && <LeadIcon />}</div>}
+      {by && <div className="ai-by small"><Dot colour={colour} /><b style={{ color: colour }}>{name}</b>{lead && <LeadIcon />}</div>}
       <div className="ai-bubble"><span className="ai-dots" aria-hidden="true"><i /><i /><i /></span>{what && <span className="small muted">{what}</span>}</div>
       {onStop && !stopping && <div className="ai-foot small muted"><button type="button" className="linklike" onClick={() => { setStopping(true); onStop(); }}>Stop</button></div>}
     </article>);
+}
+
+const TYPE: Record<string, string> = { speech: 'Speech', sfx: 'Sound effect', music: 'Music' };
+/** A part of the script named in a talk; a click goes there. A cue shows its type, the face of its character and its first words. */
+export function RefLink({ p, onOpenPart }: { p: PartRef; onOpenPart: OpenPart }) {
+  const cast = useContext(CastContext), c = p.cue;
+  // One who is no longer in the script is still known by name.
+  const who = c?.characterId ? cast.find((x) => x.id === c.characterId) ?? (c.who ? { name: c.who, colour: '#8a7d76', pictureAssetId: null } : null) : null;
+  return <button type="button" className={`ai-ref ${p.kind}`} title={p.segmentId ? `Go to this ${p.kind}` : undefined} aria-label={c ? p.name : undefined} disabled={!p.segmentId} onClick={() => onOpenPart({ segmentId: p.segmentId!, cueId: p.cueId })}>
+    {c ? <><span className="ai-ref-type" title={c.lyrics ? 'Lyrics' : TYPE[c.type]}><TypeIcon type={c.type as CueType} /></span>{who && <MiniFace character={who} />}{c.text || 'empty'}</> : p.name}</button>;
 }
 
 /** An assistant's words, with the parts of the script it names as buttons. */
@@ -40,7 +51,7 @@ export function AnswerText({ m, refs, onOpenPart }: { m: MessageView; refs: Refs
   const link = (code: string): ReactNode => {
     const p = refs[code];
     if (!p) return pending(m) ? <span className="muted">[…]</span> : `[${code}]`;
-    return <button type="button" className={`ai-ref ${p.kind}`} title={`Go to this ${p.kind}`} disabled={!p.segmentId} onClick={() => onOpenPart({ segmentId: p.segmentId!, cueId: p.cueId })}>{p.name}</button>;
+    return <RefLink p={p} onOpenPart={onOpenPart} />;
   };
   return <PartLinks.Provider value={link}><div className="ai-text">{renderMd(m.text)}</div></PartLinks.Provider>;
 }
@@ -48,7 +59,7 @@ export function AnswerText({ m, refs, onOpenPart }: { m: MessageView; refs: Refs
 const SEARCHES = 'Web search', REASONING = 'of it hidden reasoning';
 const countOf = (row: string, n: number) => (row === SEARCHES ? `${n} ${n === 1 ? 'search' : 'searches'}` : `${n.toLocaleString('en-US')} tokens`);
 /** What an answer cost. Pointing at it (or tapping it) opens a balloon with what the amount is made of. */
-function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
+export function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
   const { trigger, balloon } = usePriceBalloon(true);
   const c = u.parts, money = (x: number) => formatMoney(x, u.currency);
   const rows: [string, number, number | undefined][] = [['Cache, read', u.cached, c?.cacheRead], ['Cache, written', u.cacheWrite, c?.cacheWrite], ['Input', u.input - u.cached - u.cacheWrite, c?.input], ['Output', u.output, c?.output],
@@ -77,10 +88,12 @@ export function Coin({ label, children }: { label: string; children: ReactNode }
     {balloon(children, 'ai-estimate')}
   </>;
 }
-/** What asking will about cost: only the coin; pointing at it (or tapping it) opens the amounts, by model and kind of tokens. */
-export function EstimateCoin({ each }: { each: Estimate[] }) {
+/** What asking will about cost: only the coin; pointing at it (or tapping it) opens the amounts, by model and kind of tokens, and of each assistant. */
+export function EstimateCoin({ each, assistants = [] }: { each: (Estimate & { assistantId?: string })[]; assistants?: AssistantView[] }) {
   if (!each.length) return null;
-  const models = new Map<string, Estimate[]>();
+  type Each = (typeof each)[number];
+  const models = new Map<string, Each[]>();
+  const name = (e: Each) => { const a = assistants.find((x) => x.id === e.assistantId); return a && <span style={{ color: a.colour }}>{a.nickname}</span>; };
   for (const e of each) models.set(e.model, [...(models.get(e.model) ?? []), e]);
   const cell = (l: Estimate[], side: 'least' | 'most', k: 'read' | 'written' | 'input' | 'output', part: 'cacheRead' | 'cacheWrite' | 'input' | 'output') => {
     const n = l.reduce((x, e) => x + e[side][k], 0);
@@ -91,12 +104,13 @@ export function EstimateCoin({ each }: { each: Estimate[] }) {
   return (
     <Coin label={`Estimated cost: ${rangeText(sumUp(each))}`}>
       <table><thead><tr><th>Estimated cost</th><td>At least</td><td>At most</td></tr></thead>
-        {[...models].map(([name, l]) => <tbody key={name}>
-          <tr className="model"><th colSpan={3}>{name}{l.length > 1 && <span className="muted"> · {l.length} assistants</span>}</th></tr>
+        {[...models].map(([model, l]) => <tbody key={model}>
+          <tr className="model"><th colSpan={3}>{model}{l.length > 1 ? <span className="muted"> · {l.length} assistants</span> : name(l[0]!) && <> · {name(l[0]!)}</>}</th></tr>
           <tr><th>Cache, read</th>{cell(l, 'least', 'read', 'cacheRead')}{cell(l, 'most', 'read', 'cacheRead')}</tr>
           <tr><th>Cache, written</th>{cell(l, 'least', 'written', 'cacheWrite')}{cell(l, 'most', 'written', 'cacheWrite')}</tr>
           <tr><th>Input</th>{cell(l, 'least', 'input', 'input')}{cell(l, 'most', 'input', 'input')}</tr>
           <tr><th>Output</th>{cell(l, 'least', 'output', 'output')}{cell(l, 'most', 'output', 'output')}</tr>
+          {l.length > 1 && l.map((e, i) => name(e) && <tr key={e.assistantId} className={i ? 'who' : 'who first'}><th>{name(e)}</th><td>{formatMoney(e.low, e.currency)}</td><td>{formatMoney(e.high, e.currency)}</td></tr>)}
           {ends(l, 'Total')}</tbody>)}
         {models.size > 1 && <tbody className="all">{ends(each, 'All models')}</tbody>}
       </table>
@@ -110,13 +124,13 @@ export function OfflineNote() {
   return useOnline() ? null : <p className="ai-offline small muted" role="status">No connection: you can read what was already loaded. The rest comes back with the connection.</p>;
 }
 
-export function Foot({ m, name, onStop, onRetry }: { m: MessageView; name: string; onStop?: () => void; onRetry?: () => void }) {
+export function Foot({ m, name, priced, onStop, onRetry }: { m: MessageView; name: string; /** The price stands elsewhere: beside the name. */ priced?: boolean; onStop?: () => void; onRetry?: () => void }) {
   const [stopping, setStopping] = useState(false), online = useOnline();
   const [side, setSide] = useState<Side | null>(null);
   if (pending(m)) return onStop ? <div className="ai-foot small muted"><button type="button" className="linklike" {...needsOnline(online, stopping)} onClick={() => { setStopping(true); onStop(); }}>{stopping ? 'Stopping…' : 'Stop'}</button></div> : null;
   const why = m.state === 'failed' ? m.error ?? 'It failed.' : m.state === 'stopped' ? 'Stopped.' : m.state === 'interrupted' ? 'The server stopped while this was being answered.'
     : m.ending === 'length' ? 'Cut off: it reached the longest answer allowed.' : m.ending === 'refused' ? 'The provider declined to go on.' : '';
-  const u = m.used;
+  const u = priced ? null : m.used;
   if (!why && !u && !m.traced) return null;
   return (
     <div className="ai-foot small muted">

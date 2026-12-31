@@ -54,6 +54,7 @@ export function settle(story: Story, proposed: Proposed[], firstNo: number): Sug
       s.was = it.values[s.property] ?? '';
       return bad ? no(bad) : s.was === s.value ? no('It changes nothing.') : s;
     }
+    s.was = it.values.text ?? it.values.title ?? null; // what it was called, for when it is gone
     if (s.action === 'move') { if (s.part === 'scene') return no('Scenes cannot be moved.'); if (s.beside === s.link || !s.beside) return no('It names no place.'); const wrong = placed(); return wrong ? no(wrong) : s; }
     return s;
   });

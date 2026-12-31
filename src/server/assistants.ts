@@ -10,6 +10,7 @@ import { accessTo, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
 import { resolveEdition } from './editions.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
+import type { Price } from '../shared/llm.js';
 import { listModels, type ModelView } from './models.js';
 import { projectOwner } from './owner.js';
 
@@ -26,7 +27,7 @@ const PROMPT_MAX = MAX_ASSISTANT_PROMPT;
 export type AssistantRow = typeof assistant.$inferSelect;
 export interface AssistantView {
   id: string; nickname: string; colour: string;
-  model: { id: string; name: string; provider: string } | null;
+  model: { id: string; name: string; provider: string; /** Its list price, which everyone may see. */ price: Price | null } | null;
   /** Why it cannot answer now; null when it can. */
   problem: string | null;
   /** Only for the project's owner. */
@@ -63,7 +64,7 @@ export async function assistantsOf(q: Q, projectId: string, forOwner: boolean): 
   const all = await listModels(q), usable = await projectModels(q, projectId);
   return rows.map((a) => {
     const { model, problem } = readiness(a, usable, all);
-    return { id: a.id, nickname: a.nickname, colour: a.colour, model: model && { id: model.id, name: model.name, provider: model.provider }, problem, ...(forOwner ? { prompt: a.prompt } : {}) };
+    return { id: a.id, nickname: a.nickname, colour: a.colour, model: model && { id: model.id, name: model.name, provider: model.provider, price: model.price }, problem, ...(forOwner ? { prompt: a.prompt } : {}) };
   });
 }
 

@@ -13,7 +13,7 @@ import { asset, assistant, character, clip, cue, cueSfx, cueVersion, generation,
 import { clearReview, insertCue, placeCue, sceneCues } from './content.js';
 import { onCueCreated } from './edition-sync.js';
 import { placeRemoved, type Gone } from '../shared/removed.js';
-import { cueName, type PartRef } from '../llm/refs.js';
+import { cueName, cueSign, type PartRef } from '../llm/refs.js';
 import { HttpError, notFound } from './http.js';
 
 type Row = Record<string, any>;
@@ -126,7 +126,7 @@ export async function removedRefs(q: Q, projectId: string, codes: string[]): Pro
   const rows = await q.select({ id: removedCue.cueId, data: removedCue.data }).from(removedCue).where(and(eq(removedCue.projectId, projectId), eq(removedCue.kept, true), inArray(sql`RIGHT(${removedCue.cueId}, 6)`, codes.map((c) => c.slice(-6)))));
   const cues = rows.flatMap((r) => { const c = unpack(r.data)?.cue; return c ? [{ id: r.id, c }] : []; }), people = cues.map((x) => x.c.characterId as string | null).filter((x): x is string => !!x);
   const names = new Map(people.length ? (await q.select({ id: character.id, name: character.name }).from(character).where(inArray(character.id, people))).map((c) => [c.id, c.name]) : []);
-  return Object.fromEntries(codes.flatMap((code) => { const x = cues.find((y) => y.id.endsWith(code)); return x ? [[code, { kind: 'cue', id: x.id, name: cueName({ type: x.c.type, lyrics: !!x.c.lyrics, who: names.get(x.c.characterId) ?? null, text: x.c.textMd }), segmentId: null, cueId: null } satisfies PartRef]] : []; }));
+  return Object.fromEntries(codes.flatMap((code) => { const x = cues.find((y) => y.id.endsWith(code)); return x ? [[code, { kind: 'cue', id: x.id, name: cueName({ type: x.c.type, lyrics: !!x.c.lyrics, who: names.get(x.c.characterId) ?? null, text: x.c.textMd }), segmentId: null, cueId: null, cue: cueSign({ type: x.c.type, lyrics: !!x.c.lyrics, who: names.get(x.c.characterId) ?? null, text: x.c.textMd, characterId: x.c.characterId ?? null }) } satisfies PartRef]] : []; }));
 }
 
 /** A row kept as JSON, as this version of the app knows it: columns that are gone are left out, dates are dates again. */

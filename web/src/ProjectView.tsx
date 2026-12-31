@@ -4,7 +4,7 @@ import { api, assetUrl, startDownload, uploadFile } from './api.ts';
 import { go } from './App.tsx';
 import { TYPES } from './Projects.tsx';
 import type { Character, Edition, Language, Me, Member, ProjectCard } from './types.ts';
-import { Initials } from './characterArt.tsx';
+import { MiniFace } from './characterArt.tsx';
 import { QuillIcon } from './icons.tsx';
 import { chooseEdition } from './edition.ts';
 import { ago, formatBytes } from './format.ts';
@@ -171,15 +171,6 @@ function EditableText({ value, onSave, className, placeholder, disabled }: { val
 }
 
 const ROLE_LABEL: Record<string, string> = { author: 'Author', editor: 'Editor', voice_actor: 'Voice actor', translator: 'Translator', reviewer: 'Reviewer', reader: 'Viewer', viewer: 'Viewer' };
-
-/** A character's tiny profile circle in its colour (its picture, else its initials); the name shows on hover. */
-function MiniFace({ character }: { character: Character }) {
-  return (
-    <span className="avatar mini" style={{ borderColor: character.colour }} title={character.name}>
-      {character.pictureAssetId ? <img src={assetUrl(character.pictureAssetId, true)} alt={character.name} /> : <Initials name={character.name} colour={character.colour} />}
-    </span>
-  );
-}
 
 function MembersPanel({ projectId, members, me, author, editions, onChange, setError }: {
   projectId: string; members: Member[]; me: Me; author: boolean; editions: Edition[]; onChange: () => void; setError: (s: string) => void;
