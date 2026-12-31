@@ -868,7 +868,7 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 .m-audio-panel { flex: none; background: var(--panel2); border-top: 1px solid var(--line); padding: 8px 12px 6px; max-height: 60vh; overflow-y: auto; }
 .m-audio-panel .ma-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .m-audio-panel .ma-done { padding: 3px 12px; }
-.m-audio-panel .as-sliders { min-width: 0; }
+.m-audio-panel .as-sliders, .tl-audio-panel .as-sliders { min-width: 0; }
 .m-audio-panel .ma-label { margin: 10px 0 4px; font-size: .78rem; color: var(--muted); }
 .m-audio-panel .ma-env { position: relative; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg, #0E0B10); overflow: hidden; }
 .m-audio-panel p { margin: 6px 0 0; }
