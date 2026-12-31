@@ -19,8 +19,8 @@ import { useCapture } from './RecordCue.tsx';
 import { measureMix, type ClipRegion, type MixAnalysis } from './clip-regions.ts';
 import { CompressRegionDialog } from './CompressRegionDialog.tsx';
 import { cutsFor, withCuts } from './compress-region.ts';
-import { TimelineHelp } from './TimelineHelp.tsx';
-import { Confirm, InfoTip, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
+import { AudioHelp, TimelineHelp } from './TimelineHelp.tsx';
+import { Confirm, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
 import { ExportIcon, MergeIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, mergeablePairs, splitBody } from './cueCut.ts';
 import { ReviewExportDialog, flaggedCues } from './ReviewExport.tsx';
@@ -1020,7 +1020,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               return (
                 <AudioPanel onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                   <div className="tl-ap-head"><b>Audio settings</b><span className="tl-ap-right"><button className="tl-ap-done" onClick={endEdit}>Done</button>
-                    <InfoTip label="How to edit the envelope">Showing the {ENVELOPE_NAME[audioEdit!.kind].toLowerCase()} envelope.<br />Double-click the cue to add a point,<br />drag a point to move it,<br />double-click a point to remove it.<br />A click moves the playhead.</InfoTip></span></div>
+                    <AudioHelp /></span></div>
                   <AudioSliders clip={k} run={(m, u, b) => void runOnCue(m, u, b)} env={audioEdit!.kind} onEnv={(kind) => onAudioEdit({ cueId: editCue.id, kind })} />
                 </AudioPanel>);
             })()}
@@ -1232,7 +1232,7 @@ function LaneLevel({ lane, content, readOnly, run, ask, onEscape, onBalance, onD
       </button>
       {at && !none && createPortal(
         <div ref={pop} className="tl-lane-pop" role="dialog" aria-label={`Level of ${lane.title}`}
-          style={{ left: Math.min(at.x, window.innerWidth - 268), top: Math.max(8, at.y) }}>
+          style={{ left: Math.min(at.x, window.innerWidth - 328), top: Math.max(8, at.y) }}>
           <div className="tl-ap-head"><b>{lane.title}</b><span className="muted small">{gains.length} take{gains.length === 1 ? '' : 's'}</span></div>
           <LaneLevelRow lane={lane} content={content} readOnly={readOnly} run={run} />
           <p className="muted small">{readOnly ? 'View only.' : 'Moves every take on this lane by the same amount.'}</p>

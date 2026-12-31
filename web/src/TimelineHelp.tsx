@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Dialog } from './ui.tsx';
 
 /** One line of the help: the keys or gestures (each in its own box), and what they do. */
 type Line = [string[], string];
-const SECTIONS: [string, Line[]][] = [
+type Section = [string, Line[]];
+const TIMELINE: Section[] = [
   ['Cues', [
     [['Drag'], 'Move a cue; it is drawn to other cues and the playhead (with Ctrl: no magnet)'],
     [['Shift'], 'Select several'],
@@ -38,21 +39,44 @@ const SECTIONS: [string, Line[]][] = [
   ]],
 ];
 
+const AUDIO: Section[] = [
+  ['Sliders', [
+    [['−', '+'], 'One step; hold to repeat'],
+    [['←', '→'], 'One step, while the slider has the focus'],
+    [['↺'], 'Back to the normal value; asks first about an envelope'],
+  ]],
+  ['Envelope on the cue', [
+    [['Curve icon'], "Show that setting's envelope on the cue"],
+    [['Double-click'], 'On the cue: add a point; on a point: remove it'],
+    [['Drag'], 'Move a point'],
+    [['Click'], 'Move the playhead'],
+  ]],
+  ['Cue', [
+    [['C'], 'Split it at the playhead'],
+    [['Esc'], 'Close the audio settings'],
+  ]],
+];
+
 /** The info button in the timeline's head, and the reference it opens. */
-export function TimelineHelp() {
+export const TimelineHelp = () => <Help title="Timeline: shortcuts and tips" tip="Click here to learn shortcuts and how to use the timeline" sections={TIMELINE} />;
+/** The same for a cue's audio settings, in the panel's head. */
+export const AudioHelp = () => <Help title="Audio settings: shortcuts and tips" tip="Click here to learn shortcuts and how to edit the envelope" sections={AUDIO} />;
+
+function Help({ title, tip, sections }: { title: string; tip: string; sections: Section[] }) {
   const [open, setOpen] = useState(false);
+  const tipId = useId();
   return <>
     <span className="tl-help-wrap">
-    <button type="button" className="tl-help" aria-describedby="tl-help-tip" aria-label="Shortcuts and tips" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button type="button" className="tl-help" aria-describedby={tipId} aria-label="Shortcuts and tips" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v4" /><circle cx="8" cy="4.9" r=".5" fill="currentColor" /></svg>
     </button>
-    <span className="tl-ap-tip" id="tl-help-tip" role="tooltip">Click here to learn shortcuts and how to use the timeline</span>
+    <span className="tl-ap-tip" id={tipId} role="tooltip">{tip}</span>
     </span>
     {open && (
-      <Dialog title="Timeline: shortcuts and tips" onClose={() => setOpen(false)}>
+      <Dialog title={title} onClose={() => setOpen(false)}>
         <div className="help-body" tabIndex={0}>
           <div className="help-cols">
-            {SECTIONS.map(([title, lines]) => (
+            {sections.map(([title, lines]) => (
               <section key={title}>
                 <h3>{title}</h3>
                 <dl>

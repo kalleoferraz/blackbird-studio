@@ -304,16 +304,6 @@ export function errorText(e: unknown): string {
 /** Drag type of a character tile from the Characters tab; the data is the character's id. Dropped on a cue it makes the cue that character's speech. */
 export const CHARACTER_DRAG = 'application/x-blackbird-character';
 
-/** An (i) icon that shows its text in a popup on hover or keyboard focus. `corner` pins the popup to the icon (a fixed width, its right edge under the icon) instead of the parent's width. */
-export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <span className="tl-ap-info" tabIndex={0} aria-label={label}>
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v4" /><circle cx="8" cy="4.9" r=".5" fill="currentColor" /></svg>
-      <span className="tl-ap-tip" role="tooltip">{children}</span>
-    </span>
-  );
-}
-
 /**
  * Keeps a floating panel (position: fixed, placed by `left` and `top`) inside the window: after every render, and whenever the panel changes size
  * (a slider row appears, a list grows) or the window does, it is moved up and to the left just enough to fit, never past `margin` from the edges.
@@ -348,9 +338,9 @@ export function useKeepInView(ref: RefObject<HTMLElement | null>, margin = 8) {
 }
 
 /**
- * A range slider. On a phone it is a long rounded track with a round knob, between two separate buttons, (−) and (+): a tap moves one step,
+ * A range slider, the same on a desktop and a phone: a long rounded track with a round knob, between two separate buttons, (−) and (+): a tap moves one step,
  * holding repeats. The buttons act through the input itself, so every handler written for the slider (onChange while moving, onPointerUp to
- * save) works for them unchanged. Takes the props of a range input. On a desktop it is the plain slider, without the buttons (see styles.css).
+ * save) works for them unchanged. Takes the props of a range input. On a phone it is larger, for a thumb (see styles.css).
  */
 export function Slider(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
   const ref = useRef<HTMLInputElement>(null);
@@ -360,6 +350,9 @@ export function Slider(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'
   const min = Number(props.min ?? 0), max = Number(props.max ?? 100);
   const value = Number(props.value ?? min);
   const frac = max > min ? Math.min(1, Math.max(0, (value - min) / (max - min))) : 0;
+  // From a negative to a positive value, the track is filled between 0 (marked on it) and the knob; otherwise from its left end to the knob.
+  const signed = min < 0 && max > 0;
+  const zero = signed ? -min / (max - min) : 0;
   const nudge = (dir: -1 | 1) => {
     const el = ref.current;
     if (!el || el.disabled) return;
@@ -372,6 +365,7 @@ export function Slider(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'
   const save = () => ref.current?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); // what the slider's own onPointerUp saves on
   const press = (dir: -1 | 1) => (e: React.PointerEvent) => {
     e.stopPropagation();
+    if (e.button) return; // only the main mouse button
     stop();
     nudge(dir);
     timer.current.wait = window.setTimeout(() => { timer.current.rep = window.setInterval(() => nudge(dir), 70); }, 400);
@@ -384,8 +378,8 @@ export function Slider(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'
     </button>
   );
   return (
-    <span className="rng" style={{ '--p': frac } as CSSProperties}>
-      {button(-1)}<span className="rng-track"><input {...props} ref={ref} type="range" /></span>{button(1)}
+    <span className={'rng' + (signed ? ' signed' : '')} style={{ '--from': Math.min(zero, frac), '--to': signed ? Math.max(zero, frac) : frac, '--zero': zero } as CSSProperties}>
+      {button(-1)}<span className="rng-track">{signed && <span className="rng-zero" aria-hidden="true">0</span>}<input {...props} ref={ref} type="range" /></span>{button(1)}
     </span>
   );
 }
