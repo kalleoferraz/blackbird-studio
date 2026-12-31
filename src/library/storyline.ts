@@ -50,6 +50,17 @@ export const sceneFolder = (position: number, label: string | null): string => {
   return l && l !== 'untitled' ? `S${position} - ${l}` : `S${position}`;
 };
 
+/** The folder of a scene (that may not be there yet) in a segment. */
+export async function sceneFolderIn(q: Q, segmentId: string, position: number, label: string | null): Promise<string> {
+  const row = (await q.select({ segPos: segment.position, segTitle: segment.title, chapterPos: chapter.position, chapterTitle: chapter.title, appendix: chapter.appendix, projectId: chapter.projectId,
+    editionId: chapter.editionId, edIsOriginal: edition.isOriginal, edFolder: edition.folder })
+    .from(segment).innerJoin(chapter, eq(chapter.id, segment.chapterId)).leftJoin(edition, eq(edition.id, chapter.editionId)).where(eq(segment.id, segmentId)).limit(1))[0];
+  if (!row) throw notFound();
+  const root = storylineRootOf(row.edIsOriginal === null ? null : { isOriginal: !!row.edIsOriginal, folder: row.edFolder });
+  const index = chapterIndexLabel(row.chapterPos, row.appendix, await appendixesOf(q, row.editionId, row.projectId));
+  return `${storylineFolder(index, row.chapterTitle, row.segPos, row.segTitle, root)}/${sceneFolder(position, label)}`;
+}
+
 /**
  * A take's file name (without extension) under the current rule, from the earlier ones: `01.0210 - Lane - Text (G2)`
  * (2026-11-20), `01.0210 - Lane - Text (2)` (before; the kind comes from the take's origin) and `S1.0210.G2 - Lane - Text`

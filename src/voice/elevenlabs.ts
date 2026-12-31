@@ -6,6 +6,7 @@ import { HttpError } from '../server/http.js';
 import { projectVoiceConfig, projectVoiceSettings, voiceOffReason } from './settings.js';
 import { DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL } from '../shared/voice.js';
 import type { VoiceSettings } from '../shared/voice.js';
+import type { HeardWord } from '../shared/scene-audio.js';
 
 export const TRANSCRIPTION_MODEL = 'scribe_v3';
 
@@ -276,6 +277,31 @@ export class ElevenLabs {
     form.set('timestamps_granularity', 'none');
     const r = await this.json<{ text?: string }>('POST', '/v1/speech-to-text', 'transcribing a recording', { form, timeoutMs: 600_000 });
     return (r.text ?? '').trim();
+  }
+
+  /** Speech to text of a scene with several voices: every word with its time and the voice that says it. */
+  async hear(audio: { name: string; data: Uint8Array; type: string }, languageCode?: string | null): Promise<HeardWord[]> {
+    const form = new FormData();
+    form.set('file', new Blob([new Uint8Array(audio.data)], { type: audio.type }), audio.name);
+    form.set('model_id', TRANSCRIPTION_MODEL);
+    if (languageCode) form.set('language_code', languageCode);
+    form.set('tag_audio_events', 'false');
+    form.set('timestamps_granularity', 'word');
+    form.set('diarize', 'true');
+    const r = await this.json<{ words?: { text?: string; type?: string; start?: number | null; end?: number | null; speaker_id?: string | null }[] }>('POST', '/v1/speech-to-text', 'transcribing a recording', { form, timeoutMs: 1_800_000 });
+    const out: HeardWord[] = [];
+    let at = 0, voice = 'speaker_0';
+    for (const w of r.words ?? []) {
+      if (!w.text || w.type === 'audio_event') continue;
+      // A word without a time or a voice goes with the one before it.
+      const startMs = typeof w.start === 'number' ? Math.round(w.start * 1000) : at;
+      const endMs = Math.max(startMs, typeof w.end === 'number' ? Math.round(w.end * 1000) : startMs);
+      if (w.type === 'spacing') { out.push({ text: w.text, startMs, endMs, voice, spacing: true }); continue; }
+      voice = w.speaker_id || voice;
+      at = endMs;
+      out.push({ text: w.text, startMs, endMs, voice });
+    }
+    return out;
   }
 
   /** Voice isolator: the recording with its background noise removed (the answer's format is whatever ElevenLabs sends). */

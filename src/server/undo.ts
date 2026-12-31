@@ -271,6 +271,7 @@ async function describe(q: Q, request: Req, s: Scope, before: Shot, after: Shot,
     }
     case 'POST segments/:id/balance': case 'POST segments/:id/balance-automate': text = 'Balance audio'; about = 'segment'; break;
     case 'POST segments/:id/scenes': text = `Add scene ${quote(sceneName)}`; about = 'segment'; break;
+    case 'POST segments/:id/import-text': case 'POST scene-imports/:id/apply': text = `Import scene ${quote(sceneName)}`; about = 'segment'; break;
     case 'PATCH scenes/:id': text = changed('scene', s.id, 'hidden') ? `${sc?.hidden ? 'Hide' : 'Show'} scene ${quote(sceneName)}` : `Rename scene ${quote(before.get(`scene:${s.id}`)?.row.label ?? sceneName)}`; about = 'segment'; break;
     case 'POST scenes/:id/split': text = `Split scene ${quote(sceneName)}`; about = 'segment'; break;
     case 'POST scenes/:id/merge-previous': text = `Merge scene ${quote(sceneName)} with the previous`; about = 'segment'; break;

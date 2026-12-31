@@ -9,6 +9,12 @@ import type { Character, Cue, Lane, NoteItem, Scene } from './types.ts';
 import { heardCues } from './nav.ts';
 
 export type ExportFormat = 'md' | 'wav' | 'mp3';
+/** How far an audio export is: what it does now, and the share of the whole, 0 to 1. */
+export interface ExportStep { label: string; done: number }
+/** Where each part of an export ends in the whole. */
+const LOADED = 0.3, MIXED = 0.85;
+/** Lets the page draw. */
+const breathe = () => new Promise((res) => setTimeout(res, 0));
 
 const RATE = 48000;
 const STEP_S = 0.01; // the level, speed and pitch follow their envelopes in steps this long
@@ -42,7 +48,7 @@ export function sceneMarkdown(scene: Scene, index: number, place: ScenePlace, ch
 }
 
 /** Mixes the scene down as it plays: each unmuted cue's chosen take, with its level, fades, envelopes, speed and pitch. */
-export async function renderScene(scene: Scene, groups?: { of: (c: Cue) => number; count: number }): Promise<AudioBuffer> {
+export async function renderScene(scene: Scene, groups?: { of: (c: Cue) => number; count: number }, onStep?: (s: ExportStep) => void): Promise<AudioBuffer> {
   const frames = Math.max(1, Math.ceil((scene.lengthMs / 1000) * RATE));
   // With `groups` the result has a stereo pair of channels for each group (the lane of each cue, say) instead of the mix: [group 0 left, group 0 right, group 1 left, ...].
   const ctx = new OfflineAudioContext({ numberOfChannels: 2 * (groups?.count ?? 1), length: frames, sampleRate: RATE });
@@ -69,13 +75,14 @@ export async function renderScene(scene: Scene, groups?: { of: (c: Cue) => numbe
     }
     return p;
   };
-  let shifter: Promise<void> | null = null;
+  let shifter: Promise<void> | null = null, loaded = 0;
   const takes = scene.cues.flatMap((c) => {
     const clip = c.clips.find((k) => k.id === c.clipId);
     return clip && !c.muted && !clip.fileMissing ? [{ c, clip }] : [];
   });
   await Promise.all(takes.map(async ({ c, clip }) => {
     const buffer = await load(assetUrl(clip.assetId, clip.light));
+    onStep?.({ label: 'Loading the audio', done: (LOADED * ++loaded) / takes.length });
     const lenS = Math.min(c.lengthMs, clip.lengthMs) / 1000, when = c.startMs / 1000;
     if (lenS <= 0 || when >= frames / RATE) return;
     const src = ctx.createBufferSource(), gain = ctx.createGain();
@@ -109,10 +116,14 @@ export async function renderScene(scene: Scene, groups?: { of: (c: Cue) => numbe
     src.start(when, clip.offsetMs / 1000);
     src.stop(when + lenS);
   }));
-  return ctx.startRendering();
+  if (!onStep) return ctx.startRendering();
+  const mixed = () => onStep({ label: 'Mixing', done: LOADED + (MIXED - LOADED) * Math.min(1, (ctx.currentTime * RATE) / frames) });
+  mixed();
+  const timer = setInterval(mixed, 150);
+  try { return await ctx.startRendering(); } finally { clearInterval(timer); }
 }
 
-function wavBlob(audio: AudioBuffer): Blob {
+async function wavBlob(audio: AudioBuffer, onDone?: (share: number) => void): Promise<Blob> {
   const ch = audio.numberOfChannels, n = audio.length, bytes = 3; // 24-bit PCM
   const data = n * ch * bytes, buf = new ArrayBuffer(44 + data), v = new DataView(buf);
   const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -124,6 +135,7 @@ function wavBlob(audio: AudioBuffer): Blob {
   const chans = Array.from({ length: ch }, (_, i) => audio.getChannelData(i));
   let o = 44;
   for (let i = 0; i < n; i++) {
+    if (i % (10 * BLOCK) === 0) { onDone?.(i / n); await breathe(); }
     for (const c of chans) {
       const s = Math.round(Math.max(-1, Math.min(1, c[i]!)) * 8388607);
       v.setUint8(o, s & 0xff); v.setUint8(o + 1, (s >> 8) & 0xff); v.setUint8(o + 2, (s >> 16) & 0xff);
@@ -133,7 +145,7 @@ function wavBlob(audio: AudioBuffer): Blob {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-async function mp3Blob(audio: AudioBuffer): Promise<Blob> {
+async function mp3Blob(audio: AudioBuffer, onDone?: (share: number) => void): Promise<Blob> {
   const enc = await createMp3Encoder();
   enc.configure({ sampleRate: audio.sampleRate as 48000, channels: 2, bitrate: MP3_KBPS });
   const l = audio.getChannelData(0), r = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0);
@@ -141,20 +153,22 @@ async function mp3Blob(audio: AudioBuffer): Promise<Blob> {
   const keep = (chunk: Uint8Array) => { if (chunk.length) parts.push(chunk.slice()); }; // the encoder reuses its buffer
   for (let s = 0; s < audio.length; s += BLOCK) {
     keep(enc.encode([l.subarray(s, s + BLOCK), r.subarray(s, s + BLOCK)]));
-    await new Promise((res) => setTimeout(res, 0)); // keeps the page responsive
+    onDone?.(s / audio.length);
+    await breathe();
   }
   keep(enc.finalize());
   return new Blob(parts as BlobPart[], { type: 'audio/mpeg' });
 }
 
 export async function exportScene(format: ExportFormat, scene: Scene, index: number, place: ScenePlace, characters: Character[], lanes: readonly Lane[],
-  refsOf?: (cueId: string) => { key: string; href?: string | null }[]): Promise<void> {
+  refsOf?: (cueId: string) => { key: string; href?: string | null }[], onStep?: (s: ExportStep) => void): Promise<void> {
   if (format === 'md') {
     save(new Blob([sceneMarkdown(scene, index, place, characters, refsOf)], { type: 'text/markdown;charset=utf-8' }), fileName(scene, index, place, 'md'));
     return;
   }
-  const audio = await renderScene({ ...scene, cues: heardCues(scene.cues, lanes) }); // muted and solo lanes as in playback
-  save(format === 'wav' ? wavBlob(audio) : await mp3Blob(audio), fileName(scene, index, place, format));
+  const audio = await renderScene({ ...scene, cues: heardCues(scene.cues, lanes) }, undefined, onStep); // muted and solo lanes as in playback
+  const writing = (share: number) => onStep?.({ label: `Writing the ${format.toUpperCase()} file`, done: MIXED + (1 - MIXED) * share });
+  save(await (format === 'wav' ? wavBlob : mp3Blob)(audio, writing), fileName(scene, index, place, format));
 }
 
 /** A cue's references for the export, `(REFKEY)` linking to the source's address where it has one. */

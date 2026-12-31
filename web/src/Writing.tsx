@@ -1,10 +1,12 @@
 import { CueMark, useAi } from './aiThreads.tsx';
 import { REVIEW_LABEL, stronger, type Review } from '../../src/shared/review.ts';
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
-import { ExportIcon, SplitIcon } from './icons.tsx';
+import { ExportIcon, ImportIcon, SplitIcon } from './icons.tsx';
+import type { ImportItems } from './ImportScene.tsx';
 import { MIN_CUT_MS, canCutAt, cutMsForText, splitBody } from './cueCut.ts';
-import { ReviewExportDialog, ReviewIcon, flaggedCues } from './ReviewExport.tsx';
-import { cueRefsOf, exportScene, type ExportFormat, type ScenePlace } from './sceneExport.ts';
+import { ReviewIcon } from './ReviewExport.tsx';
+import { cueRefsOf, type ExportFormat, type ScenePlace } from './sceneExport.ts';
+import { useSceneExport } from './SceneExport.tsx';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
 import { api, uploadFile } from './api.ts';
@@ -32,6 +34,8 @@ import { usePerms } from './permissions.tsx';
 import { CcIcon, MicIcon, useCapture } from './RecordCue.tsx';
 
 interface Props {
+  /** "Import scene", after the last scene. */
+  importItems: ImportItems;
   content: SegmentContent;
   characters: Character[];
   readOnly: boolean;
@@ -90,7 +94,7 @@ const TYPE_LABEL: Record<CueType, string> = { speech: 'Speech', sfx: 'Sound effe
 /** Opens "Generate audio" for a cue (set by Writing, used by every cue block). */
 const GenerateCtx = createContext<((cue: Cue, preset: GeneratePreset) => void) | null>(null);
 
-export function Writing({ content, characters, readOnly, onContent, onError, onNewCharacter, onOpenCharacter }: Props) {
+export function Writing({ content, characters, importItems, readOnly, onContent, onError, onNewCharacter, onOpenCharacter }: Props) {
   const [generating, setGenerating] = useState<null | { cue: Cue; preset: GeneratePreset }>(null);
   const [confirm, setConfirm] = useState<null | { title: string; message: string; label: string; run: () => Promise<void>; notDanger?: boolean }>(null);
   const [picking, setPicking] = useState<null | { cue: Cue; colour: string }>(null);
@@ -162,6 +166,7 @@ export function Writing({ content, characters, readOnly, onContent, onError, onN
       {!!gone?.lost.length && lastScene && <section className="removed-lost"><p className="small">Removed cues whose scene is gone. Restored, they go to the last scene.</p>{gone.lost.map((r) => removedCue(r, lastScene.id))}</section>}
       {!readOnly && <div className="segment-end">
         <button className="add-scene" onClick={() => void call('POST', `/api/segments/${content.segment.id}/scenes`, {})}>+ Add scene</button>
+        <MenuButton className="import-end" title="Import a scene after the last one" items={importItems(content.segment, 'end')}><ImportIcon /> Import scene</MenuButton>
         {isMobile && capture && lastScene && !lastScene.hidden && <button className="record-end" disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon /> Record cue</button>}
       </div>}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
@@ -193,19 +198,11 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   const [label, setLabel] = useState(seg.label ?? '');
   const [editingTitle, setEditingTitle] = useState(false);
   const [balancing, setBalancing] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState('');
-  const [exportAsk, setExportAsk] = useState<ExportFormat | null>(null);
-  const runExport = (format: ExportFormat, sure = false) => {
-    if (!sure && flaggedCues(seg.cues).length) { setExportAsk(format); return; }
-    setExporting(true);
-    exportScene(format, seg, index, place, characters, [...lanes.values()], cueRefsOf(notes.forTarget))
-      .catch((e) => setExportFailed(errorText(e)))
-      .finally(() => setExporting(false));
-  };
+  const sceneExport = useSceneExport(() => ({ scene: seg, index, place, characters, lanes: [...lanes.values()], refsOf: cueRefsOf(notes.forTarget) }), setExportFailed);
   const exportItem = (format: ExportFormat, label: string, ext: string, close: () => void) => (
     <button key={format} className="menu-item plain" disabled={format !== 'md' && !seg.cues.some((c) => c.clipId && !c.muted)}
-      onClick={() => { close(); runExport(format); }}>{label}<span className="menu-hint">{ext}</span></button>);
+      onClick={() => { close(); sceneExport.ask(format); }}>{label}<span className="menu-hint">{ext}</span></button>);
   useEffect(() => setLabel(seg.label ?? ''), [seg.label]);
   const saveTitle = () => {
     setEditingTitle(false);
@@ -230,6 +227,10 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
     // The bars between cues add a scene below; a phone has no bars, and its menu adds one above.
     ...(isMobile ? [{ label: 'Add scene above', onClick: () => addScene({ beforeSceneId: seg.id }) } as MenuItem] : []),
     { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
+    // Balancing and exporting a scene: authors and editors only.
+    ...(sceneStaff ? ['sep' as const,
+      { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
+      { label: 'Export', icon: <ExportIcon />, sub: (close: () => void) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] } as MenuItem] : []),
     'sep',
     { label: 'Hide scene', checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },
     ...(hideRemoved ? [{ label: 'Hide removed cues', checked: hideRemoved.on, hint: String(hideRemoved.n), onClick: hideRemoved.flip } as MenuItem] : []),
@@ -237,10 +238,6 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
       title: 'Delete scene', label: 'Delete',
       message: seg.cues.length ? `This scene has ${seg.cues.length} cue${seg.cues.length === 1 ? '' : 's'}. Delete the scene with ${seg.cues.length === 1 ? 'it' : 'them'}?` : 'Delete this empty scene?',
       run: async () => { await call('DELETE', `/api/scenes/${seg.id}`); } }) },
-    // Balancing and exporting a scene: authors and editors only.
-    ...(sceneStaff ? ['sep' as const,
-      { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
-      { label: 'Export', icon: <ExportIcon />, disabled: exporting, sub: (close: () => void) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] } as MenuItem] : []),
   ];
   // Dragging a cue onto another: it goes before or after that one (the half the pointer is in), in this or another scene.
   const [dropAt, setDropAt] = useState<string | null>(null);
@@ -289,10 +286,9 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
         <span className="line" />
         <span className="seg-start">{formatClock(seg.startMs)}</span>
         <span className="seg-length">{formatMinutes(seg.lengthMs)}</span>
-        {exporting && <span className="seg-exporting">Exporting…</span>}
         {!readOnly && <MenuButton className="icon" items={menu} title="Scene">⋯</MenuButton>}
         <Message text={exportFailed} title="Export failed" onClose={() => setExportFailed('')} />
-        {exportAsk && <ReviewExportDialog cues={seg.cues} characters={characters} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
+        {sceneExport.dialogs}
         {balancing && <BalanceDialog scope={`All lanes of scene ${seg.label || index + 1}`} onClose={() => setBalancing(false)}
           run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>}
           automate={async (cueIds) => {

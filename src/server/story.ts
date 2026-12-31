@@ -19,12 +19,12 @@ import { MAX_UPLOAD, storeFile, type AssetRow } from '../library/files.js';
 import { trashFile } from '../library/trash.js';
 import { usageOf } from './library.js';
 import { chapterIndexLabel } from '../library/managed.js';
-import { storylineName, takeKind } from '../library/storyline.js';
+import { sceneFolderIn, storylineName, takeKind } from '../library/storyline.js';
 import { placeStorylineTakes, renameStorylineFolders, renameTakesToText, storylineState } from '../library/storyline-sync.js';
 import { accessTo, accessToEntity, editionAccess, checkId } from './access.js';
 import type { Permission } from '../shared/permissions.js';
 import { limitEnvelope, takeBars } from '../shared/balance-bars.js';
-import { BALANCE_DEFAULTS, BALANCE_TARGET_MAX, BALANCE_TARGET_MIN, planBalance, assetLoudness, autoLevel, measureBytes, saveLoudness, type BalanceTargets } from './levels.js';
+import { BALANCE_DEFAULTS, BALANCE_TARGET_MAX, BALANCE_TARGET_MIN, planBalance, assetLoudness, autoLevel, FIRST_TAKE_LUFS, levelFor, measureBytes, saveLoudness, type BalanceTargets } from './levels.js';
 import { authenticate } from './auth-routes.js';
 import { duckLane, parseDuckSettings } from './duck.js';
 import {
@@ -55,6 +55,7 @@ import {
   type ClipPatch,
   type CuePatch,
   cueRow,
+  segmentContext,
   mergeableNext,
   type CueType,
   splitCue,
@@ -66,6 +67,7 @@ import { LEVEL_MAX_DB, LEVEL_MIN_DB, PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, clea
 import { HttpError, asBody, badRequest, optBool, optInt, optString, reqString } from './http.js';
 import { checkBase, claimOp, givenId, idFor } from './offline.js';
 import { recordSegment, recordStory, undoNote } from './undo.js';
+import { IMPORT_TEXT_MAX, checkVoices, dropRecording, holdRecording, importRecording, importText, nextScene, readCast, readAt, recording, recordingBytes, recordingView } from './scene-import.js';
 import { eraseCueHistory, keepRemoved, removedIn, restoreRemoved, versionsOf } from './cue-versions.js';
 
 const MAX_NUMBERED = 99;
@@ -477,6 +479,77 @@ export function registerStoryRoutes(app: FastifyInstance): void {
       return { created };
     }, true);
     return reply.code(201).send(result);
+  });
+
+  // ---- "Import scene" (scene-import.ts) ---------------------------------------------------------------
+
+  app.post('/api/segments/:id/import-text', { ...auth, bodyLimit: 2 * IMPORT_TEXT_MAX }, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    const body = asBody(request.body);
+    const markdown = reqString(body, 'markdown', IMPORT_TEXT_MAX, { trim: false });
+    const choices = readCast(body.cast), at = readAt(body.at);
+    const result = await segmentWrite(request, 'segment', id, async (tx) => {
+      const { projectId } = await segmentContext(tx, id);
+      return importText(tx, { userId: userId(request), projectId, segmentId: id, markdown, at, choices });
+    }, true);
+    return reply.code(201).send(result);
+  });
+
+  /** A recording of a scene: kept aside and transcribed in the background; `GET /api/scene-imports/:id` tells how far it is. */
+  app.post('/api/segments/:id/import-audio', { onRequest: authenticate(), bodyLimit: MAX_UPLOAD + 4096 }, async (request, reply) => {
+    const id = checkId((request.params as { id: string }).id);
+    const name = String((request.query as Record<string, unknown>).name ?? '').slice(-200);
+    if (!/\.(wav|mp3)$/i.test(name)) throw badRequest('invalid_name', 'Only WAV and MP3 files are accepted here.');
+    const data = recordingOf(request.body);
+    const { projectId, language } = await withDb(async (db) => {
+      await accessToEntity(db, userId(request), 'segment', id, { need: 'script.edit' });
+      await accessToEntity(db, userId(request), 'segment', id, { need: 'ai.generate' });
+      return segmentContext(db as unknown as Tx, id);
+    });
+    const { client } = await elevenLabs(userId(request), projectId);
+    const r = await holdRecording({ userId: userId(request), segmentId: id, projectId, name, data, language: language.split('-')[0]!.toLowerCase(), client, log: request.log });
+    return reply.code(202).send(recordingView(r));
+  });
+
+  app.get('/api/scene-imports/:id', auth, async (request) => recordingView(recording(checkId((request.params as { id: string }).id), userId(request))));
+
+  app.delete('/api/scene-imports/:id', auth, async (request) => {
+    await dropRecording(recording(checkId((request.params as { id: string }).id), userId(request)).id);
+    return { ok: true };
+  });
+
+  /** The voices have their characters: the recording goes to the library and the scene is made. */
+  app.post('/api/scene-imports/:id/apply', { ...auth, bodyLimit: 65536 }, async (request, reply) => {
+    const r = recording(checkId((request.params as { id: string }).id), userId(request));
+    const body = asBody(request.body);
+    const choices = readCast(body.cast), at = readAt(body.at);
+    checkVoices(r, choices);
+    r.applying = true;
+    try {
+      const folder = await withDb(async (db) => {
+        await accessToEntity(db, userId(request), 'segment', r.segmentId, { need: 'script.edit' });
+        const next = await nextScene(db, r.segmentId, at);
+        return sceneFolderIn(db, r.segmentId, next.position, next.label);
+      });
+      const data = await recordingBytes(r);
+      const loudness = await measureBytes(data);
+      const stored = await withDb((db) => storeFile(db, { projectId: r.projectId, folder, name: `Recording - ${r.name}`, data, only: ['audio'], maxBytes: MAX_UPLOAD }));
+      if (loudness) await saveLoudness(stored.asset.id, loudness);
+      if (!stored.duplicate) undoNote(request, { made: [stored.asset.id] });
+      const durationMs = Number((stored.asset.mediaInfo as { durationMs?: number } | null)?.durationMs ?? r.durationMs);
+      try {
+        // One level for all the voices: they keep the balance they have in the recording.
+        const result = await segmentWrite(request, 'segment', r.segmentId, (tx) => importRecording(tx, r, { userId: userId(request), assetId: stored.asset.id, durationMs, at, choices, level: levelFor(loudness, FIRST_TAKE_LUFS) }), true);
+        await dropRecording(r.id);
+        return reply.code(201).send(result);
+      } catch (e) {
+        // No scene: the file does not stay in the library. The recording still waits, so the author can try again.
+        if (!stored.duplicate) await inTransaction(async (tx) => { await trashFile(tx, stored.asset, userId(request)); await tx.delete(asset).where(eq(asset.id, stored.asset.id)); }).catch((x) => request.log.error(x));
+        throw e;
+      } finally {
+        if (stored.asset.status === 'pending') kickAudioJobs(request.log as Parameters<typeof kickAudioJobs>[0]);
+      }
+    } finally { r.applying = false; }
   });
 
   app.post('/api/scenes/:id/split', small, async (request, reply) => {

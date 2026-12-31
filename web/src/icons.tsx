@@ -74,6 +74,11 @@ export const ExportIcon = () => (
   <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12.5v3A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-3" /><path d="M10 13V3.5" /><path d="M6.5 7L10 3.5L13.5 7" /></svg>
 );
 
+/** An arrow into a tray: import. */
+export const ImportIcon = ({ size = 16 }: { size?: number }) => (
+  <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12.5v3A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-3" /><path d="M10 3.5V13" /><path d="M6.5 9.5L10 13l3.5-3.5" /></svg>
+);
+
 /** Arrows going apart from a line: a cut, the sign of splitting a cue. */
 export const SplitIcon = () => (
   <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3v14" /><path d="M7.5 10H2.5M4.5 7.5L2 10l2.5 2.5" /><path d="M12.5 10h5M15.5 7.5L18 10l-2.5 2.5" /></svg>

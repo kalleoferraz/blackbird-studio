@@ -4,7 +4,9 @@ import { toNav } from './nav.ts';
 import { NavContext, type PlaybackStore } from './playback.ts';
 import type { ScriptTab, TabScene } from './tabs.ts';
 import type { SegmentContent } from './types.ts';
-import { errorText } from './ui.tsx';
+import { MenuButton, errorText } from './ui.tsx';
+import { ImportIcon } from './icons.tsx';
+import type { ImportItems } from './ImportScene.tsx';
 import { Writing } from './Writing.tsx';
 
 type WritingProps = ComponentProps<typeof Writing>;
@@ -21,7 +23,7 @@ const DOC_WIDTH = 750, FACE_GAP = 16;
 const FACE_MAX = 88;
 
 export function ScriptColumn({ tab, store, content: found, shown, style, follow, narrow, landscape, readOnly, scrolls, resume, showing, onShown, jumpScene, onJumped, onFocus, onLoaded, onContent, onSegment, onAt, onScrolled,
-  onEditing, record, onRename, characters, onNewCharacter, onOpenCharacter, onError }: {
+  onEditing, record, onRename, characters, importItems, onNewCharacter, onOpenCharacter, onError }: {
   tab: ScriptTab; store: PlaybackStore;
   /** The tab's segment, once loaded. */
   content: SegmentContent | undefined;
@@ -41,6 +43,8 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
   onAt: (at: TabScene | undefined) => void; onScrolled: () => void;
   onEditing: (on: boolean) => void; record: (cueId: string) => void;
   onRename: (kind: 'chapter' | 'segment', id: string, title: string) => void;
+  /** "Import scene", at the end of the segment's title. */
+  importItems: ImportItems;
   characters: WritingProps['characters']; onNewCharacter: WritingProps['onNewCharacter']; onOpenCharacter: WritingProps['onOpenCharacter']; onError: (m: string) => void;
 }) {
   const perms = usePerms();
@@ -244,9 +248,12 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
           <div className="doc">
             <div className="seg-titles">
               <TitleEdit className="chapter-title" value={content.segment.chapterTitle} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('chapter', content.segment.chapterId, v)} />
-              <TitleEdit className="segment-title" value={content.segment.title} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('segment', content.segment.id, v)} />
+              <div className={'title-field' + (readOnly ? '' : ' with-import')}>
+                <TitleEdit className="segment-title" value={content.segment.title} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('segment', content.segment.id, v)} />
+                {!readOnly && <MenuButton className="title-import" title="Import a scene before the first one" items={importItems(content.segment, 'start')}><ImportIcon size={20} /></MenuButton>}
+              </div>
             </div>
-            <Writing content={content} characters={characters} readOnly={readOnly} onContent={onContent} onError={onError}
+            <Writing content={content} characters={characters} importItems={importItems} readOnly={readOnly} onContent={onContent} onError={onError}
               onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} />
           </div>
         ) : <p className="muted">Select or add a segment.</p>}

@@ -12,6 +12,9 @@ export type MenuItem =
   | { label: string; sub: ReactNode | ((close: () => void) => ReactNode); disabled?: boolean; icon?: ReactNode }
   | 'sep';
 
+/** An entry that does something. */
+export type MenuAction = Extract<MenuItem, { onClick: () => void }>;
+
 /** Which of a menu's panels (a submenu, a take's info) is open: one at a time. */
 interface FlyState { open: boolean; show: () => void; hide: () => void }
 
@@ -244,6 +247,17 @@ export function Message({ text, title = 'Something went wrong', onClose }: { tex
         <p className="message-text" role="alert">{text}</p>
         <div className="row end"><button type="button" className="primary" autoFocus onClick={onClose}>OK</button></div>
       </Dialog>
+    </div>
+  );
+}
+
+/** A named progress bar: a share from 0 to 1, or `busy` when nobody knows how far it is. `note` stands in place of the percentage. */
+export function ProgressBar({ label, value, note }: { label: string; value: number | 'busy'; note?: string }) {
+  const pct = value === 'busy' ? 0 : Math.round(value * 100);
+  return (
+    <div className="imp-bar">
+      <div className="imp-bar-head"><span>{label}</span><span className="muted small">{note ?? (value === 'busy' ? '' : `${pct}%`)}</span></div>
+      <div className={'upload-bar' + (value === 'busy' ? ' busy' : '')} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} {...(value === 'busy' ? {} : { 'aria-valuenow': pct })}><div style={value === 'busy' ? undefined : { width: `${pct}%` }} /></div>
     </div>
   );
 }

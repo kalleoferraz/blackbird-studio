@@ -14,6 +14,7 @@ import { EditionCtx, chooseEdition, chosenEdition, editionParam } from './editio
 import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
+import { useSceneImport } from './ImportScene.tsx';
 import { foldKey } from '../../src/shared/documents.ts';
 import { ScriptColumn } from './ScriptColumn.tsx';
 import { AssistantIcon, ChevronIcon, FolderIcon, IndexIcon, NoteIcon, PageIcon, PersonIcon, QuillIcon } from './icons.tsx';
@@ -392,6 +393,24 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     history.replaceState(history.state, '', `#/p/${projectId}/s/${id}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   };
+
+  /** Puts the script on a scene. */
+  const openScene = (id: string, sceneId: string) => {
+    if (playback.rec) { setError('Stop the recording first.'); return; }
+    setJumping({ tabId: viewsRef.current.lastScript, segmentId: id, sceneId });
+    if (id !== segmentId || docId) openSegment(id);
+    showView('script');
+  };
+  // "Import scene", from the index and from a segment's title.
+  const [reveal, setReveal] = useState<string | null>(null);
+  const openSceneRef = useRef(openScene); openSceneRef.current = openScene; // the import may end long after it was asked for
+  const sceneImport = useSceneImport({ characters, references, onDone: (id, c) => {
+    setContent(c); // the new scene is there when the view is sent to it
+    setReveal(id);
+    void loadCharacters(); void loadProject(); void loadNotes(); window.dispatchEvent(new Event('library-changed'));
+    void loadStory().catch((e) => setError(errorText(e)));
+    if (c.created) openSceneRef.current(id, c.created);
+  } });
 
   // A cue picked in the Library (a file's preview): open its segment, put the playhead on it and scroll to it.
   const [showing, setShowing] = useState<{ segmentId: string; cueId: string } | null>(null);
@@ -788,6 +807,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       {integrations && <IntegrationsDialog projectId={projectId} onClose={() => { setIntegrations(false); window.dispatchEvent(new Event('ai-changed')); }} />}
       <Message title="Snapshot" text={saved} onClose={() => setSaved('')} />
       <Message text={error} onClose={() => setError('')} />
+      {sceneImport.dialog}
       <div className={'script-body' + (foldRight ? ' right-folded' : '')} data-mview={isMobile ? mview : undefined}
         style={{ '--lw': foldLeft ? `${STRIP}px` : `${leftW}px`, '--rw': foldRight ? `${STRIP}px` : `${rightW}px` } as CSSProperties}>
         {!isMobile && !foldLeft && <Splitter side="left" width={leftW} onChange={setLeftW} />}
@@ -802,8 +822,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           <PanelTabs tabs={[{ id: 'script', name: 'Script', icon: <QuillIcon /> }, { id: 'documents', name: 'Documents', icon: <PageIcon /> }]} current={leftShown} onPick={setLeftTab}
             after={!isMobile && <button type="button" className="fold" aria-label="Collapse the left panel" title="Collapse" onClick={() => setLeftFolded(true)}><ChevronIcon /></button>} />
           {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} currentSceneId={covered ? null : curScene} scenesOf={(s) => segments[s.id]?.scenes ?? s.scenes ?? []} readOnly={!!readOnly}
-            onOpenScene={(id, sceneId) => { if (playback.rec) { setError('Stop the recording first.'); return; } setJumping({ tabId: views.lastScript, segmentId: id, sceneId }); if (id !== segmentId || docId) openSegment(id); showView('script'); }}
+            onOpenScene={openScene}
             onPick={() => showView('script')}
+            importItems={sceneImport.items} reveal={reveal} onRevealed={() => setReveal(null)}
             onStory={setStory} onOpenSegment={(id) => { setJumping(null); openSegment(id); }} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); reloadSegments(); }} />
           : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} dirty={dirtyDocs} readOnly={!perms.can('documents.edit')} onGroups={setDocuments} onOpen={openDocument}
             onDeleted={(ids) => {
@@ -850,7 +871,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
               }}
               onAt={(at) => setViews((v) => patchScript(v, t.id, { at }))} onScrolled={() => saveViews.current()}
               onEditing={setEditing} record={record} onRename={(kind, id, title) => void renameTitle(kind, id, title)}
-              characters={characters} onError={setError}
+              characters={characters} importItems={sceneImport.items} onError={setError}
               onNewCharacter={(then) => { if (isMobile) showView('characters'); openEditor({ then }); }}
               onOpenCharacter={readOnly ? undefined : (c) => { if (isMobile) showView('characters'); openEditor({ character: c }); }} />
           ) : visitedDocs.current.has(t.docId) && (

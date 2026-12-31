@@ -17,9 +17,15 @@ export function needsConversion(f: File): boolean {
 
 const baseName = (name: string) => name.replace(/\.[^./\\]+$/, '') || 'audio';
 
-/** The file as it can be uploaded: WAV and MP3 (and anything that is not audio) unchanged, other audio converted. */
-export async function asUploadable(f: File): Promise<File> {
-  if (!needsConversion(f)) return f;
+/** True for a file larger than the server accepts. */
+export const tooLarge = (f: File): boolean => f.size > MAX_BYTES;
+
+/**
+ * The file as it can be uploaded: WAV and MP3 (and anything that is not audio) unchanged, other audio converted.
+ * With `shrink`, a WAV or MP3 larger than the server accepts is converted too.
+ */
+export async function asUploadable(f: File, { shrink = false } = {}): Promise<File> {
+  if (!needsConversion(f) && !(shrink && tooLarge(f))) return f;
   let audio: AudioBuffer;
   try {
     const ctx = new OfflineAudioContext(1, 1, RATE); // decodes to 48 kHz, keeping the file's channels

@@ -23,8 +23,8 @@ import { AudioHelp, TimelineHelp } from './TimelineHelp.tsx';
 import { Confirm, Menu, MenuButton, useKeepInView, errorText, useLocalState, Slider, type MenuItem } from './ui.tsx';
 import { ExportIcon, MergeIcon, SplitIcon } from './icons.tsx';
 import { MIN_CUT_MS, canCutAt, mergeablePairs, splitBody } from './cueCut.ts';
-import { ReviewExportDialog, flaggedCues } from './ReviewExport.tsx';
-import { cueRefsOf, exportScene, type ExportFormat } from './sceneExport.ts';
+import { cueRefsOf } from './sceneExport.ts';
+import { useSceneExport } from './SceneExport.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { audioMenuItems } from './audioMenu.ts';
 import { plainMd } from './md.tsx';
@@ -935,29 +935,21 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 
   // Export of the scene shown, as from the scene's menu in the script.
   const notesForTarget = useNotes().forTarget;
-  const [exporting, setExporting] = useState(false);
-  const [exportAsk, setExportAsk] = useState<ExportFormat | null>(null);
-  const runExport = (format: ExportFormat, sure = false) => {
-    if (!sure && flaggedCues(scene.cues).length) { setExportAsk(format); return; }
-    setExporting(true);
-    exportScene(format, scene, sceneIndex, { projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }, characters, content.lanes, cueRefsOf(notesForTarget))
-      .catch((e) => onError(errorText(e)))
-      .finally(() => setExporting(false));
-  };
+  const sceneExport = useSceneExport(() => ({ scene, index: sceneIndex, characters, lanes: content.lanes, refsOf: cueRefsOf(notesForTarget),
+    place: { projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title } }), onError);
   const noAudio = !scene.cues.some((c) => c.clipId && !c.muted);
   const exportItems: MenuItem[] = [
-    { label: 'Text', hint: 'MD', onClick: () => runExport('md') },
-    { label: 'Audio', hint: 'WAV', disabled: noAudio, onClick: () => runExport('wav') },
-    { label: 'Audio', hint: 'MP3', disabled: noAudio, onClick: () => runExport('mp3') },
+    { label: 'Text', hint: 'MD', onClick: () => sceneExport.ask('md') },
+    { label: 'Audio', hint: 'WAV', disabled: noAudio, onClick: () => sceneExport.ask('wav') },
+    { label: 'Audio', hint: 'MP3', disabled: noAudio, onClick: () => sceneExport.ask('mp3') },
   ];
 
   return (
     <section className="timeline" tabIndex={-1} ref={sectionRef} style={{ height }} data-testid="timeline" onPointerDownCapture={() => setLaneOn(null)} onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { over.current = false; }}>
       <div className="tl-divider" onPointerDown={startResize} title="Drag to resize" />
       <div className="tl-head">
-        {!staff ? null : exporting ? <span className="tl-export busy" title="Exporting…"><ExportIcon /></span>
-          : <MenuButton className="tl-export" items={exportItems} title="Export this scene"><ExportIcon /></MenuButton>}
-        {exportAsk && <ReviewExportDialog cues={scene.cues} characters={characters} onGo={() => runExport(exportAsk, true)} onClose={() => setExportAsk(null)} />}
+        {staff && <MenuButton className="tl-export" items={exportItems} title="Export this scene"><ExportIcon /></MenuButton>}
+        {sceneExport.dialogs}
         <b>Timeline</b>
         <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
         <span className="grow" />

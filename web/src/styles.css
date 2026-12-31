@@ -145,9 +145,12 @@ input.inline { background: transparent; border: 1px solid transparent; padding: 
 .doc { width: var(--doc-w, auto); max-width: 750px; margin: 0 auto 0 var(--doc-x, auto); }
 .chapter-title { font-size: .85rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; } .segment-title { font-size: 1.7rem; font-weight: 600; margin-bottom: 14px; display: block; }
 input.chapter-title, input.segment-title { width: 100%; }
+/* The segment's title with "Import scene" at its right end */
+.title-field { position: relative; margin-bottom: 14px; } .title-field .segment-title { margin-bottom: 0; } .title-field.with-import .segment-title { padding-right: 44px; }
+button.title-import { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--muted); } button.title-import:hover { color: var(--primary); }
 .scene { margin-bottom: 22px; }
 .scene-head { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .8rem; margin-bottom: 4px; }
-.seg-label { background: transparent; border: 0; padding: 2px 4px; width: 160px; color: var(--muted); } span.seg-label { width: auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .seg-length { color: #fff; font-weight: 700; } .seg-exporting { color: var(--muted); font-size: .85rem; } .line { flex: 1; height: 1px; background: var(--line); }
+.seg-label { background: transparent; border: 0; padding: 2px 4px; width: 160px; color: var(--muted); } span.seg-label { width: auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .seg-length { color: #fff; font-weight: 700; } .line { flex: 1; height: 1px; background: var(--line); }
 .icon { border: 0; background: none; color: var(--muted); padding: 0 6px; }
 .cue { display: grid; grid-template-columns: minmax(0, 1fr) 124px; gap: 12px; align-items: center; padding: 6px 10px 6px 16px; border-radius: 5px; position: relative; margin: 2px 0; }
 .cue:hover, .cue.editing { background: var(--panel2); }
@@ -208,7 +211,7 @@ textarea.cue-text { resize: none; overflow: hidden; padding: 0; background: tran
 .message-text { white-space: pre-line; overflow-wrap: anywhere; }
 .add-scene { margin-top: 6px; color: var(--muted); }
 .segment-end { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.record-end { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; }
+.record-end, .import-end { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; } .import-end { color: var(--muted); }
 
 /* ---- "Record cue": a bar like the player bar, in front of it ---- */
 .backdrop.sheet-backdrop { place-items: end stretch; background: transparent; }
@@ -462,8 +465,7 @@ button.audio-btn:hover { color: var(--primary); background: var(--line); }
 .tl-divider { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: ns-resize; z-index: 5; }
 .tl-divider:hover { background: var(--primary); opacity: .5; }
 .tl-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 6px 14px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: .85rem; }
-.tl-export { display: inline-grid; place-items: center; width: 28px; height: 26px; padding: 0; margin-right: -4px; } .tl-export.busy { color: var(--muted); animation: tl-export-pulse 1s ease-in-out infinite alternate; }
-@keyframes tl-export-pulse { to { opacity: .35; } }
+.tl-export { display: inline-grid; place-items: center; width: 28px; height: 26px; padding: 0; margin-right: -4px; }
 .tl-zoom { width: 28px; height: 26px; padding: 0; } .tl-zoom.wide { width: auto; padding: 0 10px; }
 .tl-body { flex: 1; display: flex; min-height: 0; overflow-y: auto; }
 .tl-labels { flex: none; background: var(--panel); border-right: 1px solid var(--line); box-sizing: border-box; }
@@ -1665,3 +1667,13 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 .script[data-keys="timeline"] .timeline::after { content: ""; position: absolute; inset: 0; z-index: 20; border: 1px solid color-mix(in srgb, var(--primary) 60%, transparent); pointer-events: none; }
 .menu .menu-item:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
 .tl-lane.on { background: rgba(239,155,11,.12); } .tl-label.on { background: rgba(239,155,11,.18); color: var(--text); }
+
+.exp-body:focus { outline: none; }
+/* "Import scene": who speaks, one row per voice or name; the bars of a recording being sent and transcribed */
+.imp-file { margin: 0 0 12px; overflow-wrap: anywhere; } .imp-problem { color: var(--danger); }
+.imp-list { list-style: none; margin: 0 0 10px; padding: 0; } .imp-list li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.imp-voice { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; } .imp-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-who { flex: 0 0 220px; display: flex; flex-direction: column; gap: 6px; } .imp-who select, .imp-who input { width: 100%; box-sizing: border-box; } .imp-who select.todo { border-color: var(--primary); }
+.imp-left { margin-right: auto; align-self: center; }
+.imp-bar-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; } .imp-bar { margin-bottom: 14px; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .imp-list li { flex-wrap: wrap; } .imp-who { flex: 1 0 100%; } }

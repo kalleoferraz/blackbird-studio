@@ -3,6 +3,7 @@ import { api } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
 import { editionParam } from './edition.ts';
 import type { Story, StoryChapter, StoryScene, StorySegment } from './types.ts';
+import type { ImportItems } from './ImportScene.tsx';
 import { Confirm, MenuButton, PlusIcon, errorText, useLocalState, type MenuItem } from './ui.tsx';
 import { plainIndex } from './format.ts';
 import { useNotes } from './notesContext.tsx';
@@ -11,10 +12,13 @@ import { landing } from './landing.ts';
 
 const Arrow = () => <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
-export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId, scenesOf, readOnly, onStory, onOpenSegment, onOpenScene, onPick, onError, onChanged }: {
+export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId, scenesOf, readOnly, importItems, reveal, onRevealed, onStory, onOpenSegment, onOpenScene, onPick, onError, onChanged }: {
   projectId: string; story: Story; currentSegmentId?: string; readOnly: boolean;
   onStory: (s: Story) => void; onOpenSegment: (id: string) => void; onError: (m: string) => void; onChanged: () => void;
   currentSceneId?: string | null; scenesOf: (s: StorySegment) => StoryScene[]; onOpenScene: (segmentId: string, sceneId: string) => void;
+  importItems: ImportItems;
+  /** A segment to open here with its scenes, once (a scene was imported into it). */
+  reveal: string | null; onRevealed: () => void;
   /** The reader clicked a segment row (not a segment made or opened by a menu action). */
   onPick?: (id: string) => void;
 }) {
@@ -25,6 +29,13 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
   const [confirm, setConfirm] = useState<null | { title: string; message: string; run: () => Promise<void> }>(null);
   const notes = useNotes();
   const waiting = useOutbox().targets;
+
+  useEffect(() => {
+    if (!reveal) return;
+    setCollapsed(collapsed.filter((x) => !story.chapters.some((c) => c.id === x && c.segments.some((sg) => sg.id === reveal))));
+    if (!opened.includes(reveal)) setOpened([...opened, reveal]);
+    onRevealed();
+  }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** A change to the story: it works offline too (it waits, and is sent when the connection is back). */
   const write = (method: string, url: string, body?: Record<string, unknown>) => save<Story>(method, url, body, { projectId });
@@ -93,6 +104,8 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
                 {!readOnly && <MenuButton className="more" title="Segment options" items={[
                   { label: 'Rename', onClick: () => setEditing(s.id) },
                   ...(c.sourceId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="segments" id={s.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
+                  { label: 'Import scene', sub: (close: () => void) => importItems(s, 'end').map((it) => (
+                    <button key={it.label} type="button" className="menu-item" disabled={it.disabled} onClick={() => { close(); it.onClick(); }}>{it.label}{it.hint && <span className="menu-hint">{it.hint}</span>}</button>)) },
                   { label: 'Add note…', onClick: () => notes.add({ kind: 'segment', id: s.id }, `segment “${s.title}”`) },
                   { label: 'Move up', disabled: si === 0, onClick: () => void run(() => write('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position - 1 })) },
                   { label: 'Move down', disabled: si === c.segments.length - 1, onClick: () => void run(() => write('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position + 1 })) },
