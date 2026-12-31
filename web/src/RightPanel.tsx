@@ -238,7 +238,7 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
     ...(assists ? [{ id: 'assistants' as const, name: 'Assistants', icon: <AssistantIcon />, mark: ai.unread > 0 && <span className="ai-new-dot" title={`${ai.unread} thread${ai.unread === 1 ? '' : 's'} with something new`} /> }] : []),
     { id: 'characters', name: 'Characters', icon: <PersonIcon /> }, { id: 'flagged', name: 'Flagged', icon: <FlagIcon /> }, { id: 'library', name: 'Library', icon: <FolderIcon /> }, { id: 'notes', name: 'Notes', icon: <NoteIcon /> }];
   return (
-    <aside className={'right' + (folded ? ' folded' : '') + (tab === 'assistants' ? ' fills' : '')} data-tab={tab}>
+    <aside className={'right' + (folded ? ' folded' : '') + (tab === 'assistants' || (tab === 'characters' && !(editor && editorOpen)) ? ' fills' : '')} data-tab={tab}>
       {folded && (
         <div className="panel-strip">
           <button type="button" className="fold" aria-label="Expand the right panel" title="Expand" onClick={() => onFold?.(false)}><ChevronIcon /></button>
@@ -258,8 +258,7 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
           showBack={false} placeholder={placeholder} onRemove={setRemove} onClose={onCloseEditor} onSaved={onEditorSaved} onError={onError}
           onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />)}
       {tab === 'characters' && !(editor && editorOpen) && (
-        <div className="panel-body">
-          <label className="char-filter"><input type="checkbox" checked={onlyScene} onChange={(e) => setOnlyScene(e.target.checked)} /> Show only the ones present in current scene</label>
+        <div className="char-pane"><div className="panel-body">
           {onlyScene && !orderedCharacters.length && <p className="muted small">{sceneCast ? 'No character speaks in this scene.' : 'Put the playhead in a scene of the open segment.'}</p>}
           <div className="char-grid">
             {orderedCharacters.map((c) => {
@@ -285,6 +284,9 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
                 <div className="char-name">New Character</div>
               </div>)}
           </div>
+        </div>
+        {/* Over the list, at the bottom of the panel: always at hand, however far the list is scrolled. */}
+        <label className="char-filter"><input type="checkbox" checked={onlyScene} onChange={(e) => setOnlyScene(e.target.checked)} /> Show only the ones present in current scene</label>
         </div>)}
       {remove && <Confirm title="Remove character" danger confirmLabel="Remove" message={`Remove ${remove.name}?${removeNotes ? ` Its ${removeNotes === 1 ? 'note is' : `${removeNotes} notes are`} deleted too.` : ''}`}
         onConfirm={async () => {
