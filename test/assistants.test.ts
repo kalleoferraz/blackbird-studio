@@ -1,4 +1,4 @@
-import { ownNumbers } from '../src/shared/suggestions.js';
+import { codesNamed, ownNumbers, withoutOwn } from '../src/shared/suggestions.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
@@ -180,10 +180,19 @@ describe('what an assistant reads', () => {
     assert.deepEqual(texts(two).slice(0, 1), texts(one));
     assert.deepEqual(texts(three).slice(0, two.length), texts(two));
     assert.match(texts(two)[1]!, /So\.\n<suggestion number="1">\nReason: Shorter\.\nedit cue \[K3F9QZ\], text: Chove\./);
+    // Decisions in one list per person and decision, with what was added and why something was rejected.
+    const many = (id: string, assistantId: string, list: object[]) => ({ ...say('assistant', '', { id, at: 50, promptId: 'm4', suggestions: list.map((x, k) => ({ ...s, no: k + (assistantId === 'q' ? 1 : 11), by: 'u', at: new Date(70 + k).toISOString(), ...x })) }), assistantId });
+    const yes = { state: 'accepted' }, no = { state: 'rejected' };
+    const both = of([...first, many('m5', 'q', [yes, { ...yes, created: '[ABC123]' }, { ...no, rejection: 'Too\nmuch.' }]), many('m6', 'm', [no, yes]), later], 'm8');
+    assert.match(both.at(-2)!.text, /^<decisions>\nEditor 1 accepted from:\n- [^:]+: 1, 2 \(added as \[ABC123\]\)\n- [^:]+: 2\nEditor 1 rejected from:\n- [^:]+: 1\n- [^:]+: 3 \(reason: Too much\.\)\n<\/decisions>$/);
+    // A reason keeps the codes of other parts, never that of its own.
+    assert.equal(withoutOwn('Depois de [K3F9QZ], ouvir repete [ABC123].', '[K3F9QZ]'), 'Ouvir repete [ABC123].');
+    assert.equal(withoutOwn('It says what [ABC123] says.', '[K3F9QZ]'), 'It says what [ABC123] says.');
+    assert.equal(codesNamed('As [ABC123] and [DEF456].', (c) => (c === 'ABC123' ? 'Rain' : null)), 'As "Rain" and a part that is gone.');
     // Each assistant counts its own; one tried again later does not renumber the others.
     const own = ownNumbers([{ id: 'a', assistantId: 'q', suggestions: [{ ...s, no: 1 }, { ...s, no: 7 }] }, { id: 'b', assistantId: 'm', suggestions: [{ ...s, no: 3 }] }, { id: 'c', assistantId: 'q', suggestions: [{ ...s, no: 4 }] }]);
     assert.deepEqual([own('a', 1), own('a', 7), own('b', 3), own('c', 4)], [1, 3, 1, 2]);
-    assert.equal(three.at(-2)!.text, '<decisions>\nEditor 1 accepted suggestion 1 of Quill.\n</decisions>');
+    assert.equal(three.at(-2)!.text, '<decisions>\nEditor 1 accepted from:\n- Quill: 1\n</decisions>');
     assert.deepEqual(three.map((x) => !!x.cache), [false, false, true, false, false, true], 'marked where the request before ended, and at the end');
     n = 0;
     const long = Array.from({ length: 131 }, (_, i) => say(i % 2 ? 'assistant' : 'user', String(i)));

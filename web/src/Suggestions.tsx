@@ -4,10 +4,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { linePieces } from '../../src/shared/suggestion-line.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
-import { REJECTION_LABEL, REJECTION_MAX, needsOf, withoutCodes, type Needs, type Suggestion } from '../../src/shared/suggestions.ts';
+import { REJECTION_LABEL, REJECTION_MAX, needsOf, withoutOwn, type Needs, type Suggestion } from '../../src/shared/suggestions.ts';
 import { RefLink, type OpenPart, type Refs } from './aiParts.tsx';
 import { api } from './api.ts';
 import { useAi } from './aiThreads.tsx';
+import { PartLinks, inlineMd } from './md.tsx';
 import { DecisionCount, DecisionIcon } from './icons.tsx';
 import { needsOnline, useOnline } from './offline/status.ts';
 import { useNav } from './playback.ts';
@@ -115,7 +116,7 @@ export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onD
         <article key={s.no} data-no={s.no} className={`ai-suggestion ${s.state}${about(s) ? ' aimed' : ''}`}>
           <div className="ai-suggestion-head"><span className="muted ai-num" title={`Suggestion ${called(s)} of this assistant in this talk`}>{called(s)}</span><span>{head(s)}</span>
             <button type="button" className="ai-sug-less" aria-expanded title="Contract" aria-label={`Contract suggestion ${called(s)}`} onClick={() => flip(s.no)}><span className="ai-caret" aria-hidden="true">›</span></button></div>
-          {s.reason && <p>{withoutCodes(s.reason)}</p>}
+          {s.reason && <p><PartLinks.Provider value={(code) => name(`[${code}]`)}>{inlineMd(withoutOwn(s.reason, s.link))}</PartLinks.Provider></p>}
           {s.action === 'edit' && s.was !== null && <del>{shown(s, s.was) || '(empty)'}</del>}
           {(s.action === 'add' || s.action === 'edit') && <ins>{s.character && <b>{s.character}: </b>}{shown(s, s.value) || (s.part === 'scene' ? '(without a title)' : '(empty)')}</ins>}
           {error?.no === s.no && <p className="ai-problem small" role="alert">{error.text}</p>}

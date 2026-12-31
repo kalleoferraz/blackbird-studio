@@ -38,11 +38,18 @@ export interface Suggestion {
   /** What accepting it added. */
   created?: PartLink | null;
 }
-/** A reason without the codes of parts: what a suggestion is about stands above it as a link. */
-export const withoutCodes = (text: string): string => text
-  // "Depois de [2XV77B], ouvir …": the words that only lead to the code go with it.
-  .replace(/^[^[\].!?]{0,30}\[[0-9A-HJKMNP-TV-Z]{6,26}\]\s*[,:;–—-]\s*(\p{L})/u, (_, first: string) => first.toUpperCase())
-  .replace(/\s*\(?\[[0-9A-HJKMNP-TV-Z]{6,26}\]\)?/g, '').replace(/^[\s,;:.–—-]+/, '').replace(/[ \t]{2,}/g, ' ').trim();
+const CODED = '[0-9A-HJKMNP-TV-Z]{6,26}';
+/** A reason without the code of the part it is about, which stands above it as a link. Codes of other parts stay. */
+export function withoutOwn(text: string, link: PartLink): string {
+  const code = /^\[([0-9A-HJKMNP-TV-Z]{6,26})\]$/.exec(link)?.[1];
+  if (!code || !text.includes(code)) return text.trim();
+  return text
+    // "Depois de [2XV77B], ouvir …": the words that only lead to the code go with it.
+    .replace(new RegExp(`^[^[\\].!?]{0,30}\\[${code}\\]\\s*[,:;–—-]\\s*(\\p{L})`, 'u'), (_, first: string) => first.toUpperCase())
+    .replace(new RegExp(`\\s*\\(?\\[${code}\\]\\)?`, 'g'), '').replace(/^[\s,;:.–—-]+/, '').replace(/[ \t]{2,}/g, ' ').trim();
+}
+/** Codes replaced by what the parts are called, for where they cannot be links. */
+export const codesNamed = (text: string, nameOf: (code: string) => string | null): string => text.replace(new RegExp(`\\[(${CODED})\\]`, 'g'), (_, code: string) => { const n = nameOf(code); return n === null ? 'a part that is gone' : `"${n}"`; });
 /** What accepting takes: a title or text is also a translator's to change, a note a reviewer's to write. */
 export type Needs = 'text' | 'script' | 'notes';
 export const needsOf = (s: Pick<Suggestion, 'action' | 'part' | 'property'>): Needs =>

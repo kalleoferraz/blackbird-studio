@@ -1,4 +1,4 @@
-import { ACTIONS, PARTS, PLACES, PROPERTIES, withoutCodes, type PartLink, type Suggestion } from '../shared/suggestions.js';
+import { ACTIONS, PARTS, PLACES, PROPERTIES, withoutOwn, type PartLink, type Suggestion } from '../shared/suggestions.js';
 
 /**
  * The form of every answer (docs: ai-prompt-format). The providers hold a model to the schema; the rules describe it too,
@@ -26,17 +26,21 @@ export const ANSWER_FORMAT = {
   }),
 };
 export const FORMAT_RULES = `# Your answer
-Answer with one JSON object and nothing around it: "response-text" holds what you say apart from the suggestions, "suggestions" the changes you suggest, or an empty list. Suggest changes only when they are asked for or clearly useful; an answer to a question needs none. A person accepts or rejects each one; until then nothing has changed.
-Never mention your suggestions in "response-text": do not announce, list, summarize or explain them, nor say how many there are. The people see each one with its reason right below it. Use "response-text" only for what belongs to no single suggestion, such as an answer to a question, a doubt or an overall judgment, and leave it empty ("") when there is nothing of the kind.
+Answer with one JSON object and nothing around it:
+- "response-text": what you say apart from the suggestions.
+- "suggestions": the changes you suggest, or an empty list.
+Suggest changes only when they are asked for or clearly useful; an answer to a question needs none. A person accepts or rejects each one; until then nothing has changed.
+Never mention your suggestions in "response-text": do not announce, list, summarize or explain them, nor say how many there are. The people see each one with its reason right below it. Use "response-text" only for what belongs to no single suggestion, such as an answer to a question, a doubt or an overall judgment, and leave it empty ("") when there is nothing of the kind. There you may name parts of the script by their codes, to explain something general or something that spans several parts; but never name a part to say what you suggest for it or that it should change: that is a suggestion, with its reason.
 Each suggestion has all of these fields, empty ("" or "none") where they do not apply:
-- reason: why this change, in one or two sentences. It is shown before the change and is the only place where you explain it. The part it is about is shown right above it, so do not name it again. A reason never holds a code in square brackets: name another part in words, such as "the line before".
-- action: add, edit, move or remove. part: chapter, segment, scene, cue or note.
+- reason: why this change, in one or two sentences. It is shown before the change and is the only place where you explain it. The part it is about is shown right above it, so do not name it again. A reason never holds the code of its own suggestion. Only mention other codes between square brackets, and only when they are somehow directly related to the suggestion given.
+- action: add, edit, move or remove.
+- part: chapter, segment, scene, cue or note.
 - code: the code of the part to edit, move or remove, without brackets.
 - property and value, for edit: title (of a chapter, segment or scene), or text, type (speech, sfx, music, lyrics) or character (a character's name) of a cue. value is always the complete new text, not only the changed words.
 - For add: value is the title or text; type is speech, sfx, music or lyrics for a cue, comment or task for a note; character is who speaks.
 - place and beside, for add and move: in, before or after the part with that code. A chapter stands before or after a chapter; a segment in a chapter, or before or after a segment; a scene in a segment, or before or after a scene; a cue in a scene, or before or after a cue; a note in whatever it is about. "in" means at its end.
 - new_code, for add: N1, N2 and so on, to be used as beside in later suggestions of the same answer.
-Scenes cannot be moved, and notes can only be added. Earlier suggestions appear in the conversation with a number, followed by what the people decided.`;
+Notes can only be added. Earlier suggestions appear in the conversation with a number, followed by what the people decided.`;
 
 const START = /^\s*(?:```(?:json)?\s*)?\{/;
 /** The words of an answer that is still arriving. */
@@ -68,7 +72,7 @@ export function readAnswer(raw: string): { text: string; suggestions: Proposed[]
     const action = pick('action', ACTIONS), part = pick('part', PARTS);
     if (!action || !part) return [];
     return [{ action, part, link: linkOf(str('code', 40)), property: pick('property', PROPERTIES) ?? 'none', value: str('value', 20_000), type: str('type', 16).toLowerCase(), character: str('character', 200).trim(),
-      place: pick('place', PLACES) ?? 'none', beside: linkOf(str('beside', 40)), newCode: action === 'add' ? str('new_code', 8).replace(/[[\]\s]/g, '').toUpperCase() : '', reason: withoutCodes(str('reason', 2000)) }];
+      place: pick('place', PLACES) ?? 'none', beside: linkOf(str('beside', 40)), newCode: action === 'add' ? str('new_code', 8).replace(/[[\]\s]/g, '').toUpperCase() : '', reason: withoutOwn(str('reason', 2000), linkOf(str('code', 40))) }];
   }) };
 }
 /** Codes are kept in brackets, as in any text, so that everything that follows codes in texts follows these too. */
