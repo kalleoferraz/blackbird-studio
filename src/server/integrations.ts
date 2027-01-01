@@ -6,7 +6,7 @@ import { DEFAULT_API_URL } from '../shared/voice.js';
 import { llmClient } from '../llm/index.js';
 import { llmKey, llmKeyName, providersOf, setModelOff } from '../llm/settings.js';
 import { LLM_PROVIDERS, isLlmProvider, type Credit, type LlmProviderId } from '../shared/llm.js';
-import { MAX_KEY_FILE, MIN_PASSPHRASE, type KeyCheck, type KeyValues } from '../shared/key-file.js';
+import { MAX_KEY_FILE, MIN_PASSPHRASE, filledIds, pickKeys, type IntegrationId, type KeyCheck, type KeyValues } from '../shared/key-file.js';
 import { openKeys, sealKeys } from '../settings/key-file.js';
 import { GitHubVersionStore, REPO_PATTERN } from '../snapshot/version-store.js';
 import { ElevenLabs } from '../voice/elevenlabs.js';
@@ -236,14 +236,17 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
     const b = asBody(request.body), me = request.account!.id;
     if (typeof b.password !== 'string' || typeof b.passphrase !== 'string' || b.passphrase.length > 500) throw new HttpError(400, 'invalid_request');
     if (b.passphrase.length < MIN_PASSPHRASE) throw new HttpError(400, 'weak_passphrase', `The passphrase needs at least ${MIN_PASSPHRASE} characters.`);
+    // Which accounts to export; all when not said.
+    if (b.accounts !== undefined && !(Array.isArray(b.accounts) && b.accounts.every((x) => typeof x === 'string'))) throw new HttpError(400, 'invalid_request');
     await confirmPassword(me, b.password);
     const { voice, snap, ai } = await savedKeys(me), keys = ai.filter((p) => p.key);
-    if (!voice.key && !snap.token && !keys.length) throw new HttpError(400, 'nothing_to_export', 'No key is saved that could be exported.');
-    const values: KeyValues = {
+    const all: KeyValues = {
       ...(voice.key || voice.ownApiUrl ? { elevenlabs: { ...(voice.ownApiUrl ? { apiUrl: voice.ownApiUrl } : {}), ...(voice.key ? { key: voice.key } : {}) } } : {}),
       ...(snap.token || snap.repo ? { github: { ...(snap.repo ? { repo: snap.repo } : {}), ...(snap.branch ? { branch: snap.branch } : {}), ...(snap.token ? { token: snap.token } : {}) } } : {}),
       ...(keys.length ? { ai: Object.fromEntries(keys.map((p) => [p.id, p.key!])) } : {}),
     };
+    const values = b.accounts ? pickKeys(all, new Set(b.accounts as IntegrationId[])) : all;
+    if (!filledIds(values).length) throw new HttpError(400, 'nothing_to_export', 'No key is saved that could be exported.');
     return { file: await sealKeys(values, b.passphrase) };
   });
 

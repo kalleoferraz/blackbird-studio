@@ -9,9 +9,9 @@ import { refreshVoiceStatus } from './voiceStatus.ts';
 import { VOICE_PRICED, VOICE_PRICES_FROM, type VoicePrices as Prices } from '../../src/shared/voice-cost.ts';
 import type { OutputFormat } from '../../src/shared/voice.ts';
 import type { ProviderView } from '../../src/llm/settings.ts';
-import { LLM_PROVIDERS, formatMoney, formatRate, llmProviderName, type Credit } from '../../src/shared/llm.ts';
-import type { IntegrationId, KeyCheck, KeyValues } from '../../src/shared/key-file.ts';
-import { KeyFileButtons } from './KeyFile.tsx';
+import { LLM_PROVIDERS, formatMoney, formatRate, type Credit } from '../../src/shared/llm.ts';
+import { filledIds, type IntegrationId, type KeyCheck, type KeyValues } from '../../src/shared/key-file.ts';
+import { KeyFileButtons, nameOf } from './KeyFile.tsx';
 
 interface Info {
   /** Only with a project: whose accounts it works with. */
@@ -51,12 +51,10 @@ const TABS = [{ id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'ai', label: 'AI 
 
 type Tab = (typeof TABS)[number]['id'];
 const tabOf = (id: IntegrationId): Tab => (id === 'elevenlabs' || id === 'github' ? id : 'ai');
-const nameOf = (id: IntegrationId) => (id === 'elevenlabs' ? 'ElevenLabs' : id === 'github' ? 'GitHub' : llmProviderName(id));
 
 /** Each account's form puts its way of saving here, so that all fields filled from a key file are saved with one button. */
 type Saves = MutableRefObject<Map<IntegrationId, () => Promise<boolean>>>;
 interface FormProps { project: boolean; fill: KeyValues | null; saves: Saves }
-const filledIds = (v: KeyValues): IntegrationId[] => [...(v.elevenlabs ? ['elevenlabs' as const] : []), ...LLM_PROVIDERS.filter((p) => v.ai?.[p.id]).map((p) => p.id), ...(v.github ? ['github' as const] : [])];
 
 /** Opened from a script, with that project's settings and snapshots; from the account menu, with the person's accounts only; after sign-in by itself (`check`), when a saved key does not work or none is saved. */
 export function IntegrationsDialog({ projectId, check, onClose }: { projectId?: string; check?: KeyCheck; onClose: () => void }) {

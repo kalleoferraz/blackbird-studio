@@ -10,6 +10,7 @@ import { OpenRouter } from '../src/llm/openrouter.js';
 import { llmKeyName } from '../src/llm/settings.js';
 import { SNAPSHOT_REPO_TOKEN, putUserSetting } from '../src/settings/settings.js';
 import { openKeys, sealKeys } from '../src/settings/key-file.js';
+import { filledIds, pickKeys } from '../src/shared/key-file.js';
 import { people } from './support/people.js';
 
 const PASS = 'a long passphrase', ME = '/api/me/integrations';
@@ -26,6 +27,12 @@ describe('the key file', () => {
     await assert.rejects(openKeys({ ...f, salt: 'x' }, PASS), code('key_file_damaged'));
     await assert.rejects(openKeys({ ...f, version: 2 }, PASS), code('key_file_version'));
     for (const no of [null, [], 'x', { type: 'other' }]) await assert.rejects(openKeys(no, PASS), code('not_a_key_file'));
+  });
+  it('gives only the accounts chosen', () => {
+    assert.deepEqual(filledIds(values), ['elevenlabs', 'openai', 'github']);
+    assert.deepEqual(pickKeys(values, new Set(['openai', 'anthropic'])), { ai: { openai: 'sk-1' } });
+    assert.deepEqual(pickKeys(values, new Set(['github'])), { github: values.github });
+    assert.deepEqual(pickKeys(values, new Set(filledIds(values))), values);
   });
   it('keeps only the fields it knows', async () => {
     const f = await sealKeys({ elevenlabs: { key: ' k ', x: 'y' }, github: { token: 5 }, ai: { openai: 'o', other: 'z' }, more: 1 } as any, PASS);
@@ -116,6 +123,11 @@ describe('export and import', () => {
     assert.ok(!/ghp_ann|sk-anthropic/.test(JSON.stringify(r.body)));
     const file = r.body.file;
     assert.equal((await p.call('bob', 'POST', `${ME}/import`, { file, passphrase: 'not this one' })).status, 400);
+    const some = async (accounts: unknown) => out({ password, passphrase: PASS, accounts });
+    const part = await p.call('bob', 'POST', `${ME}/import`, { file: (await some(['openai', 'github'])).body.file, passphrase: PASS });
+    assert.deepEqual(part.body.values, { github: { repo: 'ann/media', branch: 'main', token: 'ghp_ann' }, ai: { openai: 'sk-openai' } }, 'only the chosen ones');
+    assert.equal((await some([])).body.error, 'nothing_to_export');
+    assert.equal((await some('openai')).status, 400);
     const v = await p.call('bob', 'POST', `${ME}/import`, { file, passphrase: PASS });
     assert.deepEqual(v.body.values, { github: { repo: 'ann/media', branch: 'main', token: 'ghp_ann' }, ai: { anthropic: 'sk-anthropic', openai: 'sk-openai', openrouter: 'sk-or' } });
     assert.equal((await p.call('bob', 'GET', `${ME}/snapshots`)).body.tokenSet, false, 'reading a file saves nothing');
