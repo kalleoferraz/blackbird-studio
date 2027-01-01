@@ -40,6 +40,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const [dialog, setDialog] = useState<null | 'new' | 'prompts' | 'usage' | AssistantView>(null);
   const [copied, setCopied] = useState('');
   const [removing, setRemoving] = useState<AssistantView | null>(null);
+  const [teamWanted, setTeamWanted] = useState(false); // the assistants' menu opens again after one was added or copied
   const [seed, setSeed] = useState<ThreadSeed | null>(null);
   const [aim, setAim] = useState<(Aim & { n: number; threadId: string }) | null>(null);
   const ai = useAi();
@@ -77,7 +78,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       {dialog === 'usage' && <UsageDialog projectId={projectId} onClose={() => setDialog(null)} />}
       {view && dialog === 'prompts' && <PromptsDialog url={url} prompts={view.prompts!} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
       {view && dialog && dialog !== 'prompts' && dialog !== 'usage' && <AssistantDialog key={dialog === 'new' ? 'new' : dialog.id} projectId={projectId} view={view} assistant={dialog === 'new' ? null : dialog} naming={dialog !== 'new' && dialog.id === copied}
-        onClose={() => { setDialog(null); setCopied(''); }} onSaved={(v) => { setView(v); setDialog(null); setCopied(''); }}
+        onClose={() => { setTeamWanted(!!copied); setDialog(null); setCopied(''); }} onSaved={(v) => { setTeamWanted(dialog === 'new' || !!copied); setView(v); setDialog(null); setCopied(''); }}
         onCopied={openCopy} />}
       {removing && <RemoveAssistant assistant={removing} onClose={() => setRemoving(null)} onRemoved={(v) => { setView(v); ai.reload(); }} onError={setError} />}
   </>;
@@ -85,7 +86,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const openThread = (id: string) => setAt({ kind: 'thread', id }), problem = <Message text={error} onClose={() => setError('')} />;
   if (view?.assistants.length) {
     return <><AllThreads key={listKey} listKey={listKey} threads={ai.threads} projectId={projectId} assistants={view.assistants} notice={<>{problem}{integrations}</>} onOpen={openThread} onNew={(assistantIds) => setSeed({ about: '', assistantIds })}
-      actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { owner: { onDuplicate: (a) => void duplicate(a), onSettings: setDialog, onRemove: setRemoving }, onPrompts: () => setDialog('prompts'), onCosts: () => setDialog('usage'), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
+      teamWanted={teamWanted} onTeamShown={() => setTeamWanted(false)} actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { owner: { onDuplicate: (a) => void duplicate(a), onSettings: setDialog, onRemove: setRemoving }, onPrompts: () => setDialog('prompts'), onCosts: () => setDialog('usage'), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
   }
   // No assistant yet, or no more: how to get one, and the threads that are left.
   return (

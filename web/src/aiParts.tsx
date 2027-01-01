@@ -18,6 +18,8 @@ import type { CueType, Story } from './types.ts';
 /** `stay`: the script goes there, but on a phone this panel stays in front. */
 export type OpenPart = (p: { segmentId: string; cueId: string | null; stay?: boolean }) => void;
 export type Refs = Record<string, PartRef>;
+/** An assistant where there is no room for its name: full, or only its outline when it is not chosen. */
+export const Circle = ({ colour, full = true }: { colour: string; full?: boolean }) => <span className="ai-circle" style={{ borderColor: colour, background: full ? colour : undefined }} aria-hidden="true" />;
 export const Dot = ({ colour }: { colour: string }) => <span className="ai-dot" style={{ background: colour }} aria-hidden="true" />;
 export const LeadIcon = () => <svg className="ai-crown" viewBox="0 0 16 13" role="img" aria-label="Lead"><path d="M1 2.500l3.700 3L8 .8l3.300 4.700 3.700-3L13.600 12H2.400z" /></svg>;
 export const pending = (m: Pick<MessageView, 'state'>) => m.state === 'waiting' || m.state === 'running';
@@ -115,7 +117,7 @@ export function EstimateCoin({ each, assistants = [] }: { each: (Estimate & { as
           {ends(l, 'Total')}</tbody>)}
         {models.size > 1 && <tbody className="all">{ends(each, 'All models')}</tbody>}
       </table>
-      <div className="muted ai-estimate-note"><span><b>At least:</b> all of it still cached, short answers.</span> <span><b>At most:</b> nothing cached yet, long answers.</span></div>
+      <div className="muted ai-estimate-note ai-estimate-ends"><span><b>At least:</b> all of it still cached, short answers.</span> <span><b>At most:</b> nothing cached yet, long answers.</span></div>
     </Coin>);
 }
 const sumUp = (each: Estimate[]) => { const m = new Map<Currency, { currency: Currency; low: number; high: number }>(); for (const e of each) { const s = m.get(e.currency) ?? { currency: e.currency, low: 0, high: 0 }; m.set(e.currency, { currency: e.currency, low: s.low + e.low, high: s.high + e.high }); } return [...m.values()]; };

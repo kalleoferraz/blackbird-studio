@@ -13,7 +13,7 @@ import { Suggestions } from './Suggestions.tsx';
 import { ownNumbers } from '../../src/shared/suggestions.ts';
 import { formatMoney, type Currency } from '../../src/shared/llm.ts';
 import { TeamMenu, type TeamActions } from './TeamMenu.tsx';
-import { AgentName, Names, WhoAnswers, tookIn } from './WhoAnswers.tsx';
+import { AgentName, Names, Receivers, shortNames, WhoAnswers, tookIn } from './WhoAnswers.tsx';
 import { ThreadMark, threadName, useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
@@ -37,7 +37,7 @@ function ThreadCard({ t, assistants, onOpen }: { t: ThreadView; assistants: Assi
       <div className="ai-thread-top"><b>{threadName(t)}</b>{t.unread > 0 && <span className="ai-unread" role="img" aria-label={plural(t.unread, 'unread message')} title={plural(t.unread, 'unread message')}>{t.unread}</span>}<span className="ai-when muted small" title={`Last changed ${formatDateTime(t.updatedAt)}`}>{t.answering ? 'answering…' : ago(t.updatedAt)}</span></div>
       {t.title && t.opening && <div className="ai-thread-text muted small">{t.opening}</div>}
       {spent.currency && <span className="ai-thread-spent ai-num" title={`${spent.input.toLocaleString('en-US')} tokens read and ${spent.output.toLocaleString('en-US')} written by the assistants, and what they cost`}>{short(spent.input)} / {short(spent.output)} <b>{formatMoney(spent.cost, spent.currency)}</b></span>}
-      <div className="ai-thread-names small"><Names chosen={assistants.filter((a) => t.assistantIds.includes(a.id))} leadId={t.leadId} took={(id) => tookIn(t, id)} gray follows onMore={onOpen} /></div>
+      <div className="ai-thread-names small"><Names all={assistants} chosen={assistants.filter((a) => t.assistantIds.includes(a.id))} leadId={t.leadId} took={(id) => tookIn(t, id)} gray follows onMore={onOpen} /></div>
       <span className="ai-thread-counts"><span className="ai-count" role="img" aria-label={plural(t.messages, 'message')} title={plural(t.messages, 'message')}><ChatCount n={t.messages} /></span>
           {(['open', 'accepted', 'rejected'] as const).map((k) => counts[k] > 0 && <span key={k} className={`ai-count ai-sug-count ${k}`} role="img" aria-label={`${counts[k]} ${k}`} title={`${plural(counts[k], 'suggestion')} ${k}`}><DecisionCount state={k} n={counts[k]} /></span>)}</span>
     </article>);
@@ -49,7 +49,7 @@ const STEP = 20, PAUSE = 2000; // ms without typing after which the search start
 interface Left { shown: number; top: number; text: string; found: { words: string; ids: string[] } | null }
 const places = new Map<string, Left>();
 /** The panel's first page: all threads, more of them as one scrolls down; those of some assistants, or with some words. */
-export function AllThreads({ threads: all, listKey, projectId, assistants, actions, notice, onOpen, onNew }: { threads: ThreadView[]; listKey: string; projectId: string; assistants: AssistantView[]; actions: TeamActions; /** Above the threads. */ notice?: ReactNode; onOpen: (id: string) => void; onNew: (assistantIds?: string[]) => void }) {
+export function AllThreads({ threads: all, listKey, projectId, assistants, actions, teamWanted, onTeamShown, notice, onOpen, onNew }: { threads: ThreadView[]; listKey: string; projectId: string; assistants: AssistantView[]; actions: TeamActions; /** Open the assistants' menu. */ teamWanted: boolean; onTeamShown: () => void; /** Above the threads. */ notice?: ReactNode; onOpen: (id: string) => void; onNew: (assistantIds?: string[]) => void }) {
   const online = useOnline(), box = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), asked = useRef(0), sought = useRef('');
   const [was] = useState(() => places.get(listKey)), top = useRef(was?.top ?? 0);
   const [shown, setShown] = useState(was?.shown ?? STEP), [picked, setPicked] = useLocalState<string[] | null>(`rs.aiOnly.${projectId}`, null); // whose threads, null for all; kept in this browser
@@ -92,7 +92,7 @@ export function AllThreads({ threads: all, listKey, projectId, assistants, actio
   return (
     <div className="ai-chat">
       <header className="ai-all-head">
-        <TeamMenu assistants={assistants} threads={all} only={only} onChange={choose} actions={actions} />
+        <TeamMenu assistants={assistants} threads={all} only={only} onChange={choose} actions={actions} wanted={teamWanted} onShown={onTeamShown} />
       </header>
       <form className="ai-search" role="search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
         <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder="Search in threads with selected assistants" aria-label="Search in threads" title="Finds threads with all these words, in any order, also parts of words" onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />
@@ -241,6 +241,8 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
   // Asked next: whoever was asked last here, at first the whole team; the person's own choice goes before both.
   const last = page?.messages.filter((m) => m.kind === 'assistant' && !m.movedAt).at(-1)?.promptId;
   const usual = page ? (last ? page.messages.filter((m) => m.promptId === last).map((m) => m.assistantId!) : page.thread.assistantIds) : [];
+  /** Those a message went to, each once; one that was removed since keeps its name and colour. */
+  const received = (ids: string[]) => [...new Set(ids)].flatMap((x) => { const a = assistants.find((y) => y.id === x), was = page?.assistants[x]; return a ? [{ id: x, nickname: a.nickname, colour: a.colour, model: a.model?.name ?? 'No model' }] : was ? [{ id: x, nickname: was.nickname, colour: was.colour, model: 'Removed' }] : []; });
   const to = (asked ?? usual).filter((x) => assistants.some((a) => a.id === x));
   const estimate = useEstimate(`${url}/estimate`, { text, to, context, focusCueId: withCue && cueId ? cueId : undefined, n: page?.messages.length, reads: page?.thread.reads }, !!page && !answering && to.length > 0);
   const broken = assistants.find((a) => to.includes(a.id) && a.problem);
@@ -302,12 +304,13 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
               {(m.text || (!picked && m.suggestions.length > 0)) && <div className={'ai-bubble' + (heart && !m.suggestions.length ? ' hearted' : '')}>{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />)}
               {!picked && <Suggestions heart={heart} aim={aimed?.messageId === m.id ? aimed.no ?? aimed.code : undefined} m={m} number={number} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}
               {!picked && !m.suggestions.length && heart}</div>}
+              {m.kind === 'user' && !picked && <Receivers to={received(page.messages.filter((x) => x.promptId === m.id).map((x) => x.assistantId!))} />}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={who} priced onStop={stop}
                 onRetry={answering || bot?.removed ? undefined : () => void act(async () => { await api('POST', `/api/ai-messages/${m.id}/retry`, {}); return api('GET', url); }, true)} />}
             </article>);
         })}
         {sending && <>
-          <article className="ai-msg user mine"><div className="ai-by small"><b>You</b></div><div className="ai-bubble"><div className="ai-text said">{sending.text}</div></div></article>
+          <article className="ai-msg user mine"><div className="ai-by small"><b>You</b></div><div className="ai-bubble"><div className="ai-text said">{sending.text}</div></div><Receivers to={received(sending.to)} /></article>
           {/* The lead answers last, as it will stand once the server has it. */}
           {[...sending.to].sort((a, b) => Number(a === t.leadId) - Number(b === t.leadId)).map((x) => { const a = assistants.find((y) => y.id === x)!, lead = x === t.leadId && sending.to.length > 1; return <Loading key={x} name={a.nickname} colour={a.colour} by lead={lead} />; })}
         </>}
@@ -323,7 +326,7 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="ai-bar">{to.length > 0 && <div className="ai-options small">{control}<label title="Tells the assistants which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> <span className="ai-cue-word"><span>Current </span>cue</span></label></div>}
         <div className="ai-send">
-          <button className="primary" {...needsOnline(online, !text.trim() || !!sending || (to.length > 0 && (answering || !!broken)))}>{to.length ? `Ask ${to.length === 1 ? assistants.find((a) => a.id === to[0])!.nickname : to.length}` : 'Comment'}</button></div></div>
+          <button className="primary" {...needsOnline(online, !text.trim() || !!sending || (to.length > 0 && (answering || !!broken)))}>{to.length ? `Ask ${to.length === 1 ? shortNames(assistants).get(to[0]!) : to.length}` : 'Comment'}</button></div></div>
       </form>)}
       {settings && <Dialog title="Thread settings" wide onClose={() => setSettings(null)}>
         <form className="ai-form ai-edit" onSubmit={(e) => { e.preventDefault(); void act(() => api('PATCH', url, settings)).then((ok) => { if (ok) { setSettings(null); setAsked(null); ai.reload(); } }); }}>
