@@ -16,6 +16,7 @@ import { usePerms } from './permissions.tsx';
 import { FlagIcon, FlaggedPanel } from './Flagged.tsx';
 import { AssistantsPanel } from './Assistants.tsx';
 import { useAi } from './aiThreads.tsx';
+import { useSlide } from './useSlide.ts';
 
 export type RightTab = 'assistants' | 'characters' | 'flagged' | 'library' | 'notes';
 
@@ -260,11 +261,11 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
       {tab === 'characters' && !(editor && editorOpen) && (
         <div className="char-pane"><div className="panel-body">
           {onlyScene && !orderedCharacters.length && <p className="muted small">{sceneCast ? 'No character speaks in this scene.' : 'Put the playhead in a scene of the open segment.'}</p>}
-          <div className="char-grid">
+          <CharacterGrid order={orderedCharacters.map((c) => c.id).join()}>
             {orderedCharacters.map((c) => {
               const open = !readOnly || isMine(c.id) || translator;
               return (
-              <div key={c.id} className={'char-card' + (open ? ' clickable' : '') + (voiceActor && !isMine(c.id) ? ' not-mine' : '')} title={open ? 'Edit character' : undefined}
+              <div key={c.id} data-slide={c.id} className={'char-card' + (open ? ' clickable' : '') + (voiceActor && !isMine(c.id) ? ' not-mine' : '')} title={open ? 'Edit character' : undefined}
                 role={open ? 'button' : undefined} tabIndex={open ? 0 : undefined}
                 onClick={() => open && openDialog({ character: c })}
                 draggable={!readOnly}
@@ -278,12 +279,12 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
                 <div className="char-notes"><CharacterNoteIcons characterId={c.id} /></div>
               </div>); })}
             {!readOnly && (
-              <div className="char-card clickable" role="button" tabIndex={0} title="Add character" onClick={() => openDialog({})}
+              <div className="char-card clickable" data-slide="new" role="button" tabIndex={0} title="Add character" onClick={() => openDialog({})}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDialog({}); } }}>
                 <span className="avatar tile new"><span className="plus">+</span></span>
                 <div className="char-name">New Character</div>
               </div>)}
-          </div>
+          </CharacterGrid>
         </div>
         {/* Over the list, at the bottom of the panel: always at hand, however far the list is scrolled. */}
         <label className="char-filter"><input type="checkbox" checked={onlyScene} onChange={(e) => setOnlyScene(e.target.checked)} /> Show only the ones present in current scene</label>
@@ -295,6 +296,13 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
         }} onClose={() => setRemove(null)} />}
     </aside>
   );
+}
+
+/** The characters' faces; they slide to their places when their order changes. */
+function CharacterGrid({ order, children }: { order: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSlide(ref, order);
+  return <div className="char-grid" ref={ref}>{children}</div>;
 }
 
 type LibProps = Pick<Parameters<typeof LibraryPanel>[0], 'projectId' | 'readOnly' | 'onError' | 'onAssetChanged' | 'notes' | 'onOpenCue'>;
