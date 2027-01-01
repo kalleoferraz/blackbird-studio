@@ -13,7 +13,7 @@ import { api, uploadFile } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
 import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
 import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './types.ts';
-import { formatClock, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
+import { formatClock, formatDateTime, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
 import { CHARACTER_DRAG, Confirm, Dialog, Menu, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
 import { useNav, useStoreValue } from './playback.ts';
 import { AudioPicker } from './AudioPicker.tsx';
@@ -572,7 +572,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
     info.sourceText ? `Source text: “${info.sourceText.replace(/\s+/g, ' ').trim().slice(0, 120)}”` : '',
     info.changes?.length ? `Changed in the source: ${info.changes.join(', ')}` : '',
     info.why ? `Why: ${WHY[info.why] ?? info.why}` : '',
-    info.solvedAt ? `Solved ${new Date(info.solvedAt).toLocaleString()}` : '',
+    info.solvedAt ? `Solved ${formatDateTime(info.solvedAt)}` : '',
   ].filter(Boolean).join('\n');
   const reviewWhat = review === 'translation' ? (translates ? 'To translate (click when translation is done)' : 'This cue was marked for translation or update')
     : review === 'removed' ? 'Removed in the source edition'

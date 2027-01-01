@@ -76,7 +76,7 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
           // Members are not in the file: what others wrote has no name.
           ...(m.kind === 'assistant' ? { assistant: botOf(m.assistantId), answers: m.promptId === null ? null : no.get(m.promptId) ?? null, asLead: m.asLead } : { mine: m.userId === userId }),
           ...(focus ? { focus } : {}), state: busy ? 'interrupted' : m.state, ...(m.ending ? { ending: m.ending } : {}), ...(m.error ? { error: m.error } : {}),
-          ...(m.movedAt ? { movedAt: iso(m.movedAt) } : {}), ...(m.removedAt ? { removedAt: iso(m.removedAt) } : {}),
+          ...(m.movedAt ? { movedAt: iso(m.movedAt) } : {}), ...(m.removedAt ? { removedAt: iso(m.removedAt) } : {}), ...(m.wellDone ? { wellDone: true } : {}),
           ...(r ? { run: { provider: r.provider, model: r.model, input: r.input, cached: r.cached, cacheWrite: r.cacheWrite, output: r.output, reasoning: r.reasoning, webSearches: r.webSearches, currency: r.currency, cost: r.cost, ...(r.costParts ? { costParts: r.costParts } : {}), guessed: r.guessed } } : {}),
         };
       }),
@@ -164,7 +164,7 @@ export function parseAi(raw: unknown, file: { exists: (kind: string, path: numbe
         assistant: mk === 'assistant' ? bot(m.assistant, `${wm}.assistant`) : null, answers, asLead: bool(m.asLead ?? false, `${wm}.asLead`),
         focus: m.focus === undefined || m.focus === null ? null : part(m.focus, `${wm}.focus`), state: oneOf(m.state ?? 'done', `${wm}.state`, STATES),
         suggestions: list(m.suggestions, `${wm}.suggestions`, 200).map((v, n) => suggestionIn(v, `${wm}.suggestions[${n}]`)),
-        ending: optStr(m.ending, `${wm}.ending`, 16), error: optStr(m.error, `${wm}.error`, 1000), movedAt: optDate(m.movedAt, `${wm}.movedAt`), removedAt: optDate(m.removedAt, `${wm}.removedAt`),
+        ending: optStr(m.ending, `${wm}.ending`, 16), error: optStr(m.error, `${wm}.error`, 1000), wellDone: mk === 'assistant' && bool(m.wellDone ?? false, `${wm}.wellDone`), movedAt: optDate(m.movedAt, `${wm}.movedAt`), removedAt: optDate(m.removedAt, `${wm}.removedAt`),
         run: r && mk === 'assistant' ? {
           provider: str(r.provider, `${wm}.run.provider`, 16), model: str(r.model, `${wm}.run.model`, 128), input: count('input'), cached: count('cached'), cacheWrite: count('cacheWrite'), output: count('output'), reasoning: count('reasoning'), webSearches: count('webSearches'),
           currency: r.currency === null || r.currency === undefined ? null : oneOf(r.currency, `${wm}.run.currency`, CURRENCIES as readonly Currency[]), cost: cost as number | null, costParts: r.costParts ? partsOf(r.costParts, `${wm}.run.costParts`) : null, guessed: bool(r.guessed ?? false, `${wm}.run.guessed`),
@@ -220,7 +220,7 @@ export async function writeAi(tx: Tx, ai: NonNullable<ReturnType<typeof parseAi>
       const at = Math.max(last + 1, m.createdAt.getTime()), id = newUlid(at), createdAt = new Date(at); // the original time, nudged only to keep the order
       last = at; ids.push(id);
       messages.push({ id, threadId, kind: m.kind, userId: m.kind !== 'assistant' && m.mine ? userId : null, assistantId: m.assistant === null ? null : bots[m.assistant]!.id, promptId: m.answers === null ? null : ids[m.answers]!, asLead: m.asLead,
-        movedAt: m.movedAt, removedAt: m.removedAt, text: byCode(m.text), suggestions: m.suggestions.length ? m.suggestions.map((s) => ({ ...s, link: byCode(s.link), beside: byCode(s.beside), created: s.created && byCode(s.created), value: byCode(s.value), reason: byCode(s.reason) })) : null, focusCueId: m.focus ? o.partId(m.focus.kind, m.focus.path, m.focus.edition) : null, state: m.state, ending: m.ending, error: m.error, createdAt, updatedAt: createdAt });
+        movedAt: m.movedAt, removedAt: m.removedAt, wellDone: m.wellDone, text: byCode(m.text), suggestions: m.suggestions.length ? m.suggestions.map((s) => ({ ...s, link: byCode(s.link), beside: byCode(s.beside), created: s.created && byCode(s.created), value: byCode(s.value), reason: byCode(s.reason) })) : null, focusCueId: m.focus ? o.partId(m.focus.kind, m.focus.path, m.focus.edition) : null, state: m.state, ending: m.ending, error: m.error, createdAt, updatedAt: createdAt });
       // Nobody pays (`payerId`) and no model learns from it (`modelId`): it only says what the answer cost where it was asked for.
       if (m.run) runs.push({ id: newUlid(at), projectId, messageId: id, assistantId: m.assistant === null ? null : bots[m.assistant]!.id, userId: m.answers !== null && t.messages[m.answers]!.mine ? userId : null, payerId: null, editionId, modelId: null,
         ...m.run, context: context ?? NO_CONTEXT, state: m.state, createdAt, finishedAt: createdAt });

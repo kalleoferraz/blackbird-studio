@@ -65,3 +65,6 @@ export function ownNumbers(messages: readonly { id: string; assistantId: string 
   for (const s of all) { const n = (last.get(s.who) ?? 0) + 1; last.set(s.who, n); out.set(s.key, n); }
   return (messageId, no) => out.get(`${messageId}:${no}`) ?? no;
 }
+
+/** The sign a suggestion has in lists and counts; what cannot be made has the cross too. */
+export const signOf = (s: Pick<Suggestion, 'state'>): 'open' | 'accepted' | 'rejected' => (s.state === 'accepted' ? 'accepted' : s.state === 'rejected' || s.state === 'invalid' ? 'rejected' : 'open');

@@ -163,6 +163,36 @@ describe('shared threads', () => {
     assert.equal(later.messages.length, 0);
   });
 
+  it('tells in the list how much was said and what each assistant took, as in the thread itself', async () => {
+    const t = (await threads('eva')).body.threads.find((x: any) => x.id === id), page = await open('eva', id);
+    assert.equal(t.messages, page.messages.filter((m: any) => !m.removed).length);
+    assert.deepEqual(t.suggestions, { open: 0, accepted: 0, rejected: 0 });
+    for (const a of [quill, moss]) {
+      const used = page.messages.filter((m: any) => m.assistantId === a && m.used), x = t.each.find((y: any) => y.assistantId === a), sum = (k: string) => used.reduce((n: number, m: any) => n + m.used[k], 0);
+      assert.deepEqual([x.input, x.cached, x.output, x.made], [sum('input'), sum('cached'), sum('output'), 0]);
+      assert.ok(Math.abs(x.cost - sum('cost')) < 1e-9 && x.cost > 0);
+    }
+  });
+
+  it('marks an answer as well done, for everyone, without making it unread', async () => {
+    const all = await open('eva', id), answer = all.messages.find((m: any) => m.kind === 'assistant'), asking = all.messages.find((m: any) => m.kind === 'user');
+    await open('rui', id);
+    const put = (who: string, m: string, on: unknown) => p.call(who, 'POST', `/api/ai-messages/${m}/well-done`, { on });
+    assert.equal(answer.wellDone, false);
+    assert.equal((await put('vic', answer.id, true)).status, 403);
+    assert.equal((await put('eva', asking.id, true)).status, 409, 'only answers');
+    assert.equal((await put('eva', answer.id, 'yes')).status, 400);
+    assert.equal((await put('eva', answer.id, true)).status, 200);
+    assert.equal((await threads('rui')).body.threads.find((t: any) => t.id === id).unread, 0);
+    const since = (await p.call('rui', 'GET', `/api/ai-threads/${id}?since=${encodeURIComponent(all.now)}`)).body.messages.find((m: any) => m.id === answer.id);
+    assert.ok(since?.wellDone.by, 'whoever has the thread open sees it');
+    assert.equal(since.at, answer.at);
+    assert.equal((await put('ann', answer.id, true)).status, 200);
+    assert.ok(Object.keys((await open('rui', id)).people).includes((await open('rui', id)).messages.find((m: any) => m.id === answer.id).wellDone.by), 'also of one who never wrote here');
+    assert.equal((await put('rui', answer.id, false)).status, 200, 'anyone takes it back');
+    assert.equal((await open('eva', id)).messages.find((m: any) => m.id === answer.id).wellDone, false);
+  });
+
   it('removes a message, by its writer or an author, leaving a trace that assistants do not read', async () => {
     const m = (await open('rui', id)).messages.find((x: any) => x.text === 'O fim está bom.');
     assert.equal((await p.call('eva', 'DELETE', `/api/ai-messages/${m.id}`)).status, 403);
@@ -269,6 +299,22 @@ describe('shared threads', () => {
     const spent = async () => (await p.call('ann', 'GET', `/api/projects/${book}/ai-usage`)).body.spent.USD, before = await spent();
     assert.equal((await p.call('ann', 'DELETE', `/api/ai-threads/${talked}`)).status, 200);
     assert.equal(await spent(), before, 'what it cost stays');
+  });
+
+  it('is found by words of its messages and of the parts it names, in any order and in part', async () => {
+    const code = `[${cue.slice(-6)}]`, make = async (text: string, more: object = {}) => (await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { text, assistantIds: [], ...more })).body.thread.id as string;
+    const named = await make(`Zebras olham para ${code}`), about = await make('Girafas também', { cueIds: [cue] }), titled = await make('Nada', { title: 'Coração valente' });
+    const find = async (words: string, who = 'eva') => (await p.call(who, 'GET', `/api/projects/${book}/ai-threads/search?q=${encodeURIComponent(words)}`)).body.ids as string[];
+    const among = async (words: string) => { const ids = await find(words); return [named, about, titled].map((x) => ids.includes(x)); };
+    assert.deepEqual(await among('olham ZEBRA'), [true, false, false]);
+    assert.deepEqual(await among('sal relogio'), [true, true, false], 'the text of the cue, without its accent');
+    assert.deepEqual(await among('irafa ógio'), [false, true, false]);
+    assert.deepEqual(await among('coracao val'), [false, false, true]);
+    assert.deepEqual(await among('zebra coracao'), [false, false, false], 'every word in one thread');
+    assert.deepEqual(await among(cue.slice(-6)), [false, false, false], 'not by codes');
+    assert.deepEqual([await find('  '), await find('%')], [[], []]);
+    assert.equal((await p.call('vic', 'GET', `/api/projects/${book}/ai-threads/search?q=zebra`)).status, 403);
+    for (const x of [named, about, titled]) await p.call('ann', 'DELETE', `/api/ai-threads/${x}`);
   });
 
   it('keeps the words of a removed assistant', async () => {

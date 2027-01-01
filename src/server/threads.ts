@@ -5,8 +5,8 @@ import { newUlid } from '../db/ids.js';
 import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, edition, note, user, type AssistantContext } from '../db/schema.js';
 import { loadStory, split, tokensOf, type Said } from '../llm/context.js';
 import { kickPrompts, newRun } from '../llm/jobs.js';
-import { codesIn, partRefs } from '../llm/refs.js';
-import { removedRefs } from './cue-versions.js';
+import { codesIn, partRefs, partTexts } from '../llm/refs.js';
+import { removedRefs, removedTexts } from './cue-versions.js';
 import { sharedPrompt } from '../llm/shared.js';
 import { getUserSetting } from '../settings/settings.js';
 import type { Currency } from '../shared/llm.js';
@@ -17,7 +17,8 @@ import { keepsTrace, mayTrace } from './trace.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
 import { projectOwner } from './owner.js';
 import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, limitsOf, messagesOf, monthRange, ready, runsOf, setLimits, spentBy, viewMessage, withinLimit, type Estimate, type Limits, type MessageView, textsIn } from './prompts.js';
-import { codesNamed, withoutOwn, type Needs } from '../shared/suggestions.js';
+import { hasWords, wordsOf } from '../shared/word-search.js';
+import { codesNamed, signOf, withoutOwn, type Needs } from '../shared/suggestions.js';
 
 /**
  * Shared threads (Bible, decision log 2026-12-25): talks of the people of one edition with one or more assistants. Everyone
@@ -32,6 +33,7 @@ export interface CueChange { /** The cue's code, the end of its ID. */ code: str
   /** Who accepted or rejected it ('you' for whoever asks), when, and why it was rejected. */ decided: { by: string | null; at: string; why: string | null } | null }
 /** Where a cue without suggestions was last spoken of: a message naming it, one written while looking at it, or only a thread about it. */
 export interface CueMention { threadId: string; messageId: string | null; how: 'named' | 'seen' | 'about'; by: string | null; at: string }
+export interface ThreadShare { assistantId: string; input: number; cached: number; output: number; cost: number; currency: Currency | null; made: number; accepted: number; rejected: number }
 export interface ThreadView {
   id: string; title: string | null; prompt: string | null; leadId: string | null; assistantIds: string[]; cueIds: string[]; noteId: string | null;
   /** What its assistants read unless a prompt says otherwise. */
@@ -39,6 +41,9 @@ export interface ThreadView {
   origin: ThreadRow['origin']; startedBy: string | null; createdAt: string; updatedAt: string;
   /** The first words written, to know a thread without a name by. */
   opening: string; messages: number; unread: number; answering: boolean;
+  suggestions: { open: number; accepted: number; rejected: number };
+  /** What each assistant took and suggested here. */
+  each: ThreadShare[];
   /** The thread it was made from, when the reader can open it; a private chat only for its own person. */
   from: { threadId: string } | { assistantId: string } | null;
 }
@@ -75,7 +80,15 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     const cues = await q.select().from(aiThreadCue).where(inArray(aiThreadCue.threadId, ids));
     const read = new Map((await q.select().from(aiThreadRead).where(and(inArray(aiThreadRead.threadId, ids), eq(aiThreadRead.userId, userId)))).map((r) => [r.threadId, r.readAt]));
     // Finished messages only: an answer counts as new when it is there to be read.
-    const all = await q.select({ t: aiMessage.threadId, u: aiMessage.userId, state: aiMessage.state, at: aiMessage.updatedAt, made: aiMessage.createdAt, removed: aiMessage.removedAt, text: sql<string>`LEFT(${aiMessage.text}, 160)` }).from(aiMessage).where(inArray(aiMessage.threadId, ids)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));
+    const all = await q.select({ t: aiMessage.threadId, u: aiMessage.userId, state: aiMessage.state, at: aiMessage.updatedAt, made: aiMessage.createdAt, removed: aiMessage.removedAt, text: sql<string>`LEFT(${aiMessage.text}, 240)` }).from(aiMessage).where(inArray(aiMessage.threadId, ids)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));
+    const said = await q.select({ t: aiMessage.threadId, a: aiMessage.assistantId, s: aiMessage.suggestions }).from(aiMessage).where(and(inArray(aiMessage.threadId, ids), sql`JSON_LENGTH(${aiMessage.suggestions}) > 0`));
+    // The newest run of each answer, as in the thread itself.
+    const runs = new Map((await q.select({ m: aiMessage.id, t: aiMessage.threadId, a: aiMessage.assistantId, i: aiRun.input, c: aiRun.cached, w: aiRun.cacheWrite, o: aiRun.output, cost: aiRun.cost, cur: aiRun.currency }).from(aiRun).innerJoin(aiMessage, eq(aiMessage.id, aiRun.messageId))
+      .where(inArray(aiMessage.threadId, ids)).orderBy(asc(aiRun.createdAt), asc(aiRun.id))).map((r) => [r.m, r]));
+    const shares = new Map(ids.map((id) => [id, { suggestions: { open: 0, accepted: 0, rejected: 0 }, each: new Map<string, ThreadShare>() }]));
+    const share = (t: string, a: string): ThreadShare => { const l = shares.get(t)!.each, x = l.get(a) ?? { assistantId: a, input: 0, cached: 0, output: 0, cost: 0, currency: null, made: 0, accepted: 0, rejected: 0 }; l.set(a, x); return x; };
+    for (const r of runs.values()) if (r.a && r.cost !== null && r.cur) { const x = share(r.t, r.a); x.input += (r.i ?? 0) + (r.c ?? 0) + (r.w ?? 0); x.cached += r.c ?? 0; x.output += r.o ?? 0; x.cost += r.cost; x.currency = r.cur as Currency; }
+    for (const m of said) for (const s of m.s ?? []) { const sign = signOf(s); shares.get(m.t)!.suggestions[sign]++; if (m.a) { const x = share(m.t, m.a); x.made++; if (sign !== 'open') x[sign]++; } }
     const from = rows.map((t) => t.fromThreadId).filter((x): x is string => !!x);
     const sources = new Map((from.length ? await q.select().from(aiThread).where(inArray(aiThread.id, from)) : []).map((t) => [t.id, t]));
     return rows.map((t): ThreadView => {
@@ -84,7 +97,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       return {
         id: t.id, title: t.title, prompt: t.prompt, leadId: t.leadId, assistantIds: team.filter((x) => x.t === t.id && !x.gone).map((x) => x.a), cueIds: cues.filter((c) => c.threadId === t.id).map((c) => c.cueId), noteId: t.noteId, reads: t.context ?? NO_CONTEXT,
         origin: t.origin, startedBy: t.startedBy, createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString(),
-        opening: (mine.find((m) => !m.removed && m.text.trim())?.text ?? '').replace(/\s+/g, ' ').trim(), messages: mine.length,
+        opening: (mine.find((m) => !m.removed && m.text.trim())?.text ?? '').replace(/\s+/g, ' ').trim(), messages: mine.filter((m) => !m.removed).length, suggestions: shares.get(t.id)!.suggestions, each: [...shares.get(t.id)!.each.values()],
         unread: mine.filter((m) => m.u !== userId && !m.removed && done(m.state) && (!since || m.at > since)).length, answering: mine.some((m) => !done(m.state)),
         from: !src ? null : src.kind === 'shared' ? { threadId: src.id } : src.userId === userId ? { assistantId: src.assistantId! } : null,
       };
@@ -134,9 +147,9 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     const { t, access } = await reach(q, userId, threadId);
     const now = new Date(), at = since ? new Date(since) : null;
     if (at && Number.isNaN(at.getTime())) throw badRequest('invalid_since');
-    const all = await messagesOf(q, t.id), shown = at ? all.filter((m) => m.updatedAt >= at || m.state === 'waiting' || m.state === 'running') : all;
+    const all = await messagesOf(q, t.id), shown = at ? all.filter((m) => m.updatedAt >= at || (m.wellDoneAt && m.wellDoneAt >= at) || m.state === 'waiting' || m.state === 'running') : all;
     const runs = await runsOf(q, shown.filter((m) => m.kind === 'assistant').map((m) => m.id));
-    const userIds = [...new Set([t.startedBy, ...all.map((m) => m.userId)].filter((x): x is string => !!x))], botIds = [...new Set(all.map((m) => m.assistantId).filter((x): x is string => !!x))];
+    const userIds = [...new Set([t.startedBy, ...all.flatMap((m) => [m.userId, m.wellDoneBy])].filter((x): x is string => !!x))], botIds = [...new Set(all.map((m) => m.assistantId).filter((x): x is string => !!x))];
     const people = userIds.length ? await q.select({ id: user.id, n: user.displayName }).from(user).where(inArray(user.id, userIds)) : [];
     const bots = botIds.length ? await q.select().from(assistant).where(inArray(assistant.id, botIds)) : [];
     const made = await q.select({ id: aiThread.id, title: aiThread.title, at: aiThread.createdAt }).from(aiThread).where(and(eq(aiThread.fromThreadId, t.id), eq(aiThread.kind, 'shared')));
@@ -199,6 +212,25 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     return { threads: await views(db, me(request), rows), changes: await changesIn(db, ed.projectId, ed.id, me(request)) };
   }));
 
+  /** The threads that have every word somewhere: in their name, their messages and suggestions, or the parts of the script these name. */
+  app.get('/api/projects/:id/ai-threads/search', auth, async (request): Promise<{ ids: string[] }> => withDb(async (db) => {
+    const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
+    const words = wordsOf(String((request.query as { q?: unknown }).q ?? '').slice(0, 200));
+    if (!words.length) return { ids: [] };
+    const rows = await db.select({ id: aiThread.id, title: aiThread.title }).from(aiThread).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared')));
+    const said = await db.select({ t: aiMessage.threadId, text: aiMessage.text, suggestions: aiMessage.suggestions }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId)).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt)));
+    const about = await db.select({ t: aiThreadCue.threadId, c: aiThreadCue.cueId }).from(aiThreadCue).innerJoin(aiThread, eq(aiThread.id, aiThreadCue.threadId)).where(eq(aiThread.editionId, ed.id));
+    const by = new Map(rows.map((t) => [t.id, { texts: [t.title ?? ''], tails: new Set<string>() }]));
+    for (const m of said) {
+      const t = by.get(m.t);
+      t?.texts.push(m.text, ...(m.suggestions ?? []).flatMap((s) => [s.value, s.was ?? '', s.reason, s.rejection ?? '']));
+      for (const c of codesIn(textsIn(m))) t?.tails.add(c.slice(-6));
+    }
+    for (const a of about) by.get(a.t)?.tails.add(a.c.slice(-6));
+    const tails = [...new Set([...by.values()].flatMap((t) => [...t.tails]))], parts = await partTexts(db, ed.projectId, tails), gone = await removedTexts(db, ed.projectId, tails.filter((x) => !parts.has(x)));
+    return { ids: rows.filter((r) => { const t = by.get(r.id)!; return hasWords([...t.texts, ...[...t.tails].map((x) => parts.get(x) ?? gone.get(x) ?? '')], words); }).map((r) => r.id) };
+  }));
+
   /** Where a cue was last mentioned in the shared threads: a message that names it, else one written while looking at it, else its newest thread. */
   app.get('/api/projects/:id/ai-threads/mention', auth, async (request) => withDb(async (db): Promise<CueMention> => {
     const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
@@ -223,7 +255,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       const source = rows[0] && (await tx.select().from(aiThread).where(eq(aiThread.id, rows[0].threadId)).limit(1))[0];
       const mine = source && source.projectId === projectId && (source.kind === 'private' ? source.userId === userId : source.editionId === editionId);
       if (!mine || rows.length !== messages.length || rows.some((m) => m.threadId !== source.id || m.kind === 'topic' || m.removedAt || m.state === 'waiting' || m.state === 'running')) throw notFound();
-      return { row: { origin: source.kind === 'private' ? 'private' : 'thread', fromThreadId: source.id }, cues, copies: rows.map((m) => ({ ...m, movedAt: m.movedAt ?? m.createdAt })) };
+      return { row: { origin: source.kind === 'private' ? 'private' : 'thread', fromThreadId: source.id }, cues, copies: rows.map((m) => ({ ...m, wellDone: false, movedAt: m.movedAt ?? m.createdAt })) };
     }
     if (b.suggestion !== undefined && b.suggestion !== null) {
       // From a private chat only the suggestions themselves go along, each with its reason; what was said stays there.
@@ -329,7 +361,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       const asker = m.kind === 'assistant' ? (await runsOf(tx, [id])).get(id)?.userId : m.userId;
       if (access.role !== 'author' && asker !== userId) throw new HttpError(403, 'forbidden', 'Whoever wrote a message, or an author, removes it.');
       if (m.state === 'waiting' || m.state === 'running') throw new HttpError(409, 'thread_busy', 'Stop the answer first.');
-      await tx.update(aiMessage).set({ text: '', suggestions: null, error: null, ending: null, removedAt: new Date(), removedBy: userId, updatedAt: new Date() }).where(eq(aiMessage.id, id));
+      await tx.update(aiMessage).set({ text: '', suggestions: null, error: null, ending: null, wellDone: false, removedAt: new Date(), removedBy: userId, updatedAt: new Date() }).where(eq(aiMessage.id, id));
       return t.id;
     });
     return withDb((db) => page(db, userId, threadId));

@@ -15,8 +15,8 @@ import { LockIcon, PencilIcon, PromptsIcon, CostsIcon, ThreadsIcon } from './ico
 import { ContextPicker } from './ContextPicker.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import { ownNumbers } from '../../src/shared/suggestions.ts';
-import { NewThread, PickedBar, ThreadList, ThreadPane } from './Threads.tsx';
-import { AnswerText, Dot, Foot, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin, OfflineNote } from './aiParts.tsx';
+import { AllThreads, NewThread, PickedBar, ThreadCards, ThreadPane } from './Threads.tsx';
+import { AnswerText, Dot, Foot, Heart, canPraise, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin, OfflineNote } from './aiParts.tsx';
 import { useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { UsageDialog } from './AiUsage.tsx';
 import { NEEDS_ONLINE, isOnline, needsOnline, useOnline } from './offline/status.ts';
@@ -25,7 +25,10 @@ import type { Edition, Story } from './types.ts';
 import { ColourPicker, Confirm, Dialog, MenuButton, Message, errorText, useIsMobile, useLocalState } from './ui.tsx';
 
 interface Overview { owner: boolean; assistants: AssistantView[]; others?: { id: string; title: string }[]; models?: ModelView[]; prompts?: { general: string; project: string } }
-type View = { kind: 'list'; of?: string } | { kind: 'chat' | 'thread'; id: string };
+/** `threads`: all of them, or those with one assistant. A thread remembers whether it was opened from there. */
+type View = { kind: 'list' } | { kind: 'threads'; of?: string } | { kind: 'chat'; id: string } | { kind: 'thread'; id: string; from?: { of?: string } };
+/** How many threads the first page shows. */
+const LATEST = 10;
 
 /** The last request from outside that was carried out; the panel comes and goes with its tab. */
 let handled = 0;
@@ -64,11 +67,13 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const starting = seed && view && <NewThread models={view.models ?? []} projectId={projectId} story={story} seed={seed} assistants={view.assistants} onClose={() => setSeed(null)}
     onMade={(p) => { setSeed(null); setAt({ kind: 'thread', id: p.thread.id }); ai.reload(); }} />;
   const chat = at.kind === 'chat' ? view?.assistants.find((a) => a.id === at.id) : undefined;
-  const back = () => { setAt({ kind: 'list' }); void load(); ai.reload(); };
+  const back = () => { setAt(at.kind === 'thread' && at.from ? { kind: 'threads', of: at.from.of } : { kind: 'list' }); void load(); ai.reload(); };
   if (chat) return <><Chat key={chat.id} assistant={chat} models={view?.models ?? []} projectId={projectId} story={story} onBack={back} onOpenPart={onOpenPart} />{starting}</>;
   if (view && at.kind === 'thread') return <><ThreadPane aim={aim?.threadId === at.id ? aim : null} models={view.models ?? []} key={at.id} id={at.id} projectId={projectId} meId={meId} story={story} assistants={view.assistants} onBack={back} onOpenPart={onOpenPart} onChat={(id) => setAt({ kind: 'chat', id })} />{starting}</>;
-  const of = at.kind === 'list' ? view?.assistants.find((a) => a.id === at.of) : undefined;
-  const threads = of ? ai.threads.filter((t) => t.assistantIds.includes(of.id)) : ai.threads;
+  if (view && at.kind === 'threads') {
+    return <><AllThreads key={at.of ?? ''} listKey={`${listKey}:${at.of ?? ''}`} threads={ai.threads} of={at.of} projectId={projectId} assistants={view.assistants}
+      onOpen={(id) => setAt({ kind: 'thread', id, from: { of: at.of } })} onHome={back} onNew={(assistantIds) => setSeed({ about: '', assistantIds })} />{starting}</>;
+  }
   const countOf = (id: string) => ai.threads.filter((t) => t.assistantIds.includes(id)).length;
   const noModels = view?.owner && !view.models?.length;
   return (
@@ -76,10 +81,16 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       <Message text={error} onClose={() => setError('')} />
       <OfflineNote />
       {!view && !error && online && <Spinner />}
-      {view?.owner && <div className="ai-actions">
+      {view && (view.assistants.length > 0 || ai.threads.length > 0) && <section className="ai-threads">
+        <div className="ai-threads-head"><h3>Threads</h3><button type="button" className="primary" {...needsOnline(online)} onClick={() => setSeed({ about: '' })}>New thread</button></div>
+        {!ai.threads.length && <p className="muted small">None yet. In a thread, everyone who may use the assistants talks with one or more of them. You can also start one from a cue, a scene, a note or the messages of a private chat.</p>}
+        <ThreadCards threads={ai.threads.slice(0, LATEST)} assistants={view.assistants} onOpen={(id) => setAt({ kind: 'thread', id })} />
+        {ai.threads.length > LATEST && <div className="ai-see-more"><button type="button" className="linklike" onClick={() => setAt({ kind: 'threads' })}>See more…</button></div>}
+      </section>}
+      {view && (view.owner || view.assistants.length > 0) && <div className="ai-actions"><h3>Assistants</h3>{view.owner && <>
         <RoundButton title="Prompts for all assistants" off={!online} onClick={() => setDialog('prompts')}><PromptsIcon /></RoundButton>
         <RoundButton title="AI costs and monthly limit" off={!online} onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>
-        {!noModels && <button type="button" className="primary" {...needsOnline(online)} onClick={() => setDialog('new')}>New assistant</button>}
+        {!noModels && <button type="button" className="primary" {...needsOnline(online)} onClick={() => setDialog('new')}>New assistant</button>}</>}
       </div>}
       {view && !view.assistants.length && !noModels && <p className="muted">{view.owner ? 'No assistants yet. An assistant has a nickname, a model and what you tell it to be.' : 'This project has no assistants yet. Its owner sets them up.'}</p>}
       {view?.assistants.map((a) => (
@@ -87,17 +98,12 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
           <Dot colour={a.colour} />
           <div className="ai-row-name"><b style={{ color: a.colour }}>{a.nickname}</b><span className="muted small">{a.model?.name ?? 'No model'}</span>{a.problem && <span className="ai-problem small">{a.problem}</span>}</div>
           <RoundButton title={`Private chat with ${a.nickname}`} off={!online && !keptOf(chatKey(a.id, projectId))} onClick={() => setAt({ kind: 'chat', id: a.id })}><LockIcon /></RoundButton>
-          <RoundButton title={of?.id === a.id ? 'Show all threads' : `Threads with ${a.nickname}: ${countOf(a.id)}`} on={of?.id === a.id} count={countOf(a.id)} onClick={() => setAt({ kind: 'list', of: of?.id === a.id ? undefined : a.id })}><ThreadsIcon /></RoundButton>
+          <RoundButton title={`Threads with ${a.nickname}: ${countOf(a.id)}`} count={countOf(a.id)} onClick={() => setAt({ kind: 'threads', of: a.id })}><ThreadsIcon /></RoundButton>
           {view.owner && <RoundButton title={`Edit ${a.nickname}`} off={!online} onClick={() => setDialog(a)}><PencilIcon /></RoundButton>}
         </div>))}
       {noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? 'None of your AI models can be used now.' : 'Assistants work with your own account at an AI provider.'} Set a key and choose the models in Integrations.</p><button type="button" {...needsOnline(online)} onClick={onIntegrations}>Open Integrations</button></div>}
       {view?.owner && !view.assistants.length && !!view.others?.length && <label className="ai-copy small muted">Or take them over from another project
         <select value="" {...needsOnline(online)} onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>}
-      {view && (view.assistants.length > 0 || ai.threads.length > 0) && <section className="ai-threads">
-        <div className="ai-threads-head"><h3>Threads{of ? ` with ${of.nickname}` : ''}</h3><button type="button" {...needsOnline(online)} onClick={() => setSeed({ about: '', assistantIds: of ? [of.id] : undefined })}>New thread</button></div>
-        {!threads.length && <p className="muted small">{of ? 'None yet.' : 'None yet. In a thread, everyone who may use the assistants talks with one or more of them. You can also start one from a cue, a scene, a note or the messages of a private chat.'}</p>}
-        <ThreadList threads={threads} assistants={view.assistants} onOpen={(id) => setAt({ kind: 'thread', id })} />
-      </section>}
       {starting}
       {dialog === 'usage' && <UsageDialog projectId={projectId} onClose={() => setDialog(null)} />}
       {view && dialog === 'prompts' && <PromptsDialog url={url} prompts={view.prompts!} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
@@ -234,6 +240,8 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
   useLayoutEffect(() => { tail.follow(); }, [data, sending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (fn: () => Promise<ChatData>) => { try { tail.stick(); const next = await fn(); setData((d) => ({ ...next, reads: d?.reads, threads: next.threads.length ? next.threads : d?.threads ?? [] })); return true; } catch (e) { setError(errorText(e)); return false; } };
+  /** Shown at once, and back when it could not be saved. */
+  const praise = (id: string, on: boolean) => { const put = (v: boolean) => setData((d) => d && { ...d, messages: d.messages.map((x) => (x.id === id ? { ...x, wellDone: v && { by: null } } : x)) }); put(on); void api('POST', `/api/ai-messages/${id}/well-done`, { on }).catch((e) => { put(!on); setError(errorText(e)); }); };
   const send = async () => {
     const t = text.trim();
     if (!t || sending || writing || !online || assistant.problem) return;
@@ -260,11 +268,13 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
           const stop = () => void api('POST', `/api/ai-messages/${m.id}/stop`, {}).catch((e) => setError(errorText(e)));
           if (silent(m)) return <Loading key={`${m.id}:loading`} name={assistant.nickname} colour={assistant.colour} onStop={picked || !online ? undefined : stop} />;
           const chosen = picked?.includes(m.id);
+          const heart = !picked && canPraise(m) && <Heart m={m} onPraise={(on) => praise(m.id, on)} />;
           return (
             <article key={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" /></div>}
-              {(m.text || (!picked && m.suggestions.length > 0)) && <div className="ai-bubble">{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />)}
-              {!picked && <Suggestions m={m} number={number} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: `${n} suggestion${n === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} />}</div>}
+              {(m.text || (!picked && m.suggestions.length > 0)) && <div className={'ai-bubble' + (heart && !m.suggestions.length ? ' hearted' : '')}>{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />)}
+              {!picked && <Suggestions heart={heart} m={m} number={number} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: `${n} suggestion${n === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} />}
+              {!picked && !m.suggestions.length && heart}</div>}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={assistant.nickname} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
             </article>);
         })}

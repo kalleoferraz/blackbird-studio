@@ -12,7 +12,7 @@ import { checkId } from './access.js';
 import { AI_GENERAL_PROMPT, assistantAccess, readContext } from './assistants.js';
 import { authenticate } from './auth-routes.js';
 import { projectOwner } from './owner.js';
-import { HttpError, asBody, notFound, optString, reqString } from './http.js';
+import { badRequest, HttpError, asBody, notFound, optString, reqString } from './http.js';
 import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, messagesOf, ready, runsOf, viewMessage, withinLimit, textsIn } from './prompts.js';
 import { keepsTrace, mayTrace, traceView } from './trace.js';
 
@@ -129,6 +129,15 @@ export function registerChatRoutes(app: FastifyInstance): void {
     kickPrompts(request.log);
     return shared ? {} : withDb((db) => load(db, userId, projectId, threadId));
   });
+
+  // The heart on an answer: one for everyone who reads the talk. It says nothing to the assistants.
+  app.post('/api/ai-messages/:id/well-done', auth, async (request) => withDb(async (db) => {
+    const { m } = await own(db, me(request), idOf(request)), on = asBody(request.body).on;
+    if (typeof on !== 'boolean') throw badRequest('invalid_on');
+    if (m.kind !== 'assistant' || m.removedAt || m.state === 'waiting' || m.state === 'running') throw new HttpError(409, 'not_an_answer', 'Only a finished answer can be marked as well done.');
+    await db.update(aiMessage).set({ wellDone: on, wellDoneAt: new Date(), wellDoneBy: on ? me(request) : null, updatedAt: m.updatedAt }).where(eq(aiMessage.id, m.id));
+    return { wellDone: on };
+  }));
 
   app.post('/api/ai-messages/:id/stop', auth, async (request) => {
     const id = idOf(request);

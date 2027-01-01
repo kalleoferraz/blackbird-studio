@@ -19,19 +19,19 @@ export function formatBytes(n: number): string {
   return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
 }
 const two = (n: number) => String(n).padStart(2, '0');
-/** A date in the European form dd/mm/yy, in local time (used wherever the app shows a date). */
+/** A date in the European form dd.mm.yy, in local time (used wherever the app shows a date). */
 export function formatDate(at: string | number | Date): string {
   const d = at instanceof Date ? at : new Date(at);
-  return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${two(d.getFullYear() % 100)}`;
+  return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${two(d.getFullYear() % 100)}`;
 }
-/** dd/mm/yy HH:mm (24-hour clock), in local time. */
+/** dd.mm.yy HH:mm (24-hour clock), in local time. */
 export function formatDateTime(at: string | number | Date): string {
   const d = at instanceof Date ? at : new Date(at);
   return `${formatDate(d)} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 /** dd.mm.yy hh:mm in local time: when a take was added. */
 export function formatTakeTime(at: string): string {
-  return formatDateTime(at).replace(/\//g, '.');
+  return formatDateTime(at);
 }
 /** A duration in words, to a tenth of a second: "1 min 12.3 s", "12.3 s". */
 export function formatDurationLong(ms: number): string {

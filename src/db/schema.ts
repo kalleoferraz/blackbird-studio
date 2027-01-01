@@ -842,6 +842,9 @@ export const aiMessage = mysqlTable(
     state: mysqlEnum('state', ['waiting', 'running', 'done', 'failed', 'stopped', 'interrupted']).notNull().default('done'),
     ending: asciiVarchar('ending', { length: 16 }), // a finished answer that is not a plain one: length, refused
     error: varchar('error', { length: 1000 }),
+    wellDone: boolean('well_done').notNull().default(false), // an answer: people liked it
+    wellDoneAt: ts('well_done_at'), // when that was last changed; `updatedAt` stays, so that a heart makes nothing unread
+    wellDoneBy: ulid('well_done_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

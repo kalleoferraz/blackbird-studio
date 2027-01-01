@@ -45,6 +45,7 @@ export const ThreadsIcon = () => <Line><path d="M4.500 4h9A1.500 1.500 0 0 1 15 
 export const PencilIcon = () => <Line><path d="M4 20l1-4.200L16.300 4.500a1.700 1.700 0 0 1 2.400 0l.8.8a1.700 1.700 0 0 1 0 2.400L8.200 19zM14.500 6.300l3.200 3.200" /></Line>;
 /** Choosing among several: a list with two of its lines checked. */
 export const ChooseIcon = () => <Line><path d="M3.500 6.500l1.800 1.800 3.200-3.600M3.500 13l1.800 1.800 3.200-3.600M12.500 6.500h8M12.500 13h8M12.500 19.300h8M4.500 19.300h2.500" /></Line>;
+export const SearchIcon = () => <Line><circle cx="10.500" cy="10.500" r="6.300" /><path d="M15.200 15.200L20.500 20.500" /></Line>;
 /** Prompts for all assistants: a page with written lines. */
 export const PromptsIcon = () => <Line><path d="M7 3.500h10A1.500 1.500 0 0 1 18.500 5v14a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500zM9 8.500h6M9 12h6M9 15.500h3.500" /></Line>;
 /** What the assistants cost: a coin with a dollar sign. */
@@ -70,6 +71,15 @@ export const DecisionIcon = ({ state }: { state: Decision }) => (
 export const DecisionCount = ({ state, n }: { state: Decision; n: number }) => (
   <svg className={`sug-ic ${state}`} viewBox={`0 0 ${16 + String(n).length * 8.5} 16`} width={16 + String(n).length * 8.5} height="16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path className="sug-sign" strokeWidth="3.200" transform="translate(0 1.500) scale(.54167)" d={DECISION[state]} /><text x="15" y="12.650">{n}</text></svg>
+);
+/** An answer that was well done: an empty heart, or a full one in a soft red. */
+export const HeartIcon = ({ on }: { on: boolean }) => (
+  <svg className={`heart-ic${on ? ' on' : ''}`} viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinejoin="round" aria-hidden="true"><path d="M12 20.300C5.600 15.700 2.900 12.500 2.900 8.900A4.900 4.900 0 0 1 12 6.400a4.900 4.900 0 0 1 9.100 2.500c0 3.600-2.700 6.800-9.100 11.400z" /></svg>
+);
+/** How many messages a talk has; one drawing, as DecisionCount. */
+export const ChatCount = ({ n }: { n: number }) => (
+  <svg viewBox={`0 0 ${16 + String(n).length * 8.5} 16`} width={16 + String(n).length * 8.5} height="16" fill="none" stroke="currentColor" strokeLinejoin="round" aria-hidden="true">
+    <path strokeWidth="1.300" d="M3 2.900h7A1.700 1.700 0 0 1 11.700 4.600v4.600A1.700 1.700 0 0 1 10 10.900H6.700L3.900 13.400v-2.500H3A1.700 1.700 0 0 1 1.300 9.200V4.600A1.700 1.700 0 0 1 3 2.900z" /><text x="15" y="12.650">{n}</text></svg>
 );
 export const NoteIcon = () => (
   <Flat name="flat-icon"><path fillRule="evenodd" d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 5v-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM7 7.400V9h10V7.400zM7 11.200v1.600h6.500v-1.600z" /></Flat>

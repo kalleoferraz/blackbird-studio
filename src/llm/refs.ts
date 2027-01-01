@@ -41,3 +41,20 @@ export async function partRefs(q: Q, projectId: string, texts: string[]): Promis
   for (const code of codes) { const fits = all.filter((p) => p.id.endsWith(code)); if (fits.length === 1) out[code] = fits[0]!; }
   return out;
 }
+
+/** The whole text or title of each part these tails (the last six characters of an ID) name, to search in; a scene without a title is called as on screen. */
+export async function partTexts(q: Q, projectId: string, tails: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < tails.length; i += 500) {
+    const some = tails.slice(i, i + 500), ends = (id: AnyMySqlColumn): SQL => and(eq(edition.projectId, projectId), inArray(sql`RIGHT(${id}, 6)`, some))!;
+    const rows = [
+      ...await q.select({ id: chapter.id, text: chapter.title }).from(chapter).innerJoin(edition, eq(edition.id, chapter.editionId)).where(ends(chapter.id)),
+      ...await q.select({ id: segment.id, text: segment.title }).from(segment).innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(edition, eq(edition.id, chapter.editionId)).where(ends(segment.id)),
+      ...(await q.select({ id: scene.id, label: scene.label, position: scene.position, title: segment.title }).from(scene).innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(edition, eq(edition.id, chapter.editionId)).where(ends(scene.id)))
+        .map((x) => ({ id: x.id, text: x.label || `${x.title}, scene ${x.position}` })),
+      ...await q.select({ id: cue.id, text: cue.textMd }).from(cue).innerJoin(scene, eq(scene.id, cue.sceneId)).innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId)).innerJoin(edition, eq(edition.id, chapter.editionId)).where(ends(cue.id)),
+    ];
+    for (const r of rows) out.set(r.id.slice(-6), r.text);
+  }
+  return out;
+}

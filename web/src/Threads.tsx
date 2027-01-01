@@ -4,13 +4,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { ThreadEstimate, ThreadPage as Page, ThreadView } from '../../src/server/threads.ts';
-import { AnswerText, Cost, Dot, EstimateCoin, Foot, LeadIcon, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, OfflineNote } from './aiParts.tsx';
+import { AnswerText, Cost, Dot, EstimateCoin, short, Foot, Heart, canPraise, LeadIcon, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, OfflineNote } from './aiParts.tsx';
 import { ContextPicker } from './ContextPicker.tsx';
 import type { Choice } from '../../src/shared/contextTree.ts';
 import type { ModelView } from '../../src/server/models.ts';
+import { ChatCount, DecisionCount, HeartIcon, SearchIcon } from './icons.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import { ownNumbers } from '../../src/shared/suggestions.ts';
-import { AgentName, WhoAnswers } from './WhoAnswers.tsx';
+import { formatMoney, type Currency } from '../../src/shared/llm.ts';
+import { AgentName, Circles, FilterAssistants, Names, WhoAnswers, tookIn } from './WhoAnswers.tsx';
 import { ThreadMark, threadName, useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
@@ -23,15 +25,86 @@ import { Confirm, Dialog, MenuButton, Message, errorText, useIsMobile, useLocalS
 const editionOf = (projectId: string) => new URLSearchParams(editionParam(projectId)).get('edition') ?? undefined;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export function ThreadList({ threads, assistants, onOpen }: { threads: ThreadView[]; assistants: AssistantView[]; onOpen: (id: string) => void }) {
-  const online = useOnline();
-  return <>{threads.map((t) => (
-    <button key={t.id} type="button" className={'ai-thread' + (t.unread ? ' new' : '')} {...needsOnline(online || !!keptOf(threadKey(t.id)))} onClick={() => onOpen(t.id)}>
-      <span className="ai-thread-top"><b>{threadName(t)}</b>{t.unread > 0 && <span className="ai-unread" title={`${t.unread} not read yet`}>{t.unread}</span>}<span className="ai-when muted small">{t.answering ? 'answering…' : ago(t.updatedAt)}</span></span>
-      {t.title && t.opening && <span className="ai-thread-text muted small">{t.opening}</span>}
-      {t.assistantIds.length > 0 && <span className="ai-thread-foot muted small">
-        {t.assistantIds.map((id) => assistants.find((a) => a.id === id)).filter((a): a is AssistantView => !!a).map((a) => <span key={a.id} className="ai-who"><Dot colour={a.colour} /><span style={{ color: a.colour }}>{a.nickname}</span>{t.leadId === a.id && <LeadIcon />}</span>)}</span>}
-    </button>))}</>;
+/** A thread in three rows: its name and when it last changed; its first words; who is in it, and how much was said and suggested. */
+function ThreadCard({ t, assistants, onOpen }: { t: ThreadView; assistants: AssistantView[]; onOpen: () => void }) {
+  const online = useOnline(), counts = t.suggestions ?? { open: 0, accepted: 0, rejected: 0 }, there = online || !!keptOf(threadKey(t.id));
+  const spent = (t.each ?? []).reduce((n, x) => ({ input: n.input + x.input, output: n.output + x.output, cost: n.cost + x.cost, currency: x.currency ?? n.currency }), { input: 0, output: 0, cost: 0, currency: null as Currency | null });
+  return (
+    <article className={'ai-thread' + (t.unread ? ' new' : '') + (t.title && t.opening ? '' : ' bare')} onClick={(e) => { if (there && !(e.target as Element).closest('button')) onOpen(); }}>
+      {/* The whole card opens the thread; the names and the counters, with their hints, lie above this button. */}
+      <button type="button" className="ai-thread-open" aria-label={`Open ${threadName(t)}`} {...needsOnline(there)} onClick={onOpen} />
+      <div className="ai-thread-top"><b>{threadName(t)}</b>{t.unread > 0 && <span className="ai-unread" role="img" aria-label={plural(t.unread, 'unread message')} title={plural(t.unread, 'unread message')}>{t.unread}</span>}<span className="ai-when muted small" title={`Last changed ${formatDateTime(t.updatedAt)}`}>{t.answering ? 'answering…' : ago(t.updatedAt)}</span></div>
+      {t.title && t.opening && <div className="ai-thread-text muted small">{t.opening}</div>}
+      {spent.currency && <span className="ai-thread-spent ai-num" title={`${spent.input.toLocaleString('en-US')} tokens read and ${spent.output.toLocaleString('en-US')} written by the assistants, and what they cost`}>{short(spent.input)} / {short(spent.output)} <b>{formatMoney(spent.cost, spent.currency)}</b></span>}
+      <div className="ai-thread-names small"><Names chosen={assistants.filter((a) => t.assistantIds.includes(a.id))} leadId={t.leadId} took={(id) => tookIn(t, id)} gray follows onMore={onOpen} /></div>
+      <span className="ai-thread-counts"><span className="ai-count" role="img" aria-label={plural(t.messages, 'message')} title={plural(t.messages, 'message')}><ChatCount n={t.messages} /></span>
+          {(['open', 'accepted', 'rejected'] as const).map((k) => counts[k] > 0 && <span key={k} className={`ai-count ai-sug-count ${k}`} role="img" aria-label={`${counts[k]} ${k}`} title={`${plural(counts[k], 'suggestion')} ${k}`}><DecisionCount state={k} n={counts[k]} /></span>)}</span>
+    </article>);
+}
+export const ThreadCards = ({ threads, assistants, onOpen }: { threads: ThreadView[]; assistants: AssistantView[]; onOpen: (id: string) => void }) => <>{threads.map((t) => <ThreadCard key={t.id} t={t} assistants={assistants} onOpen={() => onOpen(t.id)} />)}</>;
+
+const STEP = 20, PAUSE = 2000; // ms without typing after which the search starts by itself
+/** How each list was left, to find it so again after a visit to a thread. `only`: these assistants, null for all; `found`: what the search for `words` gave. */
+interface Left { shown: number; top: number; only: string[] | null; text: string; found: { words: string; ids: string[] } | null }
+const places = new Map<string, Left>();
+/** All threads: more of them as one scrolls down; those of some assistants, or with some words. */
+export function AllThreads({ threads: all, of, listKey, projectId, assistants, onOpen, onHome, onNew }: { threads: ThreadView[]; /** At first only this one's. */ of?: string; listKey: string; projectId: string; assistants: AssistantView[]; onOpen: (id: string) => void; onHome: () => void; onNew: (assistantIds?: string[]) => void }) {
+  const online = useOnline(), box = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), asked = useRef(0), sought = useRef('');
+  const [was] = useState(() => places.get(listKey)), top = useRef(was?.top ?? 0);
+  const [shown, setShown] = useState(was?.shown ?? STEP), [picked, setPicked] = useState(was ? was.only : of ? [of] : null);
+  const [text, setText] = useState(was?.text ?? ''), [found, setFound] = useState(was?.found ?? null), [busy, setBusy] = useState(false), [typing, setTyping] = useState(false), [error, setError] = useState('');
+  useLayoutEffect(() => { if (box.current) box.current.scrollTop = top.current; }, []);
+  // One that was removed since is no longer chosen.
+  const only = picked && picked.filter((id) => assistants.some((a) => a.id === id)), one = only?.length === 1 ? assistants.find((a) => a.id === only[0]) : undefined;
+  const threads = all.filter((t) => (!only || t.assistantIds.some((id) => only.includes(id))) && (!found || found.ids.includes(t.id)));
+  const leave = () => places.set(listKey, { shown, top: top.current, only: picked, text, found });
+  const again = () => { setShown(STEP); top.current = 0; if (box.current) box.current.scrollTop = 0; };
+  const choose = (next: string[] | null) => { setPicked(next); again(); };
+  const search = async () => {
+    const words = text.trim(), n = ++asked.current;
+    sought.current = words; setTyping(false);
+    setError('');
+    if (!words) { setBusy(false); if (found) { setFound(null); again(); } return; }
+    if (!online) { sought.current = ''; return; }
+    setBusy(true);
+    try { const r = await api<{ ids: string[] }>('GET', `/api/projects/${projectId}/ai-threads/search?q=${encodeURIComponent(words)}${editionParam(projectId, '&')}`); if (n === asked.current) { setFound({ words, ids: r.ids }); again(); } } catch (e) { if (n === asked.current) setError(errorText(e)); }
+    if (n === asked.current) setBusy(false);
+  };
+  useEffect(() => { sought.current ||= was?.found?.words ?? ''; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!text.trim() || !online) return;
+    const t = window.setTimeout(() => { if (sought.current !== text.trim()) void search(); else setTyping(false); }, PAUSE);
+    return () => window.clearTimeout(t);
+  }, [text, online]); // eslint-disable-line react-hooks/exhaustive-deps
+  const more = shown < threads.length;
+  useEffect(() => {
+    if (!more || !end.current) return;
+    const watch = new IntersectionObserver((x) => { if (x.some((e) => e.isIntersecting)) setShown((n) => n + STEP); }, { root: box.current, rootMargin: '400px' });
+    watch.observe(end.current);
+    return () => watch.disconnect();
+  }, [more, shown]);
+  return (
+    <div className="ai-chat">
+      <header className="ai-all-head">
+        <button type="button" className="linklike" aria-label="Return to assistants' home" title="Return to assistants' home" onClick={() => { places.delete(listKey); onHome(); }}>←</button>
+        <div className="ai-row-name"><b>Threads{one && <> with <span style={{ color: one.colour }}>{one.nickname}</span></>} <span className="muted small ai-all-count">{threads.length}</span></b>
+          {one && <span className="small"><button type="button" className="linklike small" onClick={() => choose(null)}>Show all</button></span>}</div>
+        <Circles assistants={assistants.filter((a) => !only || only.includes(a.id))} />
+        <button type="button" className="primary" {...needsOnline(online)} aria-label="New thread" onClick={() => onNew(only?.length ? only : undefined)}>New</button>
+      </header>
+      <form className="ai-search" role="search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
+        <FilterAssistants assistants={assistants} only={only} onChange={choose} />
+        <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder="Search threads" aria-label="Search threads" title="Finds threads with all these words, in any order, also parts of words" onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />
+        <button className="ai-search-go" aria-label="Search" aria-busy={busy || typing} {...(online ? { title: 'Search (Enter)' } : {})} {...needsOnline(online)}>{online && (busy || typing) ? <span className="encoding-spinner" aria-hidden /> : <SearchIcon />}</button>
+      </form>
+      <OfflineNote />
+      <Message text={error} onClose={() => setError('')} />
+      <div ref={box} className={'ai-list ai-all' + (busy ? ' busy' : '')} onScroll={(e) => { top.current = e.currentTarget.scrollTop; }}>
+        {!threads.length && <p className="muted small">{only && !only.length ? 'No assistant is chosen.' : found ? `Nothing found for "${found.words}".` : 'None yet.'}</p>}
+        <ThreadCards threads={threads.slice(0, shown)} assistants={assistants} onOpen={(id) => { leave(); onOpen(id); }} />
+        {more && <div ref={end} className="ai-more" />}
+      </div>
+    </div>);
 }
 
 // ---- starting a thread ----------------------------------------------------------------------------
@@ -179,6 +252,8 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
   if (!page) return <div className="panel-body"><Message text={error} onClose={onBack} />{!online ? <><OfflineNote /><p className="muted small">This thread was not loaded before.</p><button type="button" onClick={onBack}>Back</button></> : !error && <Spinner />}</div>;
   const t = page.thread, lead = assistants.find((a) => a.id === t.leadId), spent = spentOn(page.messages), from = t.from;
   const canStop = (m: MessageView) => page.canRemoveAll || page.canSetUp || page.messages.find((x) => x.id === m.promptId)?.userId === meId;
+  /** Shown at once; the server's word follows. */
+  const praise = (m: MessageView, on: boolean) => { setPage((p) => p && { ...p, messages: p.messages.map((x) => (x.id === m.id ? { ...x, wellDone: on && { by: meId } } : x)) }); void act(async () => { try { await api('POST', `/api/ai-messages/${m.id}/well-done`, { on }); } catch (e) { take(await api<Page>('GET', url)); throw e; } }); };
   const canRemove = (m: MessageView) => page.canRemoveAll || (m.kind === 'user' ? m.userId : page.messages.find((x) => x.id === m.promptId)?.userId) === meId;
   const flip = (x: string) => setAsked(to.includes(x) ? to.filter((y) => y !== x) : [...to, x]);
   const menu: MenuItem[] = [
@@ -207,16 +282,21 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
           const stop = canStop(m) ? () => void act(() => api('POST', `/api/ai-messages/${m.id}/stop`, {})) : undefined;
           if (silent(m)) return <Loading key={`${m.id}:loading`} name={who} colour={bot?.colour ?? '#8a7d76'} by lead={m.asLead} onStop={picked || !online ? undefined : stop} />;
           const chosen = picked?.includes(m.id);
+          const heart = !picked && canPraise(m) && <Heart m={m} by={m.wellDone ? (m.wellDone.by === meId ? 'you' : page.people[m.wellDone.by ?? ''] ?? 'someone who left') : undefined} onPraise={(on) => praise(m, on)} />;
           return (
             <article key={m.id} data-message-id={m.id} className={`ai-msg ${m.kind}${mine ? ' mine' : ''}${chosen ? ' chosen' : ''}${aimed?.messageId === m.id ? ' aimed' : ''}`} aria-busy={pending(m)} style={bot ? ({ '--c': bot.colour } as CSSProperties) : undefined}
               onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               <div className="ai-by small">
                 {picked && <input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" />}
                 {known && !picked ? <AgentName a={known} messages={page.messages} /> : <>{bot && <Dot colour={bot.colour} />}<b style={bot && { color: bot.colour }}>{who}</b></>}{m.asLead && <LeadIcon />}<span className="muted" title={formatDateTime(m.movedAt ?? m.at)}>{ago(m.movedAt ?? m.at)}</span>
-                {!picked && !pending(m) && canRemove(m) && <MenuButton className="more show" title="Message" items={[{ label: 'Remove…', danger: true, disabled: !online, onClick: () => setRemoving(m) }]}>⋯</MenuButton>}
+                {!picked && !pending(m) && (canPraise(m) || canRemove(m)) && <MenuButton className="more show" title="Message" items={[
+                  ...(canPraise(m) ? [{ label: 'Well done', icon: <HeartIcon on={!!m.wellDone} />, disabled: !online, onClick: () => praise(m, !m.wellDone) } as MenuItem] : []),
+                  ...(canPraise(m) && canRemove(m) ? ['sep' as const] : []),
+                  ...(canRemove(m) ? [{ label: 'Remove…', danger: true, disabled: !online, onClick: () => setRemoving(m) } as MenuItem] : [])]}>⋯</MenuButton>}
                 {!picked && !pending(m) && m.used && <span className="ai-by-cost"><Cost u={m.used} /></span>}</div>
-              {(m.text || (!picked && m.suggestions.length > 0)) && <div className="ai-bubble">{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />)}
-              {!picked && <Suggestions aim={aimed?.messageId === m.id ? aimed.no ?? aimed.code : undefined} m={m} number={number} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}</div>}
+              {(m.text || (!picked && m.suggestions.length > 0)) && <div className={'ai-bubble' + (heart && !m.suggestions.length ? ' hearted' : '')}>{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={page.refs} onOpenPart={onOpenPart} />)}
+              {!picked && <Suggestions heart={heart} aim={aimed?.messageId === m.id ? aimed.no ?? aimed.code : undefined} m={m} number={number} refs={page.refs} can={page.can} people={{ ...page.people, [meId]: 'you' }} onOpenPart={onOpenPart} onDone={() => act(() => api('GET', url))} />}
+              {!picked && !m.suggestions.length && heart}</div>}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={who} priced onStop={stop}
                 onRetry={answering || bot?.removed ? undefined : () => void act(async () => { await api('POST', `/api/ai-messages/${m.id}/retry`, {}); return api('GET', url); }, true)} />}
             </article>);

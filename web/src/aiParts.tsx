@@ -6,7 +6,7 @@ import type { ModelView } from '../../src/server/models.ts';
 import type { Choice } from '../../src/shared/contextTree.ts';
 import type { Estimate, MessageView } from '../../src/server/prompts.ts';
 import { CastContext, MiniFace } from './characterArt.tsx';
-import { CostsIcon, TypeIcon } from './icons.tsx';
+import { CostsIcon, HeartIcon, TypeIcon } from './icons.tsx';
 import { usePriceBalloon } from './priceBalloon.tsx';
 import type { PartRef } from '../../src/llm/refs.ts';
 import { TraceDialog, type Side } from './AiTrace.tsx';
@@ -79,7 +79,8 @@ export function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
   </>;
 }
 
-const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n < 99_950 ? 1 : 0)}k` : String(n));
+/** Tokens in a few signs: 640, 2.5k, 1.2M. */
+export const short = (n: number) => (n >= 999_500 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n < 99_950 ? 1 : 0)}k` : String(n));
 /** A bare coin; pointing at it (or tapping it) opens the amounts above it. */
 export function Coin({ label, children }: { label: string; children: ReactNode }) {
   const { trigger, balloon } = usePriceBalloon();
@@ -122,6 +123,14 @@ const sumUp = (each: Estimate[]) => { const m = new Map<Currency, { currency: Cu
 /** At the top of the panel while there is no connection: said once, not at every button. */
 export function OfflineNote() {
   return useOnline() ? null : <p className="ai-offline small muted" role="status">No connection: you can read what was already loaded. The rest comes back with the connection.</p>;
+}
+
+/** Whether an answer can get a heart: it is finished and there. */
+export const canPraise = (m: MessageView) => m.kind === 'assistant' && !pending(m) && !m.removed;
+/** The heart in the corner of an answer: well done, or not (any more). One for everyone who reads the talk. */
+export function Heart({ m, by, onPraise }: { m: MessageView; /** Who gave it, when someone else reads it too. */ by?: string; onPraise: (on: boolean) => void }) {
+  const online = useOnline(), on = !!m.wellDone;
+  return <div className="ai-heart"><button type="button" aria-pressed={on} aria-label="Well done" {...needsOnline(online)} {...(online ? { title: on ? `Well done${by ? `, says ${by}` : ''}. Click to take it back` : 'Well done' } : {})} onClick={(e) => { e.stopPropagation(); onPraise(!on); }}><HeartIcon on={on} /></button></div>;
 }
 
 export function Foot({ m, name, priced, onStop, onRetry }: { m: MessageView; name: string; /** The price stands elsewhere: beside the name. */ priced?: boolean; onStop?: () => void; onRetry?: () => void }) {

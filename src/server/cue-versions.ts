@@ -129,6 +129,12 @@ export async function removedRefs(q: Q, projectId: string, codes: string[]): Pro
   return Object.fromEntries(codes.flatMap((code) => { const x = cues.find((y) => y.id.endsWith(code)); return x ? [[code, { kind: 'cue', id: x.id, name: cueName({ type: x.c.type, lyrics: !!x.c.lyrics, who: names.get(x.c.characterId) ?? null, text: x.c.textMd }), segmentId: null, cueId: null, cue: cueSign({ type: x.c.type, lyrics: !!x.c.lyrics, who: names.get(x.c.characterId) ?? null, text: x.c.textMd, characterId: x.c.characterId ?? null }) } satisfies PartRef]] : []; }));
 }
 
+/** The whole texts of removed cues, by the last six characters of their IDs. */
+export async function removedTexts(q: Q, projectId: string, tails: string[]): Promise<Map<string, string>> {
+  const rows = tails.length ? await q.select({ id: removedCue.cueId, data: removedCue.data }).from(removedCue).where(and(eq(removedCue.projectId, projectId), eq(removedCue.kept, true), inArray(sql`RIGHT(${removedCue.cueId}, 6)`, tails))) : [];
+  return new Map(rows.map((r) => [r.id.slice(-6), String(unpack(r.data)?.cue?.textMd ?? '')]));
+}
+
 /** A row kept as JSON, as this version of the app knows it: columns that are gone are left out, dates are dates again. */
 function known(table: MySqlTable, row: Row): any {
   return Object.fromEntries(Object.entries(getTableColumns(table)).filter(([k]) => k in row).map(([k, c]) => [k, (c as { dataType: string }).dataType === 'date' && typeof row[k] === 'string' ? new Date(row[k]) : row[k]]));

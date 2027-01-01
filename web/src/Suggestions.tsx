@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { linePieces } from '../../src/shared/suggestion-line.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
-import { REJECTION_LABEL, REJECTION_MAX, needsOf, withoutOwn, type Needs, type Suggestion } from '../../src/shared/suggestions.ts';
+import { REJECTION_LABEL, REJECTION_MAX, needsOf, signOf, withoutOwn, type Needs, type Suggestion } from '../../src/shared/suggestions.ts';
 import { RefLink, type OpenPart, type Refs } from './aiParts.tsx';
 import { api } from './api.ts';
 import { useAi } from './aiThreads.tsx';
@@ -19,8 +19,6 @@ const PART: Record<string, string> = { chapter: 'chapter', segment: 'segment', s
 const KIND: Record<string, string> = { speech: 'Speech', sfx: 'SFX', music: 'Music', lyrics: 'Lyrics' };
 const STATE = { open: 'Open', applying: 'Being made', accepted: 'Accepted', rejected: 'Rejected', invalid: 'Cannot be made' };
 const NO = <span className="ai-no-x" aria-hidden="true">{'✖\uFE0E'}</span>;
-/** The sign it has in the list and in the count above it; what cannot be made has the cross too. */
-export const signOf = (s: Suggestion) => (s.state === 'accepted' ? 'accepted' : s.state === 'rejected' || s.state === 'invalid' ? 'rejected' : 'open');
 export const openOnes = (m: Pick<MessageView, 'suggestions'>) => m.suggestions.filter((s) => s.state === 'open');
 
 /** Instead of the buttons while something is being rejected: why, for everyone in the thread. Enter or the arrow rejects, also without a reason; × goes back to the buttons, for one rejected before (`was`) by taking the rejection back. */
@@ -36,8 +34,8 @@ function RejectRow({ what, was, busy, online, onReject, onBack, onClose }: { wha
     </form>);
 }
 
-export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onDone, onTake }: {
-  m: MessageView; /** What a suggestion is called: its number among those of this assistant. */ number: (messageId: string, no: number) => number; /** The code of a part, or a suggestion's number: opens the list and marks what is suggested about it. */ aim?: string | number; refs: Refs; can?: Record<Needs, boolean>; people?: Record<string, string>; onOpenPart: OpenPart; /** After a decision: reads the talk again. */ onDone?: () => Promise<unknown>; /** In a private chat: takes one, or all, to a thread. */ onTake?: (no?: number) => void;
+export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onDone, onTake, heart }: {
+  m: MessageView; /** At the right end of the head. */ heart?: ReactNode; /** What a suggestion is called: its number among those of this assistant. */ number: (messageId: string, no: number) => number; /** The code of a part, or a suggestion's number: opens the list and marks what is suggested about it. */ aim?: string | number; refs: Refs; can?: Record<Needs, boolean>; people?: Record<string, string>; onOpenPart: OpenPart; /** After a decision: reads the talk again. */ onDone?: () => Promise<unknown>; /** In a private chat: takes one, or all, to a thread. */ onTake?: (no?: number) => void;
 }) {
   const ai = useAi(), online = useOnline();
   const [busy, setBusy] = useState<number | 'all' | null>(null);
@@ -102,11 +100,11 @@ export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onD
   };
   return (
     <section ref={list} className="ai-suggestions" aria-label="Suggested changes">
-      <header className="small">
+      <header className={heart ? 'small hearted' : 'small'}>
         <button type="button" className="ai-fold" aria-expanded={opened} onClick={() => setOpened(!opened)}><span className="ai-caret" aria-hidden="true">›</span><b>{m.suggestions.length === 1 ? '1 suggestion' : `${m.suggestions.length} suggestions`}</b>
           {(['open', 'accepted', 'rejected'] as const).map((k) => { const n = m.suggestions.filter((s) => signOf(s) === k).length; return n > 0 && <span key={k} className={`ai-sug-count ${k}`} role="img" aria-label={`${n} ${k}`} title={`${n} ${k}`}><DecisionCount state={k} n={n} /></span>; })}</button>
         {opened && (onTake ? open.length > 1 && <button type="button" {...needsOnline(online)} onClick={() => onTake()}>Take all to a thread</button>
-          : mine.length > 1 && rejecting !== 'all' && <span><button type="button" disabled={!!busy || !online} onClick={() => setRejecting('all')}>Reject all</button><button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send(mine, 'accept', 'all')}>{busy === 'all' ? 'Working…' : 'Accept all'}</button></span>)}</header>
+          : mine.length > 1 && rejecting !== 'all' && <span><button type="button" disabled={!!busy || !online} onClick={() => setRejecting('all')}>Reject all</button><button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send(mine, 'accept', 'all')}>{busy === 'all' ? 'Working…' : 'Accept all'}</button></span>)}{heart}</header>
       {opened && rejecting === 'all' && <RejectRow what={`all ${mine.length} open suggestions`} busy={busy === 'all'} online={online} onBack={() => setRejecting(null)} onClose={() => setRejecting(null)} onReject={(why) => void send(mine, 'reject', 'all', why)} />}
       {opened && m.suggestions.map((s) => !expanded.includes(s.no) ? (
         <button key={s.no} type="button" data-no={s.no} className={`ai-sug-line ${s.state}`} aria-expanded={false} title={`Suggestion ${called(s)}: ${STATE[s.state].toLowerCase()}. Click to expand and go to its cue`} onClick={() => { flip(s.no); focus(s, true); }}>
