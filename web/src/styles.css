@@ -1701,6 +1701,10 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 .tl-lane.on { background: rgba(239,155,11,.12); } .tl-label.on { background: rgba(239,155,11,.18); color: var(--text); }
 
 .exp-body:focus { outline: none; }
+.exp-what { display: flex; flex-direction: column; gap: 2px; margin: 0 0 14px; overflow-wrap: anywhere; } .exp-what span { color: var(--muted); }
+/* What it does now stands below its bar. */
+.exp-body .imp-bar { display: flex; flex-direction: column-reverse; margin-bottom: 4px; } .exp-body .imp-bar-head { margin: 0; font-variant-numeric: tabular-nums; } .exp-body .imp-bar-head > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .exp-at { margin-top: 0; }
+.review-group { padding: 5px 8px; color: var(--muted); font-size: 12px; background: var(--panel2); }
 /* "Import scene": who speaks, one row per voice or name; the bars of a recording being sent and transcribed */
 .imp-file { margin: 0 0 12px; overflow-wrap: anywhere; } .imp-problem { color: var(--danger); }
 .imp-list { list-style: none; margin: 0 0 10px; padding: 0; } .imp-list li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }

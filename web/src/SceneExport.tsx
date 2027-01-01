@@ -1,24 +1,39 @@
-// The export of a scene, from its menu in the script or from the timeline: asks first when cues wait for review, then, for
-// audio, shows a dialog with the progress until the download starts. It cannot be closed: mixing is expensive, and nobody
-// should start it twice.
+// The exports, from the menus of a scene, a segment, a chapter and an edition, and from the timeline: they ask first when cues
+// wait for review, then, for audio, show a dialog with the progress until the file is there. One runs at a time, and the
+// dialog covers the page meanwhile: mixing is expensive, and nobody should start it twice.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { formatBytes } from './format.ts';
+import { ExportIcon } from './icons.tsx';
 import { ReviewExportDialog, flaggedCues } from './ReviewExport.tsx';
 import { exportScene, type ExportFormat, type ExportStep, type ScenePlace } from './sceneExport.ts';
-import type { Character, Lane, Scene } from './types.ts';
-import { Dialog, ProgressBar, errorText } from './ui.tsx';
+import { asksWhere, chosenFile, downloadedFile, exportAudio, loadScript, pieceName, planAudio, saveText, type AudioPlan, type ExportPiece, type FileTarget, type LoadedScript, type ScriptStep } from './scriptExport.ts';
+import type { Character, Lane, Scene, Story } from './types.ts';
+import { Dialog, ProgressBar, errorText, type MenuAction, type MenuItem } from './ui.tsx';
 
 /** One audio export at a time, whichever button started it. */
 let running = false;
+
+/** The entries of an Export menu. */
+export const exportItems = (ask: (format: ExportFormat) => void, noAudio = false): MenuAction[] => [
+  { label: 'Text', hint: 'MD', onClick: () => ask('md') },
+  { label: 'Audio', hint: 'MP3', disabled: noAudio, onClick: () => ask('mp3') },
+  { label: 'Audio', hint: 'WAV', disabled: noAudio, onClick: () => ask('wav') },
+];
+/** "Export" in a menu, with its entries in a submenu. */
+export const exportMenu = (ask: (format: ExportFormat) => void, noAudio = false): MenuItem => ({
+  label: 'Export', icon: <ExportIcon />, sub: (close: () => void) => exportItems(ask, noAudio).map((it) => (
+    <button key={String(it.hint)} type="button" className="menu-item plain" disabled={it.disabled} onClick={() => { close(); it.onClick(); }}>{it.label}<span className="menu-hint">{it.hint}</span></button>)),
+});
 
 export interface SceneToExport { scene: Scene; index: number; place: ScenePlace; characters: Character[]; lanes: readonly Lane[]; refsOf?: Parameters<typeof exportScene>[6] }
 
 /** `ask` starts an export of what `what` gives at that moment; `dialogs` is to be rendered. */
 export function useSceneExport(what: () => SceneToExport, onError: (message: string) => void): { ask: (format: ExportFormat) => void; dialogs: ReactNode } {
   const [asking, setAsking] = useState<{ format: ExportFormat; it: SceneToExport } | null>(null);
-  const [step, setStep] = useState<{ format: ExportFormat; title: string; now: ExportStep } | null>(null);
+  const [step, setStep] = useState<{ format: ExportFormat; it: SceneToExport; now: ExportStep } | null>(null);
   const run = (format: ExportFormat, it: SceneToExport) => {
     const audio = format !== 'md'; // the text is there at once
-    const show = (now: ExportStep) => setStep({ format, title: it.scene.label?.trim() || `Scene ${it.index + 1}`, now });
+    const show = (now: ExportStep) => setStep({ format, it, now });
     if (audio) {
       if (running) return;
       running = true;
@@ -30,21 +45,96 @@ export function useSceneExport(what: () => SceneToExport, onError: (message: str
   };
   const ask = (format: ExportFormat) => { const it = what(); if (flaggedCues(it.scene.cues).length) setAsking({ format, it }); else run(format, it); };
   return { ask, dialogs: <>
-    {asking && <ReviewExportDialog cues={asking.it.scene.cues} characters={asking.it.characters} onGo={() => run(asking.format, asking.it)} onClose={() => setAsking(null)} />}
-    {step && <ExportDialog title={step.title} format={step.format} step={step.now} />}
+    {asking && <ReviewExportDialog where="this scene" groups={[{ cues: asking.it.scene.cues }]} characters={asking.it.characters} onGo={() => run(asking.format, asking.it)} onClose={() => setAsking(null)} />}
+    {step && <ExportDialog title={step.it.place.projectTitle} piece={`${step.it.place.chapterTitle} › ${step.it.place.segmentTitle} › ${step.it.scene.label?.trim() || `Scene ${step.it.index + 1}`}`}
+      format={step.format} label={step.now.label} value={step.now.done} foot="The download starts when this is done." />}
   </> };
 }
 
-function ExportDialog({ title, format, step }: { title: string; format: ExportFormat; step: ExportStep }) {
+type ScriptView =
+  | { k: 'reading' }
+  | { k: 'review'; script: LoadedScript; answer: (go: boolean) => void }
+  | { k: 'where'; plan: AudioPlan; answer: (go: boolean) => void }
+  | { k: 'audio'; now: ScriptStep | null; direct: boolean };
+
+/** The export of a segment, a chapter or a whole edition. `onShow` opens the script at a cue to review. */
+export function useScriptExport({ projectId, onError, onShow }: { projectId: string; onError: (message: string) => void; onShow: (piece: ExportPiece, at: { segmentId: string; cueId: string }) => void }): { ask: (piece: ExportPiece, format: ExportFormat) => void; dialogs: ReactNode } {
+  const [shown, setShown] = useState<{ piece: ExportPiece; format: ExportFormat; name: string; stop: () => void; view: ScriptView } | null>(null);
+  const stopNow = useRef<() => void>(() => undefined);
+  useEffect(() => () => stopNow.current(), []); // the page was left
+
+  const run = async (piece: ExportPiece, format: ExportFormat) => {
+    if (running) return;
+    running = true;
+    const halt = new AbortController(), { signal } = halt;
+    const stop = () => halt.abort();
+    stopNow.current = stop;
+    let name = '';
+    const show = (view: ScriptView) => setShown({ piece, format, name, stop, view });
+    const question = (view: (answer: (go: boolean) => void) => ScriptView) => new Promise<boolean>((answer) => { signal.addEventListener('abort', () => answer(false)); show(view(answer)); });
+    // Closing the tab would lose what is made so far.
+    const leaving = (e: BeforeUnloadEvent) => e.preventDefault();
+    try {
+      show({ k: 'reading' });
+      const script = await loadScript(projectId, piece, signal);
+      signal.throwIfAborted();
+      name = pieceName(piece, { chapters: script.chapters.map((c) => c.chapter) } as Story);
+      if (script.chapters.some((c) => c.segments.some((s) => s.scenes.some((x) => flaggedCues(x.cues).length))) && !(await question((answer) => ({ k: 'review', script, answer })))) return;
+      if (format === 'md') { saveText(piece, script); return; }
+      const plan = planAudio(piece, script, format);
+      if (!plan.scenes.length) throw new Error('There is no audio to export here yet.');
+      let target: FileTarget | null;
+      if (asksWhere(plan)) {
+        // The browser opens its file window only soon after a click, and reading a long script may have taken too long.
+        if (!navigator.userActivation?.isActive && !(await question((answer) => ({ k: 'where', plan, answer })))) return;
+        target = await chosenFile(plan.name, format);
+      } else target = downloadedFile(plan.name, format);
+      if (!target) return;
+      const { direct } = target;
+      window.addEventListener('beforeunload', leaving);
+      show({ k: 'audio', now: null, direct });
+      await exportAudio(plan, format, target, (now) => { if (!signal.aborted) show({ k: 'audio', now, direct }); }, signal);
+    } catch (e) { if (!signal.aborted) onError(errorText(e)); } finally {
+      window.removeEventListener('beforeunload', leaving);
+      running = false;
+      setShown(null);
+    }
+  };
+
+  const dialog = () => {
+    if (!shown) return null;
+    const { piece, format, view } = shown;
+    if (view.k === 'review') return (
+      <ReviewExportDialog where={piece.scope.kind === 'project' ? 'this edition' : `this ${piece.scope.kind}`} characters={view.script.characters}
+        groups={view.script.chapters.flatMap((c) => c.segments.map((s) => ({ title: `${c.chapter.title} › ${s.segment.title}`, segmentId: s.segment.id, cues: s.scenes.flatMap((x) => x.cues) })))}
+        onShow={(segmentId, cueId) => onShow(piece, { segmentId, cueId })} onGo={() => view.answer(true)} onClose={() => view.answer(false)} />);
+    const common = { title: piece.title, piece: shown.name || (piece.scope.kind === 'project' ? 'Whole project' : ''), format, onStop: shown.stop };
+    if (view.k === 'reading') return <ExportDialog {...common} label="Reading the script" value="busy" />;
+    if (view.k === 'where') return (
+      <ExportDialog {...common} foot={`The file will have about ${formatBytes(view.plan.bytes)}, so it is written straight to your disk.`}
+        action={<button type="button" className="primary" autoFocus onClick={() => view.answer(true)}>Choose where to save…</button>} />);
+    const now = view.now;
+    return <ExportDialog {...common} label={now ? `Scene ${now.at} of ${now.of}: ${now.title}` : 'Starting'} value={now?.done ?? 0} status={now ? `${now.place} · ${now.doing}` : undefined}
+      foot={view.direct ? 'It is written to the file you chose.' : 'The download starts when this is done.'} />;
+  };
+  return { ask: (piece, format) => void run(piece, format), dialogs: dialog() };
+}
+
+/** The project's name, the piece exported, a bar with the scene it is at below it. */
+function ExportDialog({ title, piece, format, label, value, status, foot, action, onStop }: {
+  title: string; piece: string; format: ExportFormat; label?: string; value?: number | 'busy'; status?: string; foot?: string; action?: ReactNode; onStop?: () => void;
+}) {
   // The focus leaves the button that started it, so Enter does not press it again.
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+  useEffect(() => { if (!ref.current?.contains(document.activeElement)) ref.current?.focus(); }, []);
   return (
-    <Dialog title={`Exporting audio (${format.toUpperCase()})`} onClose={() => undefined}>
+    <Dialog title={format === 'md' ? 'Exporting text' : `Exporting audio (${format.toUpperCase()})`} onClose={() => undefined}>
       <div ref={ref} tabIndex={-1} className="exp-body">
-        <p><b>{title}</b></p>
-        <ProgressBar label={step.label} value={step.done} />
-        <p className="muted small">The download starts when this is done.</p>
+        <p className="exp-what"><b>{title}</b>{piece && <span>{piece}</span>}</p>
+        {value !== undefined && <ProgressBar label={label ?? ''} value={value} />}
+        {status && <p className="muted small exp-at">{status}</p>}
+        {foot && <p className="muted small">{foot}</p>}
+        {onStop && <div className="row end"><button type="button" onClick={onStop}>Cancel</button>{action}</div>}
       </div>
     </Dialog>
   );

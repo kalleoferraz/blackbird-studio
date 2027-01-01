@@ -1,4 +1,4 @@
-// The script as Markdown: one standard for the snapshot's chapter files and a scene's export (Bible, section 6).
+// The script as Markdown: one standard for the snapshot's chapter files and the exports (Bible, section 6).
 
 /** A name usable as a file or folder name: no characters a file system refuses, at most 80 characters. */
 export function safeFileName(text: string): string {
@@ -38,6 +38,22 @@ export function sceneMarkdownLines(label: string | null | undefined, level: numb
       const name = q.characterId ? speaker(q.characterId) : undefined;
       out.push('', (name ? `**${name}:** — ${text}` : text) + refs);
     }
+  }
+  return out;
+}
+
+export interface MdSegment { title: string; scenes: readonly { label: string | null | undefined; cues: readonly MdCue[] }[] }
+
+/** A chapter's lines: its heading at the given level, then its segments one level below and their scenes two below, with a rule between scenes. */
+export function chapterMarkdownLines(index: string, title: string, segments: readonly MdSegment[], level: number, speaker: (characterId: string) => string | undefined): string[] {
+  const h = (n: number) => '#'.repeat(n);
+  const out: string[] = [`${h(level)} ${index} · ${title}`];
+  for (const s of segments) {
+    out.push('', `${h(level + 1)} ${s.title}`);
+    s.scenes.forEach((sc, i) => {
+      if (i > 0) out.push('', '---');
+      out.push(...sceneMarkdownLines(sc.label, level + 2, sc.cues, speaker));
+    });
   }
   return out;
 }

@@ -1,12 +1,12 @@
 import { CueMark, useAi } from './aiThreads.tsx';
 import { REVIEW_LABEL, stronger, type Review } from '../../src/shared/review.ts';
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
-import { ExportIcon, ImportIcon, SplitIcon, TypeIcon } from './icons.tsx';
+import { ImportIcon, SplitIcon, TypeIcon } from './icons.tsx';
 import type { ImportItems } from './ImportScene.tsx';
 import { MIN_CUT_MS, canCutAt, cutMsForText, splitBody } from './cueCut.ts';
 import { ReviewIcon } from './ReviewExport.tsx';
-import { cueRefsOf, type ExportFormat, type ScenePlace } from './sceneExport.ts';
-import { useSceneExport } from './SceneExport.tsx';
+import { cueRefsOf, type ScenePlace } from './sceneExport.ts';
+import { exportMenu, useSceneExport } from './SceneExport.tsx';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
 import { api, uploadFile } from './api.ts';
@@ -190,9 +190,6 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
   const [balancing, setBalancing] = useState(false);
   const [exportFailed, setExportFailed] = useState('');
   const sceneExport = useSceneExport(() => ({ scene: seg, index, place, characters, lanes: [...lanes.values()], refsOf: cueRefsOf(notes.forTarget) }), setExportFailed);
-  const exportItem = (format: ExportFormat, label: string, ext: string, close: () => void) => (
-    <button key={format} className="menu-item plain" disabled={format !== 'md' && !seg.cues.some((c) => c.clipId && !c.muted)}
-      onClick={() => { close(); sceneExport.ask(format); }}>{label}<span className="menu-hint">{ext}</span></button>);
   useEffect(() => setLabel(seg.label ?? ''), [seg.label]);
   const saveTitle = () => {
     setEditingTitle(false);
@@ -220,7 +217,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
     // Balancing and exporting a scene: authors and editors only.
     ...(sceneStaff ? ['sep' as const,
       { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
-      { label: 'Export', icon: <ExportIcon />, sub: (close: () => void) => [exportItem('md', 'Text', 'MD', close), exportItem('wav', 'Audio', 'WAV', close), exportItem('mp3', 'Audio', 'MP3', close)] } as MenuItem] : []),
+      exportMenu(sceneExport.ask, !seg.cues.some((c) => c.clipId && !c.muted))] : []),
     'sep',
     { label: 'Hide scene', checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },
     ...(hideRemoved ? [{ label: 'Hide removed cues', checked: hideRemoved.on, hint: String(hideRemoved.n), onClick: hideRemoved.flip } as MenuItem] : []),

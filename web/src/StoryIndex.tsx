@@ -5,6 +5,10 @@ import { WAITING, save, useOutbox } from './offline/outbox.ts';
 import { editionParam } from './edition.ts';
 import type { Story, StoryChapter, StoryScene, StorySegment } from './types.ts';
 import type { ImportItems } from './ImportScene.tsx';
+import { ImportIcon } from './icons.tsx';
+import { exportMenu } from './SceneExport.tsx';
+import type { ExportFormat } from './sceneExport.ts';
+import type { ExportScope } from './scriptExport.ts';
 import { Confirm, MenuButton, PlusIcon, errorText, useLocalState, type MenuItem } from './ui.tsx';
 import { plainIndex } from './format.ts';
 import { useNotes } from './notesContext.tsx';
@@ -13,11 +17,12 @@ import { landing } from './landing.ts';
 
 const Arrow = () => <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
-export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId, scenesOf, readOnly, importItems, reveal, onRevealed, onStory, onOpenSegment, onOpenScene, onPick, onError, onChanged }: {
+export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId, scenesOf, readOnly, importItems, onExport, reveal, onRevealed, onStory, onOpenSegment, onOpenScene, onPick, onError, onChanged }: {
   projectId: string; story: Story; currentSegmentId?: string; readOnly: boolean;
   onStory: (s: Story) => void; onOpenSegment: (id: string) => void; onError: (m: string) => void; onChanged: () => void;
   currentSceneId?: string | null; scenesOf: (s: StorySegment) => StoryScene[]; onOpenScene: (segmentId: string, sceneId: string) => void;
   importItems: ImportItems;
+  onExport: (scope: ExportScope, format: ExportFormat) => void;
   /** A segment to open here with its scenes, once (a scene was imported into it). */
   reveal: string | null; onRevealed: () => void;
   /** The reader clicked a segment row (not a segment made or opened by a menu action). */
@@ -47,15 +52,17 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
 
   const chapterMenu = (c: StoryChapter, i: number): MenuItem[] => [
     { label: 'Rename', onClick: () => setEditing(c.id) },
-    ...(story.sourceEditionId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="chapters" id={c.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
     { label: 'Add segment', onClick: async () => {
       const s = await run(() => write('POST', `/api/chapters/${c.id}/segments`, { title: 'New segment' }));
       if (s?.created) { setCollapsed(collapsed.filter((x) => x !== c.id)); setEditing(s.created); onOpenSegment(s.created); } } },
     { label: 'Add note…', onClick: () => notes.add({ kind: 'chapter', id: c.id }, `chapter “${c.title}”`) },
     { label: c.appendix ? 'Make a numbered chapter' : 'Make an appendix', onClick: () => void run(() => write('PATCH', `/api/chapters/${c.id}`, { appendix: !c.appendix })) },
+    ...(story.sourceEditionId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="chapters" id={c.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
     'sep',
     { label: 'Move up', disabled: i === 0, onClick: () => void run(() => write('POST', `/api/chapters/${c.id}/move`, { position: c.position - 1 })) },
     { label: 'Move down', disabled: i === story.chapters.length - 1, onClick: () => void run(() => write('POST', `/api/chapters/${c.id}/move`, { position: c.position + 1 })) },
+    'sep',
+    exportMenu((format) => onExport({ kind: 'chapter', id: c.id }, format)),
     'sep',
     { label: 'Delete', danger: true, onClick: () => {
       const cues = c.segments.reduce((n, s) => n + s.cueCount, 0);
@@ -104,12 +111,14 @@ export function StoryIndex({ projectId, story, currentSegmentId, currentSceneId,
                 ) : <span className="title" onDoubleClick={() => !readOnly && setEditing(s.id)}>{s.title}</span>}
                 {!readOnly && <MenuButton className="more" title="Segment options" items={[
                   { label: 'Rename', onClick: () => setEditing(s.id) },
-                  ...(c.sourceId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="segments" id={s.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
-                  { label: 'Import scene', sub: (close: () => void) => importItems(s, 'end').map((it) => (
-                    <button key={it.label} type="button" className="menu-item" disabled={it.disabled} onClick={() => { close(); it.onClick(); }}>{it.label}{it.hint && <span className="menu-hint">{it.hint}</span>}</button>)) },
                   { label: 'Add note…', onClick: () => notes.add({ kind: 'segment', id: s.id }, `segment “${s.title}”`) },
                   { label: 'Move up', disabled: si === 0, onClick: () => void run(() => write('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position - 1 })) },
                   { label: 'Move down', disabled: si === c.segments.length - 1, onClick: () => void run(() => write('POST', `/api/segments/${s.id}/move`, { chapterId: c.id, position: s.position + 1 })) },
+                  ...(c.sourceId ? [{ label: 'Link to original', sub: (close: () => void) => <LinkChoices kind="segments" id={s.id} onDone={async () => { close(); await run(() => api<Story>('GET', `/api/projects/${projectId}/story${editionParam(projectId)}`)); }} /> } as MenuItem] : []),
+                  'sep',
+                  { label: 'Import scene', icon: <ImportIcon />, sub: (close: () => void) => importItems(s, 'end').map((it) => (
+                    <button key={it.label} type="button" className="menu-item" disabled={it.disabled} onClick={() => { close(); it.onClick(); }}>{it.label}{it.hint && <span className="menu-hint">{it.hint}</span>}</button>)) },
+                  exportMenu((format) => onExport({ kind: 'segment', id: s.id }, format)),
                   'sep',
                   { label: 'Delete', danger: true, onClick: () => setConfirm({
                     title: 'Delete segment', message: `Delete "${s.title}" with ${s.cueCount} cue${s.cueCount === 1 ? '' : 's'}?`,

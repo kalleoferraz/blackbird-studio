@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { REVIEW_LABEL, type Review } from '../../src/shared/review.ts';
 import { formatClock, formatSeconds } from './format.ts';
 import type { Character, Cue } from './types.ts';
@@ -51,19 +52,34 @@ export function ReviewEntry({ cue: c, who, onOpen }: { cue: Pick<Cue, 'review' |
     </button>);
 }
 
+/** The most entries listed: an edition just made has all its cues to translate. */
+const MOST = 200;
+
 /**
- * Before a scene is exported with points still to review: a small table of them (flag, start, length and what it
+ * Before an export with points still to review: a small table of them (flag, start, length and what it
  * asks; then the character and the cue's text) and whether to go on. A click on an entry closes it and shows the cue.
+ * `groups`: the cues, under a title each where there are several segments.
  */
-export function ReviewExportDialog({ cues, characters, onGo, onClose }: { cues: readonly Cue[]; characters: readonly Character[]; onGo: () => void; onClose: () => void }) {
-  const flagged = flaggedCues(cues);
+export function ReviewExportDialog({ where, groups, characters, onGo, onClose, onShow }: {
+  where: string; groups: readonly { title?: string; segmentId?: string; cues: readonly Cue[] }[]; characters: readonly Character[]; onGo: () => void; onClose: () => void;
+  /** Opens the script at a cue that may not be on screen. */ onShow?: (segmentId: string, cueId: string) => void;
+}) {
+  let room = MOST;
+  const all = groups.map((g) => ({ ...g, cues: flaggedCues(g.cues) })).filter((g) => g.cues.length);
+  const total = all.reduce((n, g) => n + g.cues.length, 0);
+  const listed = all.map((g) => { const cues = g.cues.slice(0, room); room -= cues.length; return { ...g, cues }; }).filter((g) => g.cues.length);
   const who = (c: Cue) => c.type === 'speech' ? characters.find((x) => x.id === c.characterId)?.name ?? 'No character' : c.type === 'sfx' ? 'SFX' : 'Music';
   return (
     <Dialog title="Export anyway?" onClose={onClose}>
-      <p>Are you sure? There are points to review in this scene.</p>
-      <div className="review-table">{flagged.map((c) => (
-        <ReviewEntry key={c.id} cue={c} who={who(c)} onOpen={() => { onClose(); setTimeout(() => focusCue(c.id), 50); }} />))}</div>
-      <div className="row end"><button onClick={onClose}>Cancel</button><button className="primary" autoFocus onClick={() => { onClose(); onGo(); }}>Export</button></div>
+      <p>Are you sure? There {total === 1 ? 'is a point' : `are ${total} points`} to review in {where}.</p>
+      <div className="review-table">{listed.map((g, i) => (
+        <Fragment key={g.segmentId ?? i}>
+          {g.title && <div className="review-group">{g.title}</div>}
+          {g.cues.map((c) => (
+            <ReviewEntry key={c.id} cue={c} who={who(c)} onOpen={() => { onClose(); if (onShow && g.segmentId) onShow(g.segmentId, c.id); else setTimeout(() => focusCue(c.id), 50); }} />))}
+        </Fragment>))}
+        {total > MOST && <div className="review-group">and {total - MOST} more</div>}</div>
+      <div className="row end"><button onClick={onClose}>Cancel</button><button className="primary" autoFocus onClick={() => { onGo(); onClose(); }}>Export</button></div>
     </Dialog>
   );
 }

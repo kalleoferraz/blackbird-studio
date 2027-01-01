@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { chapterIndexLabel } from '../shared/chapter-index.js';
 import { citedKeys, decodeHeading, documentKey, foldKey, mapLinks } from '../shared/documents.js';
-import { safeFileName, sceneMarkdownLines } from '../shared/script-markdown.js';
+import { chapterMarkdownLines, safeFileName } from '../shared/script-markdown.js';
 
 export { safeFileName };
 
@@ -172,20 +172,15 @@ function cueRefs(rows: Rows, toRefs: string): (cueId: string) => { key: string; 
 function chapterMarkdown(ch: Obj, index: string, rows: Rows, characterName: Map<string, string>, heading: number, toRefs = 'References.md'): string {
   const refsOf = cueRefs(rows, toRefs);
   const segments = (rows.segments as Obj[]).filter((s) => s.chapterId === ch.id).sort(byPosition);
-  const h = (n: number) => '#'.repeat(n);
   const narrators = new Set((rows.characters as Obj[]).filter((c) => c.isNarrator).map((c) => c.id as string));
-  const out: string[] = [`${h(heading)} ${index} · ${ch.title}`];
-  for (const sc of segments) {
-    out.push('', `${h(heading + 1)} ${sc.title}`);
+  return chapterMarkdownLines(index, ch.title, segments.map((sg) => ({
+    title: sg.title,
     // A hidden scene is in Project.json only.
-    const scenes = (rows.scenes as Obj[]).filter((s) => s.segmentId === sc.id && !s.hidden).sort(byPosition);
-    scenes.forEach((sg, i) => {
-      if (i > 0) out.push('', '---');
-      const cues = (rows.cues as Obj[]).filter((q) => q.sceneId === sg.id).map((q) => ({ id: q.id, type: q.type, lyrics: q.lyrics, startMs: q.startMs, text: q.textMd, characterId: q.characterId, refs: refsOf(q.id) }));
-      out.push(...sceneMarkdownLines(sg.label, heading + 2, cues, (id) => (narrators.has(id) ? undefined : characterName.get(id))));
-    });
-  }
-  return out.join('\n') + '\n';
+    scenes: (rows.scenes as Obj[]).filter((s) => s.segmentId === sg.id && !s.hidden).sort(byPosition).map((s) => ({
+      label: s.label,
+      cues: (rows.cues as Obj[]).filter((q) => q.sceneId === s.id).map((q) => ({ id: q.id, type: q.type, lyrics: q.lyrics, startMs: q.startMs, text: q.textMd, characterId: q.characterId, refs: refsOf(q.id) })),
+    })),
+  })), heading, (id) => (narrators.has(id) ? undefined : characterName.get(id))).join('\n') + '\n';
 }
 
 export function buildMarkdownFiles(rows: Rows): Record<string, string> {

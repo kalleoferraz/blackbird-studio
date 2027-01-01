@@ -15,6 +15,8 @@ import { ProjectCostsCard } from './AiUsage.tsx';
 import { PersonFace } from './PersonFace.tsx';
 import { AccountMenu } from './AccountMenu.tsx';
 import { Confirm, Dialog, MenuButton, errorText, Message } from './ui.tsx';
+import { exportMenu, useScriptExport } from './SceneExport.tsx';
+import { editionFileTitle } from './scriptExport.ts';
 import { RestoreLibrary } from './RestoreLibrary.tsx';
 import { CoverCropDialog } from './CoverCrop.tsx';
 import { dropOffline, makeOffline, offlineProject, type OfflineProject } from './offline/cache.ts';
@@ -301,6 +303,13 @@ function MembersPanel({ projectId, members, me, author, staff, editions, onChang
   );
 }
 
+/** Opens an edition's script at a cue, or at a character. */
+function openAt(projectId: string, editionId: string, target: { segmentId?: string; cueId?: string; characterId?: string }) {
+  try { sessionStorage.setItem('rs.goto', JSON.stringify({ projectId, ...target })); } catch { /* the script still opens */ }
+  chooseEdition(projectId, editionId);
+  go(`/p/${projectId}/s`);
+}
+
 /** A duration as "1 hour 32 min 12 s", leaving out the units that are zero. */
 function spokenTime(ms: number): string {
   const t = Math.round(ms / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
@@ -322,11 +331,7 @@ function WorkPanel({ projectId, edition, mode, embedded }: { projectId: string; 
   }, [edition.id, mode]);
   const textOf = (q: Item) => (mode === 'translate' ? q.original : q.text) ?? '';
   const verb = mode === 'translate' ? 'to translate' : 'to record';
-  const goTo = (target: { segmentId?: string; cueId?: string; characterId?: string }) => {
-    try { sessionStorage.setItem('rs.goto', JSON.stringify({ projectId, ...target })); } catch { /* the script still opens */ }
-    chooseEdition(projectId, edition.id);
-    go(`/p/${projectId}/s`);
-  };
+  const goTo = (target: Parameters<typeof openAt>[2]) => openAt(projectId, edition.id, target);
   const excerpt = (t: string) => { const x = t.replace(/[*_#>`\[\]]/g, '').replace(/\s+/g, ' ').trim(); return x.length > 90 ? x.slice(0, 90) + '…' : x || '(empty)'; };
   const total = list ? list.cues.length + list.characters.length : 0;
   // Groups start closed, each with a count: Characters, then each chapter, and each chapter's segments.
@@ -403,6 +408,7 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError,
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<Edition | null>(null);
   const [editingEd, setEditingEd] = useState<Edition | null>(null);
+  const scriptExport = useScriptExport({ projectId, onError: setError, onShow: (piece, at) => openAt(projectId, piece.editionId!, at) });
   const coverInput = useRef<HTMLInputElement>(null);
   const coverFor = useRef<Edition | null>(null);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(''); await onChange(); } catch (x) { setError(errorText(x)); } };
@@ -427,13 +433,15 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError,
               <td>{ago(e.lastEditedAt ?? null)}</td>
               <td className="ed-actions">
                 <button className="round open-ed" title={`Open the script of ${e.title}`} aria-label={`Open the script of ${e.title}`} onClick={() => open(e)}><QuillIcon /></button>
-                {author && <button onClick={() => setEditingEd(e)}>Edit…</button>}
-                {author && !e.isOriginal && <MenuButton className="ed-menu" title="Cover" items={[
-                  { label: e.coverAssetId ? 'Replace cover…' : 'Add cover…', onClick: () => pickCover(e) },
-                  ...(!e.isOriginal && e.coverAssetId ? [
+                {(author || e.myRole === 'editor') && <MenuButton className="ed-menu" title="Edition options" items={[
+                  ...(author ? [{ label: 'Edit…', onClick: () => setEditingEd(e) }] : []),
+                  ...(author && !e.isOriginal ? [{ label: e.coverAssetId ? 'Replace cover…' : 'Add cover…', onClick: () => pickCover(e) }] : []),
+                  ...(author && !e.isOriginal && e.coverAssetId ? [
                     { label: 'Use as project cover', onClick: () => void act(() => api('POST', `/api/editions/${e.id}/cover/use-for-project`)) },
                     { label: 'Remove cover', onClick: () => void act(() => api('DELETE', `/api/editions/${e.id}/cover`)) },
                   ] : []),
+                  ...(author ? ['sep' as const] : []),
+                  exportMenu((format) => scriptExport.ask({ editionId: e.id, title: e.title, subtitle: e.subtitle, fileTitle: editionFileTitle(e), scope: { kind: 'project' } }, format)),
                 ]}>⋯</MenuButton>}
                 {author && <button className="danger" disabled={editions.length <= 1} title={editions.length <= 1 ? 'A project keeps at least one edition' : undefined}
                   onClick={() => setRemoving(e)}>Remove</button>}
@@ -443,6 +451,7 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError,
       {author && <div className="row"><button onClick={() => setCreating(true)}>New Edition</button></div>}
       <input ref={coverInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
         onChange={(ev) => { const f = ev.target.files?.[0]; if (f) sendCover(f); ev.target.value = ''; }} />
+      {scriptExport.dialogs}
       {editingEd && <EditEditionDialog edition={editingEd} langs={langs} setError={setError}
         onClose={() => setEditingEd(null)} onSaved={async () => { setEditingEd(null); await onChange(); }} />}
       {removing && <RemoveEditionDialog edition={removing} setError={setError}

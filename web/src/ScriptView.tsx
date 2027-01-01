@@ -18,6 +18,8 @@ import { StoryIndex } from './StoryIndex.tsx';
 import { holdUpdates } from './updates.ts';
 import { Spinner } from './Spinner.tsx';
 import { useSceneImport } from './ImportScene.tsx';
+import { useScriptExport } from './SceneExport.tsx';
+import { editionFileTitle } from './scriptExport.ts';
 import { foldKey } from '../../src/shared/documents.ts';
 import { ScriptColumn } from './ScriptColumn.tsx';
 import { AssistantIcon, ChevronIcon, FolderIcon, IndexIcon, NoteIcon, PageIcon, PersonIcon, QuillIcon } from './icons.tsx';
@@ -432,6 +434,9 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     if (c.segmentId !== segmentId || docId) openSegment(c.segmentId);
   };
 
+  // "Export" of a chapter or a segment, from the index.
+  const scriptExport = useScriptExport({ projectId, onError: setError, onShow: (_, at) => showCue(at) });
+
   // A place picked elsewhere (the To translate list in Project Overview): a cue, or a character to open.
   useEffect(() => {
     let g: { projectId: string; segmentId?: string; cueId?: string; characterId?: string } | null = null;
@@ -833,6 +838,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       <Message title="Snapshot" text={saved} onClose={() => setSaved('')} />
       <Message text={error} onClose={() => setError('')} />
       {sceneImport.dialog}
+      {scriptExport.dialogs}
       <div className={'script-body' + (foldRight ? ' right-folded' : '')} data-mview={isMobile ? mview : undefined}
         style={{ '--lw': foldLeft ? `${STRIP}px` : `${leftW}px`, '--rw': foldRight ? `${STRIP}px` : `${rightW}px` } as CSSProperties}>
         {!isMobile && !foldLeft && <Splitter side="left" width={leftW} onChange={setLeftW} />}
@@ -849,7 +855,8 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} currentSceneId={covered ? null : curScene} scenesOf={(s) => segments[s.id]?.scenes ?? s.scenes ?? []} readOnly={!!readOnly}
             onOpenScene={openScene}
             onPick={() => showView('script')}
-            importItems={sceneImport.items} reveal={reveal} onRevealed={() => setReveal(null)}
+            importItems={sceneImport.items} reveal={reveal}
+            onExport={(scope, format) => scriptExport.ask({ editionId: editionNow, title: shown?.title ?? project.title, subtitle: shown?.subtitle, fileTitle: shown ? editionFileTitle(shown) : project.title, scope }, format)} onRevealed={() => setReveal(null)}
             onStory={setStory} onOpenSegment={(id) => { setJumping(null); openSegment(id); }} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); reloadSegments(); }} />
           : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} dirty={dirtyDocs} readOnly={!perms.can('documents.edit')} onGroups={setDocuments} onOpen={openDocument}
             onDeleted={(ids) => {
