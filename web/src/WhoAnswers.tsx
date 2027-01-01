@@ -1,4 +1,5 @@
 // Above the message field of a thread: who answers. The first names of those chosen, as many as there is room for, and a menu to choose.
+import { useCosts } from './costs.tsx';
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
@@ -47,7 +48,7 @@ export function tookOf(messages: MessageView[], id: string): Took {
 /** One assistant: its whole name, model, prices, and what it took in this thread. `unnamed`: without the name, which stands right beside it. */
 function Summary({ a, lead = false, unnamed, took, onClose }: { a: AssistantView; lead?: boolean; unnamed?: boolean; took: Took; onClose: () => void }) {
   const count = (n: number) => n.toLocaleString('en-US');
-  const p = a.model?.price, rate = (x: number | null) => formatRate(x ?? p!.input, p!.currency);
+  const costs = useCosts(), p = costs ? a.model?.price : null, rate = (x: number | null) => formatRate(x ?? p!.input, p!.currency);
   const model = <div className="ai-who-model">{a.model?.name ?? 'No model'}</div>;
   return <>
     <div className="ai-who-name">{unnamed ? model : <><Dot colour={a.colour} /><b style={{ color: a.colour }}>{a.nickname}</b>{lead && <LeadIcon />}</>}<button type="button" className="ai-who-close" aria-label="Close" onClick={onClose}>×</button></div>
@@ -58,7 +59,7 @@ function Summary({ a, lead = false, unnamed, took, onClose }: { a: AssistantView
         <tr><th>Input</th><td>{rate(p.input)}</td></tr><tr><th>Cache, read</th><td>{rate(p.cached)}</td></tr><tr><th>Cache, written</th><td>{rate(p.cacheWrite)}</td></tr><tr><th>Output</th><td>{rate(p.output)}</td></tr>
         {p.longFrom !== null && p.long && <tr><th>Over {count(p.longFrom)} tokens</th><td>{rate(p.long.input)} in, {rate(p.long.output)} out</td></tr>}</tbody>}
       <tbody><tr className="muted"><th colSpan={2}>In this thread</th></tr>
-        {took.currency ? <><tr><th>Tokens in</th><td>{took.cached > 0 && <span className="muted">({count(took.cached)} from cache) </span>}{count(took.input)}</td></tr><tr><th>Tokens out</th><td>{count(took.output)}</td></tr>
+        {!costs ? null : took.currency ? <><tr><th>Tokens in</th><td>{took.cached > 0 && <span className="muted">({count(took.cached)} from cache) </span>}{count(took.input)}</td></tr><tr><th>Tokens out</th><td>{count(took.output)}</td></tr>
           <tr className="total"><th>Spent</th><td>{formatMoney(took.cost, took.currency)}</td></tr></> : <tr><th colSpan={2}>Nothing spent yet</th></tr>}</tbody>
       <tbody>{(['accepted', 'rejected'] as const).map((k) => <tr key={k} className={`ai-who-${k}`}><th>Suggestions {k}</th><td><span className="ai-who-part">{took[k]}/{took.made}</span> <b>{Math.round((100 * took[k]) / (took.made || 1))}%</b></td></tr>)}
         <tr className="ai-who-liked"><th>Responses liked</th><td><span className="ai-who-part">{took.liked ?? 0}/{took.answers ?? 0}</span> <b>{Math.round((100 * (took.liked ?? 0)) / (took.answers || 1))}%</b></td></tr></tbody>

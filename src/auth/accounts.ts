@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { asc, eq, and, ne, isNull } from 'drizzle-orm';
-import { withDb, type Db } from '../db/client.js';
+import { withDb, type Db, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { membership, project, user } from '../db/schema.js';
 import { checkPasswordRules, hashPassword } from './password.js';
@@ -14,6 +14,8 @@ export interface Account {
   id: string;
   email: string;
   displayName: string;
+  /** The profile picture's ID; null: the initials show. */
+  pictureId: string | null;
   isAdmin: boolean;
   /** Sees what is for developing the app: the commit, and what goes to and comes from the AI providers. */
   developer: boolean;
@@ -46,6 +48,7 @@ export function toAccount(row: UserRow): Account {
     id: row.id,
     email: row.email,
     displayName: row.displayName,
+    pictureId: row.pictureId,
     isAdmin: isAdminEmail(row.email),
     developer: row.developer,
     mustChangePassword: row.mustChangePassword,
@@ -81,7 +84,7 @@ export async function findUserByEmail(db: Db, email: string): Promise<UserRow | 
   return rows[0];
 }
 
-export async function findUserById(db: Db, id: string): Promise<UserRow | undefined> {
+export async function findUserById(db: Q, id: string): Promise<UserRow | undefined> {
   const rows = await db.select().from(user).where(eq(user.id, id)).limit(1);
   return rows[0];
 }
@@ -97,6 +100,7 @@ export async function createUser(
     email: input.email,
     passwordHash: await hashPassword(input.password),
     displayName: input.displayName,
+    pictureId: null,
     disabledAt: null,
     mustChangePassword: input.mustChangePassword,
     developer: false,
@@ -131,7 +135,7 @@ export async function setDisabled(db: Db, id: string, disabled: boolean): Promis
 
 // ---- memberships and projects ---------------------------------------------------
 
-export async function membershipsOf(db: Db, userId: string): Promise<MembershipInfo[]> {
+export async function membershipsOf(db: Q, userId: string): Promise<MembershipInfo[]> {
   const rows = await db
     .select({ projectId: membership.projectId, title: project.title, role: membership.role })
     .from(membership)

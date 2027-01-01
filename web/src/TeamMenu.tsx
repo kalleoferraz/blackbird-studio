@@ -1,4 +1,5 @@
 // The head of the threads: the assistants as circles on a button, and its menu, where one chooses whose threads are shown and manages them.
+import { useCosts } from './costs.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { firstNames } from '../../src/shared/first-names.ts';
 import type { AssistantView } from '../../src/server/assistants.ts';
@@ -39,7 +40,7 @@ export function TeamMenu({ assistants, threads, only, onChange, actions, wanted,
   const online = useOnline(), [menu, setMenu] = useState<HTMLElement | null>(null), [seen, setSeen] = useState<AssistantView[]>([]), { trigger, balloon, shut } = usePriceBalloon();
   const box = useRef<HTMLSpanElement>(null), ruler = useRef<HTMLSpanElement>(null), n = assistants.length, [fits, setFits] = useState({ /** So many have their name. */ names: 0, /** So many of those chosen are shown, and of the others. */ on: n, off: 0 });
   const chosen = (id: string) => !only || only.includes(id);
-  const [sorting, setSorting] = useLocalState<Sorting | null>('rs.aiTeamSort', null), [relative, setRelative] = useLocalState('rs.aiTeamPercent', false);
+  const costs = useCosts(), [kept, setSorting] = useLocalState<Sorting | null>('rs.aiTeamSort', null), sorting = !costs && kept?.by === 'spent' ? null : kept, [relative, setRelative] = useLocalState('rs.aiTeamPercent', false);
   const rows = assistants.map((a) => ({ a, t: tookInAll(threads, a.id) }));
   // What all cost together, those removed since included; in two currencies there is no such sum.
   const paid = threads.flatMap((t) => t.each ?? []).filter((x) => x.currency), total = new Set(paid.map((x) => x.currency)).size === 1 ? paid.reduce((sum, x) => sum + x.cost, 0) : 0;
@@ -94,17 +95,17 @@ export function TeamMenu({ assistants, threads, only, onChange, actions, wanted,
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
     {actions.onNew && <button type="button" className="ai-team-add" {...off(online, 'Add new assistant')} onClick={actions.onNew}><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>}
     {seen.length > 0 && balloon(seen.map((a) => <div key={a.id} className="ai-team-hint"><b style={{ color: a.colour }}>{a.nickname}</b><div className="ai-who-model">{a.model?.name ?? 'No model'}</div></div>))}
-    {menu && <Menu anchor={menu} items={[]} className="ai-who-menu ai-team-menu" style={{ maxHeight: `max(220px, calc(100dvh - ${Math.round(menu.getBoundingClientRect().bottom) + 10}px))` }} onClose={close}>
+    {menu && <Menu anchor={menu} items={[]} className={'ai-who-menu ai-team-menu' + (costs ? '' : ' no-costs')} style={{ maxHeight: `max(220px, calc(100dvh - ${Math.round(menu.getBoundingClientRect().bottom) + 10}px))` }} onClose={close}>
       {n > 0 && <div className="ai-team-row ai-team-heads"><span className="ai-team-first"><input type="checkbox" ref={(el) => { if (el) el.indeterminate = yes.length > 0 && no.length > 0; }} checked={!no.length} aria-label="Select all" title={no.length ? 'Select all' : 'Deselect all'} onChange={() => onChange(no.length ? null : [])} />
           <Head by="name" label="Name" sorting={sorting} onSort={setSorting}>Name/Model</Head></span>
         <Head by="liked" label="Answers that were well done" sorting={sorting} onSort={setSorting}><HeartIcon on /></Head><Head by="accepted" label="Suggestions accepted" sorting={sorting} onSort={setSorting}><DecisionIcon state="accepted" /></Head>
-        <Head by="rejected" label="Suggestions rejected" sorting={sorting} onSort={setSorting}><DecisionIcon state="rejected" /></Head><Head by="spent" label="Spent in the threads" sorting={sorting} onSort={setSorting}><CostsIcon /></Head>
+        <Head by="rejected" label="Suggestions rejected" sorting={sorting} onSort={setSorting}><DecisionIcon state="rejected" /></Head>{costs && <Head by="spent" label="Spent in the threads" sorting={sorting} onSort={setSorting}><CostsIcon /></Head>}
         <button type="button" className="ai-team-switch" aria-pressed={relative} title={relative ? 'Percentages count: click for the numbers' : 'Numbers count: click for the percentages'} aria-label="Percentages above, and sort by them" onClick={() => setRelative(!relative)}><NumberPercentIcon relative={relative} /></button></div>}
       <div className="ai-team-list" onScroll={() => setMore(null)}>{rows.map(({ a, t }) => { const name = first.get(a.id)!; return <div key={a.id} className="ai-team-row">
         <button type="button" className="menu-item" role="menuitemcheckbox" aria-checked={chosen(a.id)} onClick={() => flip(a.id)}><Circle colour={a.colour} full={chosen(a.id)} />
           <span className="ai-team-name"><b style={{ color: a.colour }}>{a.nickname}</b><span className="muted">{a.model?.name ?? 'No model'}</span>{a.problem && <span className="ai-problem">{a.problem}</span>}</span></button>
         <Part n={t.liked} of={t.answers} what="answers were well done" relative={relative} /><Part n={t.accepted} of={t.made} what="suggestions were accepted" relative={relative} /><Part n={t.rejected} of={t.made} what="suggestions were rejected" relative={relative} />
-        <Cell relative={relative && total > 0} title={`What ${a.nickname} cost in the threads${total ? ', and its part of what all cost' : ''}`} n={t.spent.map((x) => x.text).join(' + ') || '–'} share={total ? percent(t.spent[0]?.cost ?? 0, total) : ''} />
+        {costs && <Cell relative={relative && total > 0} title={`What ${a.nickname} cost in the threads${total ? ', and its part of what all cost' : ''}`} n={t.spent.map((x) => x.text).join(' + ') || '–'} share={total ? percent(t.spent[0]?.cost ?? 0, total) : ''} />}
         <button type="button" className="ai-team-do" aria-haspopup="menu" aria-expanded={more?.a.id === a.id} title={`More for ${name}`} aria-label={`More for ${name}`} onClick={(e) => { const at = e.currentTarget; setMore((was) => (was?.a.id === a.id ? null : { a, at })); }}>⋯</button></div>; })}</div>
       {(actions.onNew || actions.onPrompts || actions.onCosts) && <div className="ai-team-foot">
         {actions.onNew && <button type="button" className="linklike" {...off(online, 'New assistant')} onClick={then(actions.onNew)}>New assistant</button>}

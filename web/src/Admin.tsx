@@ -9,7 +9,7 @@ import { Confirm, Dialog, errorText, MenuButton, Message } from './ui.tsx';
 interface AdminUser { id: string; email: string; displayName: string; isAdmin: boolean; developer: boolean; disabled: boolean; mustChangePassword: boolean; memberships: { projectId: string; title: string; role: string }[] }
 interface AdminTeam { id: string; name: string; members: { id: string; email: string; displayName: string }[] }
 
-export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
+export function Admin({ me, onLogout, onAccount }: { me: Me; onLogout: () => void; onAccount: () => void }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [teams, setTeams] = useState<AdminTeam[]>([]);
   const [message, setMessage] = useState<string>('');
@@ -81,7 +81,7 @@ export function Admin({ me, onLogout }: { me: Me; onLogout: () => void }) {
   return (
     <div className="page">
       <header className="topbar"><Brand /><span className="muted">Administration</span><span className="grow" />
-        <span className="muted">{me.user.email}</span><button onClick={onLogout}>Sign out</button></header>
+        <span className="muted">{me.user.email}</span><button onClick={onAccount}>Account settings</button><button onClick={onLogout}>Sign out</button></header>
       <Message text={message} onClose={() => setMessage('')} />
       <section className="card">
         <h2 className="card-head accounts-head"><span>Accounts</span>

@@ -278,6 +278,39 @@ describe('shared threads', () => {
     await p.call('ann', 'PUT', '/api/me/ai-limits', {});
   });
 
+  it('keeps every amount from a member the project hides prices from, and from the assistants they ask', async () => {
+    const set = (who: string, whom: string, costs: string) => p.call(who, 'PUT', `/api/projects/${book}/members/${p.ids[whom]}/costs`, { costs });
+    assert.equal((await set('rui', 'eva', 'hide')).status, 403);
+    assert.equal((await set('eva', 'eva', 'show')).body.error, 'own_costs');
+    assert.equal((await set('eva', 'ann', 'hide')).body.error, 'is_owner');
+    assert.equal((await set('eva', 'rui', 'no')).status, 400);
+    const t = (await start('ann', { text: 'Quanto?', assistantIds: [quill], to: [quill] })).body.thread.id;
+    await promptsIdle();
+    const used = async (who: string) => (await open(who, t)).messages.at(-1).used, guess = async (who: string) => (await p.call(who, 'POST', `/api/ai-threads/${t}/estimate`, { text: 'E agora?', to: [quill] })).body;
+    assert.ok((await used('rui')).cost > 0);
+    assert.ok((await guess('rui')).each[0].high > 0);
+    assert.equal((await set('eva', 'rui', 'hide')).status, 200);
+    assert.equal((await p.call('rui', 'GET', `/api/projects/${book}`)).body.costs, 'hide');
+    assert.equal((await p.call('ann', 'GET', `/api/projects/${book}/members`)).body.members.find((m: any) => m.userId === p.ids.rui).costs, 'hide');
+    assert.equal(await used('rui'), null);
+    assert.ok((await threads('rui')).body.threads.every((x: any) => x.each.every((e: any) => e.cost === 0 && e.currency === null)));
+    assert.ok((await p.call('rui', 'GET', `/api/projects/${book}/assistants`)).body.assistants.every((a: any) => a.model.price === null && !a.problem));
+    const g = await guess('rui');
+    assert.deepEqual([g.each[0].low, g.each[0].high, g.totals[0].high], [0, 0, 0]);
+    assert.ok(g.each[0].most.input + g.each[0].most.written > 0, 'the size stays');
+    assert.deepEqual((await p.call('rui', 'GET', `/api/projects/${book}/voices/costs`)).body.prices, {});
+    asked = [];
+    await p.call('rui', 'POST', `/api/ai-threads/${t}/messages`, { text: 'E agora?', to: [quill] });
+    await promptsIdle();
+    assert.ok(!JSON.stringify(asked[0]).includes('$0.'));
+    await p.call('ann', 'POST', `/api/ai-threads/${t}/messages`, { text: 'E agora?', to: [quill] });
+    await promptsIdle();
+    assert.match(JSON.stringify(asked[1]), /\$0\./);
+    assert.equal((await set('ann', 'rui', 'show')).status, 200);
+    assert.ok((await used('rui')).cost > 0);
+    assert.equal((await set('ann', 'rui', 'wanted')).status, 200);
+  });
+
   it('reads a hidden scene when it was started on that scene', async () => {
     const st = (await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[0].segments[0], made = await p.call('ann', 'POST', `/api/segments/${st.id}/scenes`, { label: 'Escondida' });
     const sc = made.body.created, c = await p.call('ann', 'POST', `/api/scenes/${sc}/cues`, { type: 'speech', text: 'Ninguém sabe.' });

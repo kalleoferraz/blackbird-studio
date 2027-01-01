@@ -1,3 +1,4 @@
+import { PersonFace } from './PersonFace.tsx';
 import { NoteThread } from './Threads.tsx';
 import './notes.css';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
@@ -379,7 +380,7 @@ function NoteBody({ note, ctx, root }: { note: NoteItem; ctx: Ctx; root?: boolea
     <div className={'note' + (note.authorKind !== 'user' ? ' by-' + note.authorKind : '')}>
       <div className="note-meta small">
         {root && <span className={'note-tag ' + note.type}>{TYPE_ONE[note.type]}</span>}
-        <span className="note-author">{authorName(note, ctx.meId)}</span>
+        {note.author && <PersonFace name={note.author.name} pictureId={note.author.pictureId} />}<span className="note-author">{authorName(note, ctx.meId)}</span>
         <span className="muted">{ago(note.createdAt)}{note.editedAt ? ' · edited' : ''}</span>
         <span className="grow" />
         {mine && !ctx.readOnly && <MenuButton className="more show" title="Note" items={[

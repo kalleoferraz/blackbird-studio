@@ -1,4 +1,5 @@
 // Pieces shared by the private chat and the shared threads: balloons' text and footers, what a prompt reads, amounts.
+import { useCosts } from './costs.tsx';
 import { useContext, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CURRENCIES, formatMoney, formatSum, type Currency, type Price } from '../../src/shared/llm.ts';
 import type { AssistantView } from '../../src/server/assistants.ts';
@@ -62,7 +63,8 @@ const SEARCHES = 'Web search', REASONING = 'of it hidden reasoning';
 const countOf = (row: string, n: number) => (row === SEARCHES ? `${n} ${n === 1 ? 'search' : 'searches'}` : `${n.toLocaleString('en-US')} tokens`);
 /** What an answer cost. Pointing at it (or tapping it) opens a balloon with what the amount is made of. */
 export function Cost({ u }: { u: NonNullable<MessageView['used']> }) {
-  const { trigger, balloon } = usePriceBalloon(true);
+  const shown = useCosts(), { trigger, balloon } = usePriceBalloon(true);
+  if (!shown) return null;
   const c = u.parts, money = (x: number) => formatMoney(x, u.currency);
   const rows: [string, number, number | undefined][] = [['Cache, read', u.cached, c?.cacheRead], ['Cache, written', u.cacheWrite, c?.cacheWrite], ['Input', u.input - u.cached - u.cacheWrite, c?.input], ['Output', u.output, c?.output],
     ...(u.reasoning ? [[REASONING, u.reasoning, c && u.output > 0 ? (c.output * u.reasoning) / u.output : undefined] as [string, number, number | undefined]] : []), [SEARCHES, u.webSearches, c?.webSearch]];
@@ -93,7 +95,7 @@ export function Coin({ label, children }: { label: string; children: ReactNode }
 }
 /** What asking will about cost: only the coin; pointing at it (or tapping it) opens the amounts, by model and kind of tokens, and of each assistant. */
 export function EstimateCoin({ each, assistants = [] }: { each: (Estimate & { assistantId?: string })[]; assistants?: AssistantView[] }) {
-  if (!each.length) return null;
+  if (!useCosts() || !each.length) return null;
   type Each = (typeof each)[number];
   const models = new Map<string, Each[]>();
   const name = (e: Each) => { const a = assistants.find((x) => x.id === e.assistantId); return a && <span style={{ color: a.colour }}>{a.nickname}</span>; };
@@ -136,12 +138,12 @@ export function Heart({ m, by, onPraise }: { m: MessageView; /** Who gave it, wh
 }
 
 export function Foot({ m, name, priced, onStop, onRetry }: { m: MessageView; name: string; /** The price stands elsewhere: beside the name. */ priced?: boolean; onStop?: () => void; onRetry?: () => void }) {
-  const [stopping, setStopping] = useState(false), online = useOnline();
+  const [stopping, setStopping] = useState(false), online = useOnline(), costs = useCosts();
   const [side, setSide] = useState<Side | null>(null);
   if (pending(m)) return onStop ? <div className="ai-foot small muted"><button type="button" className="linklike" {...needsOnline(online, stopping)} onClick={() => { setStopping(true); onStop(); }}>{stopping ? 'Stopping…' : 'Stop'}</button></div> : null;
   const why = m.state === 'failed' ? m.error ?? 'It failed.' : m.state === 'stopped' ? 'Stopped.' : m.state === 'interrupted' ? 'The server stopped while this was being answered.'
     : m.ending === 'length' ? 'Cut off: it reached the longest answer allowed.' : m.ending === 'refused' ? 'The provider declined to go on.' : '';
-  const u = priced ? null : m.used;
+  const u = priced || !costs ? null : m.used;
   if (!why && !u && !m.traced) return null;
   return (
     <div className="ai-foot small muted">

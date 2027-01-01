@@ -13,7 +13,8 @@ import { AI_GENERAL_PROMPT, assistantAccess, readContext } from './assistants.js
 import { authenticate } from './auth-routes.js';
 import { projectOwner } from './owner.js';
 import { badRequest, HttpError, asBody, notFound, optString, reqString } from './http.js';
-import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, messagesOf, ready, runsOf, viewMessage, withinLimit, textsIn } from './prompts.js';
+import { TEXT_MAX, busy, contextFor, estimateOf, focusOf, messagesOf, ready, runsOf, viewMessage, withinLimit, withoutCosts, textsIn } from './prompts.js';
+import { costsHidden } from './spending.js';
 import { keepsTrace, mayTrace, traceView } from './trace.js';
 
 /** The private chats between a person and an assistant (Bible, decision log 2026-12-25). Only that person reads them. */
@@ -37,11 +38,11 @@ export function registerChatRoutes(app: FastifyInstance): void {
     (await q.select().from(aiThread).where(and(eq(aiThread.userId, userId), eq(aiThread.assistantId, assistantId), eq(aiThread.kind, 'private'))).limit(1))[0];
 
   const load = async (q: Q, userId: string, projectId: string, threadId: string | undefined) => {
-    const trace = await mayTrace(q, userId, projectId);
+    const trace = await mayTrace(q, userId, projectId), hide = await costsHidden(q, userId, projectId);
     const messages = threadId ? await messagesOf(q, threadId) : [];
     const runs = await runsOf(q, messages.filter((m) => m.kind === 'assistant').map((m) => m.id));
     // The shared threads this assistant takes part in, and those made from this chat, stand in it as links.
-    return { messages: messages.map((m) => viewMessage(m, runs.get(m.id), trace)), threads: [] as ThreadLink[], refs: await partRefs(q, projectId, messages.flatMap(textsIn)) };
+    return { messages: messages.map((m) => viewMessage(m, runs.get(m.id), trace, hide)), threads: [] as ThreadLink[], refs: await partRefs(q, projectId, messages.flatMap(textsIn)) };
   };
 
   const withThreads = async <T extends { threads: ThreadLink[] }>(q: Q, view: T, assistantId: string, editionId: string): Promise<T> => ({
@@ -73,7 +74,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
   }
   app.get('/api/ai-messages/:id', auth, async (request) => withDb(async (db) => {
     const { m, t } = await own(db, me(request), idOf(request));
-    return { ...viewMessage(m, (await runsOf(db, [m.id])).get(m.id), await mayTrace(db, me(request), t.projectId)), refs: await partRefs(db, t.projectId, textsIn(m)) };
+    return { ...viewMessage(m, (await runsOf(db, [m.id])).get(m.id), await mayTrace(db, me(request), t.projectId), await costsHidden(db, me(request), t.projectId)), refs: await partRefs(db, t.projectId, textsIn(m)) };
   }));
 
   /** For developing the prompts: what was sent for an answer and what came back. */
@@ -171,7 +172,9 @@ export function registerChatRoutes(app: FastifyInstance): void {
     const story = await loadStory(db, edition, context.hidden);
     const thread = await chatOf(db, userId, a.id), focus = await focusOf(db, a.projectId, b.focusCueId);
     const next: Said = { id: 'next', kind: 'user', assistantId: null, userId, promptId: null, asLead: false, text: '.', focus, removed: false, at: Date.now() };
-    const parts = split(privatePrompt(story, a, context, [...(thread ? (await messagesOf(db, thread.id)).map(saidOf) : []), next], { general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '', promptId: 'next', ...(thread ? { costs: await costsOf(db, thread.id, 'chat') } : {}) }));
-    return estimateOf(db, r, tokensOf(parts.kept), text, 0, tokensOf(parts.fresh));
+    const hide = await costsHidden(db, me(request), a.projectId);
+    const parts = split(privatePrompt(story, a, context, [...(thread ? (await messagesOf(db, thread.id)).map(saidOf) : []), next], { general: (await getUserSetting(db, r.payerId, AI_GENERAL_PROMPT)) ?? '', promptId: 'next', ...(thread && !hide ? { costs: await costsOf(db, thread.id, 'chat') } : {}) }));
+    const e = await estimateOf(db, r, tokensOf(parts.kept), text, 0, tokensOf(parts.fresh));
+    return hide ? withoutCosts(e) : e;
   }));
 }

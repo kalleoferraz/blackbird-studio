@@ -16,9 +16,11 @@ import { authenticate } from './auth-routes.js';
 import { TRASH } from '../library/managed.js';
 import { blobStore } from '../storage/blob-store.js';
 import { createCharacter } from './characters.js';
+import { isCostView, type CostView } from '../shared/costs.js';
+import { costViewOf } from './spending.js';
 import { projectOwner } from './owner.js';
 import { createSegment, insertCue, narratorOf } from './content.js';
-import { HttpError, asBody, badRequest, forbidden, optString, reqString } from './http.js';
+import { HttpError, asBody, badRequest, forbidden, optString, reqString, notFound } from './http.js';
 
 export const PROJECT_TYPES = ['audiobook', 'textbook', 'film', 'series', 'podcast'] as const;
 type ProjectType = (typeof PROJECT_TYPES)[number];
@@ -100,6 +102,8 @@ async function cards(q: Q, userId: string, onlyProjectId?: string) {
   const tk = by(tasks);
   const rf = by(references);
   const role = new Map(mine.map((m) => [m.projectId, m.role]));
+  const costs = new Map<string, CostView>();
+  for (const id of ids) costs.set(id, await costViewOf(q, userId, id));
   // The role that applies to the media project as a whole: the author's, else the one in the original edition (the strongest if none).
   const edRoles = await q.select({ projectId: editionMember.projectId, editionId: editionMember.editionId, role: editionMember.role })
     .from(editionMember).where(and(eq(editionMember.userId, userId), inArray(editionMember.projectId, ids)));
@@ -121,6 +125,8 @@ async function cards(q: Q, userId: string, onlyProjectId?: string) {
     role: levelName(role.get(p.id)!),
     memberRole: projectRole(p.id),
     permissions: permissionsOf(projectRole(p.id)),
+    /** Whether the reader sees prices here; `wanted`: as they chose for themselves. */
+    costs: costs.get(p.id)!,
     createdAt: p.createdAt.toISOString(),
     lastEditedAt: p.lastEditedAt ? p.lastEditedAt.toISOString() : null,
     dirtySince: p.dirtySince ? p.dirtySince.toISOString() : null,
@@ -290,7 +296,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     return withDb(async (db) => {
       await accessTo(db, request.account!.id, id, { need: 'members.view' });
       const rows = await db
-        .select({ userId: user.id, name: user.displayName, email: user.email, role: membership.role, addedAt: membership.createdAt })
+        .select({ userId: user.id, name: user.displayName, pictureId: user.pictureId, email: user.email, role: membership.role, costs: membership.costs, addedAt: membership.createdAt })
         .from(membership)
         .innerJoin(user, eq(user.id, membership.userId))
         .where(eq(membership.projectId, id))
@@ -302,7 +308,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
       const owner = await projectOwner(db, id);
       return {
         members: rows.map((r) => ({
-          userId: r.userId, name: r.name, email: r.email, role: levelName(r.role), owner: r.userId === owner, addedAt: r.addedAt.toISOString(),
+          userId: r.userId, name: r.name, pictureId: r.pictureId, email: r.email, role: levelName(r.role), owner: r.userId === owner, costs: r.userId === owner ? 'wanted' as const : r.costs, addedAt: r.addedAt.toISOString(),
           editions: roles.filter((x) => x.userId === r.userId).map((x) => ({ editionId: x.editionId, role: x.role,
             characterIds: assigned.filter((a) => a.userId === r.userId && a.editionId === x.editionId).map((a) => a.characterId) })),
         })),
@@ -436,6 +442,22 @@ export function registerProjectRoutes(app: FastifyInstance): void {
       if (shared.length === 0) throw new HttpError(404, 'not_found');
       await tx.insert(membership).values({ userId, projectId: id, role: role === 'author' ? 'author' : 'reader', createdAt: new Date() });
       await setEditionRole();
+      return { ok: true };
+    });
+  });
+
+  // Whether a member sees prices: authors and editors set it for others, nobody for themselves or for the owner, who pays.
+  app.put('/api/projects/:id/members/:userId/costs', { ...auth, bodyLimit: 1024 }, async (request) => {
+    const params = request.params as { id: string; userId: string }, id = checkId(params.id), userId = checkId(params.userId), { costs } = asBody(request.body);
+    if (!isCostView(costs)) throw badRequest('invalid_costs');
+    return inTransaction(async (tx) => {
+      const access = await accessTo(tx, request.account!.id, id);
+      if (access.role !== 'author' && access.role !== 'editor') throw new HttpError(403, 'forbidden', 'Only authors and editors choose who sees prices.');
+      if ((await projectOwner(tx, id)) === userId) throw new HttpError(409, 'is_owner', 'The owner pays, so only they decide whether they see prices.');
+      if (userId === request.account!.id) throw new HttpError(409, 'own_costs', 'Another author or editor sets this for you.');
+      const member = and(eq(membership.userId, userId), eq(membership.projectId, id));
+      if (!(await tx.select({ u: membership.userId }).from(membership).where(member).limit(1))[0]) throw notFound();
+      await tx.update(membership).set({ costs }).where(member);
       return { ok: true };
     });
   });

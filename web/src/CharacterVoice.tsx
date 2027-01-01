@@ -1,5 +1,6 @@
 // A character's voice (Bible, decision log 2026-11-20): choose one (this project, the account, the public library),
 // clone one from the Voice Samples folder, and the "Voice Settings": directions as text plus sliders.
+import { useCosts } from './costs.tsx';
 import { Spinner } from './Spinner.tsx';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContentSink } from './contentSink.ts';
@@ -265,6 +266,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
   /** The character's voice was renamed or removed while managing a clone (the picker stays open). */
   onCharacterChanged: (c: Character) => void;
 }) {
+  const costs = useCosts();
   const [tab, setTab] = useState<Tab>('project');
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<VoiceRow[]>([]);
@@ -406,7 +408,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
       <div className="sample-bar">
         <input value={sampleText.text} maxLength={200} onChange={(e) => sampleText.setText(e.target.value)} aria-label="Sample text"
           placeholder="Sample text: select a cue in the script, or type a line"
-          title={`Spoken by a voice's new-sample icon, in the project's language with ${character.name}'s directions: about ${sampleCredits(sampleText.text, model)} credits per voice, free to hear again`} />
+          title={`Spoken by a voice's new-sample icon, in the project's language with ${character.name}'s directions${costs ? `: about ${sampleCredits(sampleText.text, model)} credits per voice, free to hear again` : ''}`} />
       </div>
       <Message text={sample.error} onClose={sample.clearError} />
       <ul className="voice-list fill">
@@ -418,7 +420,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
             {tab === 'excluded'
               ? <IconButton title="Include again in this project's searches" onClick={() => void include(r)} disabled={busy}>{ICON.include}</IconButton>
               : <>
-              <IconButton title={sample.playing === r.voiceId ? 'Stop the sample' : `New sample: this voice speaks the sample text (about ${sampleCredits(sampleText.text, model)} credits)`}
+              <IconButton title={sample.playing === r.voiceId ? 'Stop the sample' : `New sample: this voice speaks the sample text${costs ? ` (about ${sampleCredits(sampleText.text, model)} credits)` : ''}`}
                 disabled={!sampleText.text.trim() || (sample.loading !== null && sample.loading !== r.voiceId)}
                 onClick={() => { audio.current?.pause(); setPlaying(null); void sample.play(r.voiceId, r.voiceId, sampleText.text.trim()); }}>
                 {sample.playing === r.voiceId ? ICON.stop : sample.loading === r.voiceId ? <span className="ic-wait">…</span> : ICON.sample}</IconButton>

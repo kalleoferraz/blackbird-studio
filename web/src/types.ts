@@ -1,8 +1,11 @@
+import type { CostView } from '../../src/shared/costs.ts';
 import type { Review } from '../../src/shared/review.ts';
 import type { CoverCrop } from '../../src/shared/cover.ts';
 import type { Permission, Role } from '../../src/shared/permissions.ts';
 export interface Me {
-  user: { id: string; email: string; displayName: string; isAdmin: boolean; developer: boolean; mustChangePassword: boolean };
+  user: { id: string; email: string; displayName: string; pictureId: string | null; isAdmin: boolean; developer: boolean; mustChangePassword: boolean };
+  /** Chosen in Account settings: prices show, wherever a project leaves it to the person. */
+  showCosts: boolean;
 }
 
 export interface ProjectCard {
@@ -15,6 +18,7 @@ export interface ProjectCard {
   /** The role that applies to the project as a whole, and what it allows. */
   memberRole: Role;
   permissions: Permission[];
+  costs?: CostView;
   createdAt: string;
   lastEditedAt: string | null;
   dirtySince: string | null;
@@ -101,7 +105,7 @@ export interface Character {
   voiceSettings?: VoiceSettings | null;
 }
 export interface VoiceSettings { stability?: number | null; similarity?: number | null; style?: number | null; speed?: number | null; speakerBoost?: boolean | null }
-export interface Member { userId: string; name: string; email: string; role: 'author' | 'viewer'; owner?: boolean; addedAt: string; editions?: { editionId: string; role: string; characterIds?: string[] }[] }
+export interface Member { userId: string; name: string; pictureId?: string | null; email: string; role: 'author' | 'viewer'; owner?: boolean; costs: CostView; addedAt: string; editions?: { editionId: string; role: string; characterIds?: string[] }[] }
 
 export interface LibFolder { name: string; path: string; managed: boolean; writable: boolean }
 export interface LibFile {
@@ -127,7 +131,7 @@ export interface NoteItem {
   referenceId: string | null; refKey: string | null; link: string | null; refText: string | null; refDocumentId: string | null;
   /** A reference to a document: the heading it points at. */
   heading: string | null;
-  authorKind: 'user' | 'system' | 'llm'; author: { id: string; name: string } | null;
+  authorKind: 'user' | 'system' | 'llm'; author: { id: string; name: string; pictureId?: string | null } | null;
   doneAt: string | null; doneBy: { id: string; name: string } | null;
   target: { kind: NoteTargetKind; id: string } | null; place: NotePlace;
   rootNoteId: string | null; replyToNoteId: string | null; createdAt: string; editedAt: string | null; deleted: boolean;

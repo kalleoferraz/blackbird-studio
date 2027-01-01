@@ -29,10 +29,10 @@ export async function costsOf(q: Q, threadId: string, place: 'thread' | 'chat' =
 const priced = (said: Said[], costs?: TalkCosts): Said[] => (costs?.lines.size ? said.map((s) => (costs.lines.has(s.id) ? { ...s, cost: costs.lines.get(s.id)! } : s)) : said);
 
 /** What is sent for a prompt in a shared thread; only `who` differs between its assistants. */
-export async function sharedPrompt(q: Q, story: Story, thread: typeof aiThread.$inferSelect, who: Persona & { id: string }, context: AssistantContext, o: { general: string; promptId: string; asLead: boolean; extra?: Said }, draft?: { team: string[]; cues: string[]; said: Said[] }): Promise<PromptParts> {
+export async function sharedPrompt(q: Q, story: Story, thread: typeof aiThread.$inferSelect, who: Persona & { id: string }, context: AssistantContext, o: { general: string; promptId: string; asLead: boolean; extra?: Said; /** Whoever asks may not see prices: the assistant is not told any. */ hideCosts?: boolean }, draft?: { team: string[]; cues: string[]; said: Said[] }): Promise<PromptParts> {
   // A draft: a thread about to be started, for its estimate.
   const written = draft?.said ?? (await q.select().from(aiMessage).where(eq(aiMessage.threadId, thread.id)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id))).map(saidOf);
-  const costs = draft ? undefined : await costsOf(q, thread.id), said = priced(o.extra ? [...written, o.extra] : written, costs);
+  const costs = draft || o.hideCosts ? undefined : await costsOf(q, thread.id), said = priced(o.extra ? [...written, o.extra] : written, costs);
   const team = draft?.team ?? (await q.select({ id: aiThreadAssistant.assistantId }).from(aiThreadAssistant).where(eq(aiThreadAssistant.threadId, thread.id)).orderBy(asc(aiThreadAssistant.assistantId))).map((r) => r.id);
   const names = [...new Set([...team, who.id, ...said.map((s) => s.assistantId).filter((x): x is string => !!x)])];
   const nicknames = new Map((await q.select({ id: assistant.id, n: assistant.nickname }).from(assistant).where(inArray(assistant.id, names))).map((r) => [r.id, r.n]));

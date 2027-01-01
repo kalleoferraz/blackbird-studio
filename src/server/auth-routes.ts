@@ -13,8 +13,9 @@ import {
 } from '../auth/accounts.js';
 import { checkPasswordRules, dummyHash, hashPassword, needsRehash, verifyPassword } from '../auth/password.js';
 import { clearedSessionCookie, passwordStamp, readSession, sessionConfigured, sessionCookie } from '../auth/session.js';
-import { withDb, type Db } from '../db/client.js';
+import { withDb, type Q } from '../db/client.js';
 import { HttpError } from './http.js';
+import { wantsCosts } from './spending.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -76,15 +77,16 @@ export function bodyString(body: unknown, key: string): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-async function mePayload(db: Db, row: UserRow) {
-  return { user: toAccount(row), projects: await membershipsOf(db, row.id) };
+export async function mePayload(db: Q, row: UserRow) {
+  return { user: toAccount(row), projects: await membershipsOf(db, row.id), showCosts: await wantsCosts(db, row.id) };
 }
 
 const smallBody = { bodyLimit: 4096 };
 
 export function registerAuthRoutes(app: FastifyInstance): void {
   app.addHook('onSend', async (request, reply) => {
-    if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
+    // Profile pictures never change under their address, so those may be kept.
+    if (request.url.startsWith('/api/') && !(request.url.startsWith('/api/pictures/') && reply.statusCode === 200)) reply.header('cache-control', 'no-store');
   });
 
   app.post('/api/login', { config: {}, ...smallBody }, async (request, reply) => {

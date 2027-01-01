@@ -1,4 +1,5 @@
 // What generating audio will about cost: the coin beside the button, and its breakdown (Bible, decision log 2026-12-26).
+import { useCosts } from './costs.tsx';
 import { useEffect, useState } from 'react';
 import { formatMoney } from '../../src/shared/llm.ts';
 import { VOICE_PRICED, type VoicePrices, type VoiceCost, type VoiceRates } from '../../src/shared/voice-cost.ts';
@@ -19,7 +20,7 @@ export function useVoiceCosts(): VoiceCosts | null {
 
 const pair = ([a, b]: [number, number], f: (n: number) => string) => [f(a), f(b)] as const;
 export function VoiceCoin({ cost, note }: { cost: VoiceCost | null; note?: string }) {
-  if (!cost?.rows.length) return null;
+  if (!useCosts() || !cost?.rows.length) return null;
   const range = cost.rows.some((r) => r.amount[0] !== r.amount[1]), whole = (n: number) => Math.round(n).toLocaleString('en-US');
   const money = (n: number) => formatMoney(n, 'USD'), secs = (n: number) => `${Number(n.toFixed(1)).toLocaleString('en-US')} s`;
   const cells = (l: readonly [string, string], side?: readonly [string, string]) => (range ? [0, 1] as const : [0] as const).map((k) => <td key={k}>{side && <span className="muted">{side[k]} </span>}{l[k]}</td>);

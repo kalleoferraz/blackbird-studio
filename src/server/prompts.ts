@@ -5,7 +5,7 @@ import { roughTokens } from '../llm/context.js';
 import { MAX_OUTPUT, correction } from '../llm/jobs.js';
 import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
-import { CURRENCIES, costParts, formatMoney, type CostParts, type Currency, type Price } from '../shared/llm.js';
+import { CURRENCIES, costParts, type CostParts, type Currency, type Price } from '../shared/llm.js';
 import type { Suggestion } from '../shared/suggestions.js';
 import { checkId, projectOf } from './access.js';
 import { NO_CONTEXT, readiness, type AssistantRow } from './assistants.js';
@@ -33,11 +33,11 @@ export interface MessageView {
 }
 export const TEXT_MAX = 30_000;
 
-export function viewMessage(m: MessageRow, r: RunRow | undefined, trace: boolean): MessageView {
+export function viewMessage(m: MessageRow, r: RunRow | undefined, trace: boolean, /** The project hides prices from the reader. */ hideCosts: boolean): MessageView {
   return {
     id: m.id, kind: m.kind, text: m.text, suggestions: m.suggestions ?? [], focusCueId: m.focusCueId, state: m.state, ending: m.ending, error: m.error, at: m.createdAt.toISOString(),
     userId: m.userId, assistantId: m.assistantId, promptId: m.promptId, asLead: m.asLead, movedAt: m.movedAt?.toISOString() ?? null, removed: !!m.removedAt, wellDone: m.wellDone && { by: m.wellDoneBy },
-    used: r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, cacheWrite: r.cacheWrite ?? 0, output: r.output ?? 0, reasoning: r.reasoning, webSearches: r.webSearches ?? 0, provider: r.provider, currency: r.currency as Currency, cost: r.cost, parts: r.costParts, guessed: r.guessed } : null,
+    used: !hideCosts && r && r.cost !== null && r.currency ? { model: r.model, input: (r.input ?? 0) + (r.cached ?? 0) + (r.cacheWrite ?? 0), cached: r.cached ?? 0, cacheWrite: r.cacheWrite ?? 0, output: r.output ?? 0, reasoning: r.reasoning, webSearches: r.webSearches ?? 0, provider: r.provider, currency: r.currency as Currency, cost: r.cost, parts: r.costParts, guessed: r.guessed } : null,
     traced: trace && !!r?.traced,
   };
 }
@@ -139,7 +139,13 @@ export async function withinLimit(q: Q, ownerId: string, currencies: Currency[])
   if (!currencies.some((c) => limits[c] !== undefined)) return;
   const spent = await spentBy(q, ownerId);
   for (const c of new Set(currencies)) if (limits[c] !== undefined && (spent[c] ?? 0) >= limits[c]!)
-    throw new HttpError(409, 'ai_limit', `This month's limit of ${formatMoney(limits[c]!, c)} for the AI assistants is reached. The project's owner can raise it.`);
+    throw new HttpError(409, 'ai_limit', `This month's limit for the AI assistants is reached. The project's owner can raise it.`);
+}
+
+/** The size of a prompt stays, for whoever may not see what it costs. */
+export function withoutCosts<E extends Estimate>(e: E): E {
+  const bare = (x: EstimateSide): EstimateSide => ({ ...x, parts: { ...x.parts, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } });
+  return { ...e, low: 0, high: 0, least: bare(e.least), most: bare(e.most) };
 }
 
 export const assistantRow = async (q: Q, id: string): Promise<AssistantRow | undefined> => (await q.select().from(assistant).where(eq(assistant.id, id)).limit(1))[0];

@@ -111,6 +111,7 @@ async function loadView(q: Q, where: ReturnType<typeof eq>) {
     .select({
       n: note,
       authorName: author.displayName,
+      authorPicture: author.pictureId,
       doneByName: doneBy.displayName,
       ref: reference,
     })
@@ -122,10 +123,10 @@ async function loadView(q: Q, where: ReturnType<typeof eq>) {
     .orderBy(asc(note.createdAt), asc(note.id));
   const places = await placesFor(q, rows.map((r) => r.n));
   const names = await documentKeys(q, [...new Set(rows.flatMap((r) => (r.ref?.documentId ? [r.ref.documentId] : [])))]);
-  return rows.map(({ n, authorName, doneByName, ref }) => view(n, ref?.documentId ? { ...ref, refKey: names.get(ref.documentId) ?? '' } : ref, authorName, doneByName, places.get(n.id) ?? emptyPlace()));
+  return rows.map(({ n, authorName, authorPicture, doneByName, ref }) => view(n, ref?.documentId ? { ...ref, refKey: names.get(ref.documentId) ?? '' } : ref, authorName, authorPicture, doneByName, places.get(n.id) ?? emptyPlace()));
 }
 
-function view(n: typeof note.$inferSelect, ref: typeof reference.$inferSelect | null, authorName: string | null, doneByName: string | null, place: Place) {
+function view(n: typeof note.$inferSelect, ref: typeof reference.$inferSelect | null, authorName: string | null, authorPicture: string | null, doneByName: string | null, place: Place) {
   let target: { kind: TargetKind; id: string } | null = null;
   for (const kind of TARGET_KINDS) {
     const id = n[TARGET_COLUMN[kind]];
@@ -142,7 +143,7 @@ function view(n: typeof note.$inferSelect, ref: typeof reference.$inferSelect | 
     refDocumentId: ref?.documentId ?? null,
     heading: ref?.documentId ? n.heading : null,
     authorKind: n.authorKind,
-    author: n.authorUserId ? { id: n.authorUserId, name: authorName ?? '' } : null,
+    author: n.authorUserId ? { id: n.authorUserId, name: authorName ?? '', pictureId: authorPicture } : null,
     doneAt: n.doneAt ? n.doneAt.toISOString() : null,
     doneBy: n.doneByUserId ? { id: n.doneByUserId, name: doneByName ?? '' } : null,
     target,

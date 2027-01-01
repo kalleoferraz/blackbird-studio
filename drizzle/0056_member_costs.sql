@@ -1,0 +1,1 @@
+ALTER TABLE `membership` ADD `costs` enum('hide','wanted','show') DEFAULT 'wanted' NOT NULL;

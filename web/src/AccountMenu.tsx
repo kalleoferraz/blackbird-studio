@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { IntegrationsDialog } from './Integrations.tsx';
 import { envInfo } from './env.ts';
+import { PersonFace } from './PersonFace.tsx';
 import type { Me } from './types.ts';
 import { CopyIcon, copyText } from './copy.tsx';
 import { MenuButton, type MenuItem } from './ui.tsx';
@@ -20,11 +21,11 @@ function envItem(): MenuItem[] {
   return ['sep', { label: { local: 'Local', preview: 'Preview', live: 'Live' }[env], hint: commit ? <span className="copy-hint" title="Copy the commit"><code>{commit.slice(0, 7)}</code><span role="img" aria-label="Copy the commit"><CopyIcon /></span></span> : 'commit unknown', disabled: !commit, onClick: () => { if (commit) void copyText(commit); } }];
 }
 
-/** The signed-in person's name, with a menu: account settings (password), integrations and sign out. */
+/** The signed-in person's name, with a menu: account settings, integrations and sign out. */
 export function AccountMenu({ me, onAccount, onLogout }: { me: Me; onAccount: () => void; onLogout: () => void }) {
   const [integrations, setIntegrations] = useState(false);
   return <>
-    <MenuButton className="acct-btn" title="Account" items={accountItems(onAccount, onLogout, () => setIntegrations(true))}>{me.user.displayName} ▾</MenuButton>
+    <MenuButton className="acct-btn" title="Account" items={accountItems(onAccount, onLogout, () => setIntegrations(true))}><PersonFace name={me.user.displayName} pictureId={me.user.pictureId} /> {me.user.displayName} ▾</MenuButton>
     {integrations && <IntegrationsDialog onClose={() => setIntegrations(false)} />}
   </>;
 }

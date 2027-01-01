@@ -7,6 +7,7 @@ import { asset, character, characterEdition, characterVoice, clip, cue, generati
 import { audioTags, spokenText } from '../voice/generate.js';
 import { voicePrices, projectVoiceSettings } from '../voice/settings.js';
 import { projectOwner } from './owner.js';
+import { costsHidden } from './spending.js';
 import { rateKey, type VoicePrices, type VoiceRates } from '../shared/voice-cost.js';
 import { ACCOUNT_FILTERS, DEFAULT_OUTPUT_FORMAT, DEFAULT_SPEECH_MODEL, OUTPUT_FORMATS, PUBLIC_FILTERS, SPEECH_MODELS, isOutputFormat, type FilterDef } from '../shared/voice.js';
 import { blobStore } from '../storage/blob-store.js';
@@ -505,6 +506,7 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
   app.get('/api/projects/:id/voices/costs', auth, async (request): Promise<{ model: string; rates: VoiceRates; prices: VoicePrices }> => {
     const projectId = checkId((request.params as { id: string }).id);
     await withDb((db) => accessTo(db, request.account!.id, projectId));
+    if (await withDb((db) => costsHidden(db, request.account!.id, projectId))) return { model: (await projectVoiceSettings(projectId)).model, prices: {}, rates: {} };
     const owner = await withDb((db) => projectOwner(db, projectId)); // whose account pays
     const rows = await withDb((db) => db.select({ kind: generation.kind, model: generation.model, sent: generation.textSent, credits: generation.characterCost, info: asset.mediaInfo })
       .from(generation).innerJoin(clip, eq(clip.id, generation.clipId)).innerJoin(asset, eq(asset.id, clip.assetId))

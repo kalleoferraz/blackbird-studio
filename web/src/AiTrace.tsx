@@ -1,4 +1,5 @@
 // What was sent for an answer and what came back, for developing the prompts (not in the live app; the project's owner alone).
+import { useCosts } from './costs.tsx';
 import { Spinner } from './Spinner.tsx';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { InputGuess, OutputCost, TraceView } from '../../src/server/trace.ts';
@@ -50,6 +51,8 @@ function InputJson({ t, text }: { t: TraceView; text: string }) {
   return <pre className="trace-json">{end > 0 && <mark>{text.slice(0, end)}</mark>}{text.slice(end)}</pre>;
 }
 function Sums({ t, side }: { t: TraceView; side: Side }) {
+  const costs = useCosts();
+  if (!costs) return null;
   const money = (x: number | null) => (x === null || !t.currency ? 'no price' : formatMoney(x, t.currency));
   if (side === 'response') {
     const line = (name: string, o: OutputCost, note = '') => <tr><th>{name}</th><td>{count(o.tokens)}{note}</td><td>{money(o.cost)}</td></tr>, r = t.output.reported;

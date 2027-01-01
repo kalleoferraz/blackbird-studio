@@ -1741,3 +1741,20 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 .ai-suggestions > header.hearted { position: relative; padding-right: 26px; } .ai-suggestions > header.hearted > .ai-heart { top: 8px; right: 2.5px; margin: 0; }
 .ai-bubble.hearted { position: relative; } .ai-bubble.hearted > .ai-heart { right: 10.500px; bottom: 10px; } .ai-bubble.hearted > .ai-text > :last-child:not(ul, ol)::after, .ai-bubble.hearted > .ai-text > :last-child > li:last-child::after { content: "\2060"; padding-right: 20px; }
  .ai-bubble .ai-heart button:not(.ai-ref):hover:not(:disabled) { color: var(--text); } .heart-ic.on { color: #e9827b; fill: currentColor; } .menu-check svg.heart-ic.on { color: #e9827b; } @media (hover: none) { .ai-heart button, .ai-suggestions .ai-heart button:not(.ai-ref):not(.ai-fold) { inset: -10px; } }
+
+/* A person's face (not a character's): beside their name, and large in Account settings. */
+.avatar.person { position: relative; border: 1px solid var(--line); background: var(--panel2); vertical-align: middle; }
+.avatar.person.tiny { width: 22px; height: 22px; } .avatar.person.tiny .initials { font-size: .5rem; text-shadow: none; }
+.avatar.person.big { width: 96px; height: 96px; } .avatar.person.big .initials { font-size: 1.8rem; text-shadow: none; }
+.acct-btn .avatar.person { margin: -3px 2px -3px -4px; }
+.acct-face { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; } .acct-face .row { flex-wrap: wrap; }
+.acct-foot { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+.face-stage { position: relative; overflow: hidden; border-radius: 50%; margin: 12px auto; background: var(--panel2); cursor: move; touch-action: none; user-select: none; } .face-stage:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.face-stage img { position: absolute; left: 50%; top: 50%; max-width: none; pointer-events: none; }
+.ai-costs-ever { margin-left: auto; font-variant-numeric: tabular-nums; } .ai-costs label.check { margin: 0; color: var(--text); }
+.ai-team-menu.no-costs { width: min(394px, calc(100vw - 16px)); } .ai-team-menu.no-costs .ai-team-row { grid-template-columns: minmax(0, 1fr) repeat(3, 42px) 60px; }
+/* Who sees prices, in the members list. */
+.cost-view { position: relative; display: inline-flex; color: var(--muted); } .cost-view.show { color: var(--primary); } .cost-view.hide { opacity: .6; }
+.cost-view.hide::after { content: ''; position: absolute; left: -2px; right: -2px; top: 50%; height: 2px; margin-top: -1px; border-radius: 2px; background: var(--danger); transform: rotate(-45deg); }
+.cost-view-fixed { display: inline-flex; padding: 6px 8px; opacity: .55; } .table.members td.mem-costs { white-space: nowrap; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { .members td.mem-costs { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; min-height: 38px; } }

@@ -1,3 +1,4 @@
+import { CostsContext, costsShown } from './costs.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { save } from './offline/outbox.ts';
@@ -784,6 +785,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     <CaptureContext.Provider value={capture.context}>
     <EditionCtx.Provider value={editions.find((e) => e.id === editionNow) ?? null}>
     <PermsContext.Provider value={perms}>
+    <CostsContext.Provider value={costsShown(me, project)}>
     <ContentSink.Provider value={(c) => { if (segmentsRef.current[c.segment.id]) onContent(c, false); else refreshAfterEdit(); }}>
     <LibPlayContext.Provider value={playLib}>
     <NotesContext.Provider value={notesInfo}>
@@ -934,6 +936,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     </NotesContext.Provider>
     </LibPlayContext.Provider>
     </ContentSink.Provider>
+    </CostsContext.Provider>
     </PermsContext.Provider>
     </EditionCtx.Provider>
     </CaptureContext.Provider>

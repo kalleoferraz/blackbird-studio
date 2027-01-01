@@ -1,4 +1,6 @@
 // Right panel, Assistants: the shared threads (Bible, decision log 2026-12-25). Their list, a thread, and starting one.
+import { useCosts } from './costs.tsx';
+import { PersonFace } from './PersonFace.tsx';
 import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { AssistantView } from '../../src/server/assistants.ts';
@@ -29,14 +31,14 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 /** A thread in three rows: its name and when it last changed; its first words; who is in it, and how much was said and suggested. */
 function ThreadCard({ t, assistants, onOpen }: { t: ThreadView; assistants: AssistantView[]; onOpen: () => void }) {
   const online = useOnline(), counts = t.suggestions ?? { open: 0, accepted: 0, rejected: 0 }, there = online || !!keptOf(threadKey(t.id));
-  const spent = (t.each ?? []).reduce((n, x) => ({ input: n.input + x.input, output: n.output + x.output, cost: n.cost + x.cost, currency: x.currency ?? n.currency }), { input: 0, output: 0, cost: 0, currency: null as Currency | null });
+  const costs = useCosts(), spent = (t.each ?? []).reduce((n, x) => ({ input: n.input + x.input, output: n.output + x.output, cost: n.cost + x.cost, currency: x.currency ?? n.currency }), { input: 0, output: 0, cost: 0, currency: null as Currency | null });
   return (
     <article className={'ai-thread' + (t.unread ? ' new' : '') + (t.title && t.opening ? '' : ' bare')} onClick={(e) => { if (there && !(e.target as Element).closest('button')) onOpen(); }}>
       {/* The whole card opens the thread; the names and the counters, with their hints, lie above this button. */}
       <button type="button" className="ai-thread-open" aria-label={`Open ${threadName(t)}`} {...needsOnline(there)} onClick={onOpen} />
       <div className="ai-thread-top"><b>{threadName(t)}</b>{t.unread > 0 && <span className="ai-unread" role="img" aria-label={plural(t.unread, 'unread message')} title={plural(t.unread, 'unread message')}>{t.unread}</span>}<span className="ai-when muted small" title={`Last changed ${formatDateTime(t.updatedAt)}`}>{t.answering ? 'answering…' : ago(t.updatedAt)}</span></div>
       {t.title && t.opening && <div className="ai-thread-text muted small">{t.opening}</div>}
-      {spent.currency && <span className="ai-thread-spent ai-num" title={`${spent.input.toLocaleString('en-US')} tokens read and ${spent.output.toLocaleString('en-US')} written by the assistants, and what they cost`}>{short(spent.input)} / {short(spent.output)} <b>{formatMoney(spent.cost, spent.currency)}</b></span>}
+      {costs && spent.currency && <span className="ai-thread-spent ai-num" title={`${spent.input.toLocaleString('en-US')} tokens read and ${spent.output.toLocaleString('en-US')} written by the assistants, and what they cost`}>{short(spent.input)} / {short(spent.output)} <b>{formatMoney(spent.cost, spent.currency)}</b></span>}
       <div className="ai-thread-names small"><Names all={assistants} chosen={assistants.filter((a) => t.assistantIds.includes(a.id))} leadId={t.leadId} took={(id) => tookIn(t, id)} gray follows onMore={onOpen} /></div>
       <span className="ai-thread-counts"><span className="ai-count" role="img" aria-label={plural(t.messages, 'message')} title={plural(t.messages, 'message')}><ChatCount n={t.messages} /></span>
           {(['open', 'accepted', 'rejected'] as const).map((k) => counts[k] > 0 && <span key={k} className={`ai-count ai-sug-count ${k}`} role="img" aria-label={`${counts[k]} ${k}`} title={`${plural(counts[k], 'suggestion')} ${k}`}><DecisionCount state={k} n={counts[k]} /></span>)}</span>
@@ -81,7 +83,7 @@ export function AllThreads({ threads: all, listKey, projectId, assistants, actio
   }, [text, online]); // eslint-disable-line react-hooks/exhaustive-deps
   const sums = new Map<Currency, number>();
   for (const x of threads.flatMap((t) => t.each ?? [])) if (x.currency) sums.set(x.currency, (sums.get(x.currency) ?? 0) + x.cost);
-  const spent = [...sums];
+  const spent = useCosts() ? [...sums] : [];
   const more = shown < threads.length;
   useEffect(() => {
     if (!more || !end.current) return;
@@ -182,7 +184,7 @@ function useEstimate(url: string, body: object, on: boolean): { /** Why it canno
 export function ThreadPane({ id, aim, models, projectId, meId, story, assistants, onBack, onOpenPart, onChat }: {
   id: string; /** Goes to this message, again with every new `n`. */ aim: (Aim & { n: number }) | null; models: ModelView[]; projectId: string; meId: string; story: Story; assistants: AssistantView[]; onBack: () => void; onOpenPart: OpenPart; onChat: (assistantId: string) => void;
 }) {
-  const ai = useAi();
+  const ai = useAi(), costs = useCosts();
   const [page, setPage] = useState<Page | null>(() => keptOf<Page>(threadKey(id)));
   const [error, setError] = useState('');
   const [gone, setGone] = useState('');
@@ -258,7 +260,7 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
   const number = useMemo(() => ownNumbers(page?.messages ?? []), [page?.messages]);
   if (gone) return <div className="panel-body"><p className="muted">{gone}</p><button type="button" onClick={onBack}>Back</button></div>;
   if (!page) return <div className="panel-body"><Message text={error} onClose={onBack} />{!online ? <><OfflineNote /><p className="muted small">This thread was not loaded before.</p><button type="button" onClick={onBack}>Back</button></> : !error && <Spinner />}</div>;
-  const t = page.thread, lead = assistants.find((a) => a.id === t.leadId), spent = spentOn(page.messages), from = t.from;
+  const t = page.thread, lead = assistants.find((a) => a.id === t.leadId), spent = costs && spentOn(page.messages), from = t.from;
   const canStop = (m: MessageView) => page.canRemoveAll || page.canSetUp || page.messages.find((x) => x.id === m.promptId)?.userId === meId;
   /** Shown at once; the server's word follows. */
   const praise = (m: MessageView, on: boolean) => { setPage((p) => p && { ...p, messages: p.messages.map((x) => (x.id === m.id ? { ...x, wellDone: on && { by: meId } } : x)) }); void act(async () => { try { await api('POST', `/api/ai-messages/${m.id}/well-done`, { on }); } catch (e) { take(await api<Page>('GET', url)); throw e; } }); };
@@ -296,7 +298,7 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
               onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               <div className="ai-by small">
                 {picked && <input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" />}
-                {known && !picked ? <AgentName a={known} messages={page.messages} /> : <>{bot && <Dot colour={bot.colour} />}<b style={bot && { color: bot.colour }}>{who}</b></>}{m.asLead && <LeadIcon />}<span className="muted" title={formatDateTime(m.movedAt ?? m.at)}>{ago(m.movedAt ?? m.at)}</span>
+                {known && !picked ? <AgentName a={known} messages={page.messages} /> : <>{bot ? <Dot colour={bot.colour} /> : m.userId && page.people[m.userId] && <PersonFace name={page.people[m.userId]!} pictureId={page.faces[m.userId]} />}<b style={bot && { color: bot.colour }}>{who}</b></>}{m.asLead && <LeadIcon />}<span className="muted" title={formatDateTime(m.movedAt ?? m.at)}>{ago(m.movedAt ?? m.at)}</span>
                 {!picked && !pending(m) && (canPraise(m) || canRemove(m)) && <MenuButton className="more show" title="Message" items={[
                   ...(canPraise(m) ? [{ label: 'Well done', icon: <HeartIcon on={!!m.wellDone} />, disabled: !online, onClick: () => praise(m, !m.wellDone) } as MenuItem] : []),
                   ...(canPraise(m) && canRemove(m) ? ['sep' as const] : []),

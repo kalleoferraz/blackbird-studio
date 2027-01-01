@@ -1,4 +1,5 @@
 // The tree in which one chooses what is read in a thread or a private chat (Bible, decision log 2026-12-26).
+import { useCosts } from './costs.tsx';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { choiceTokens, marksOf, toggle, type Choice, type TreeNode } from '../../src/shared/contextTree.ts';
 import { formatMoney, type Price } from '../../src/shared/llm.ts';
@@ -13,11 +14,12 @@ const tokens = (n: number) => (n < 1000 ? String(Math.round(n)) : n < 100_000 ? 
 const sep = (query: string) => (query ? `${query}&` : '?');
 
 /** Choosing what the assistants of a talk read, with its size and price. */
-export function ContextPicker({ projectId, value, onChange, prices, own }: {
+export function ContextPicker({ projectId, value, onChange, prices: known, own }: {
   projectId: string; value: Choice; onChange: (c: Choice) => void;
   /** Those of the models that will read it, when known (only the owner has them). */ prices: Price[];
   /** The length of the prompts that come on top. */ own: number;
 }) {
+  const prices = useCosts() ? known : [];
   const [sizes, setSizes] = useState<ContextSizes | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string[]>([]);

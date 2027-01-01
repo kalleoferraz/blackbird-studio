@@ -10,6 +10,7 @@ import { accessTo, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
 import { flagOf } from './edition-routes.js';
 import { editionsOf, resolveEdition } from './editions.js';
+import { costsHidden } from './spending.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
 import { languageProfile } from '../shared/languages.js';
 import type { Price } from '../shared/llm.js';
@@ -29,7 +30,7 @@ const PROMPT_MAX = MAX_ASSISTANT_PROMPT;
 export type AssistantRow = typeof assistant.$inferSelect;
 export interface AssistantView {
   id: string; nickname: string; colour: string;
-  model: { id: string; name: string; provider: string; /** Its list price, which everyone may see. */ price: Price | null } | null;
+  model: { id: string; name: string; provider: string; /** Its list price; null also where the project hides prices from the reader. */ price: Price | null } | null;
   /** Why it cannot answer now; null when it can. */
   problem: string | null;
   /** Only for the project's owner. */
@@ -60,13 +61,13 @@ export function readiness(a: Pick<AssistantRow, 'modelId'>, models: ModelView[],
   return { model: known, problem: `${known.name} is not available: the project's owner sets the key and the models in Integrations.` };
 }
 
-export async function assistantsOf(q: Q, projectId: string, forOwner: boolean): Promise<AssistantView[]> {
+export async function assistantsOf(q: Q, projectId: string, forOwner: boolean, hideCosts: boolean): Promise<AssistantView[]> {
   const rows = await q.select().from(assistant).where(and(eq(assistant.projectId, projectId), isNull(assistant.removedAt))).orderBy(asc(assistant.createdAt), asc(assistant.id));
   if (!rows.length) return [];
   const all = await listModels(q), usable = await projectModels(q, projectId);
   return rows.map((a) => {
     const { model, problem } = readiness(a, usable, all);
-    return { id: a.id, nickname: a.nickname, colour: a.colour, model: model && { id: model.id, name: model.name, provider: model.provider, price: model.price }, problem, ...(forOwner ? { prompt: a.prompt } : {}) };
+    return { id: a.id, nickname: a.nickname, colour: a.colour, model: model && { id: model.id, name: model.name, provider: model.provider, price: hideCosts ? null : model.price }, problem, ...(forOwner ? { prompt: a.prompt } : {}) };
   });
 }
 
@@ -94,7 +95,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
   /** The overview: the assistants, and for the owner their settings, the models to choose from and the shared prompts. */
   const overview = (userId: string, projectId: string) => withDb(async (db) => {
     const owner = (await projectOwner(db, projectId)) === userId;
-    const assistants = await assistantsOf(db, projectId, owner);
+    const assistants = await assistantsOf(db, projectId, owner, await costsHidden(db, userId, projectId));
     if (!owner) return { owner, assistants };
     const row = (await db.select({ p: project.aiPrompt }).from(project).where(eq(project.id, projectId)).limit(1))[0];
     // Their other projects that have assistants, to take them over from.

@@ -5,10 +5,14 @@ import { go } from './App.tsx';
 import { TYPES } from './Projects.tsx';
 import type { Character, Edition, Language, Me, Member, ProjectCard } from './types.ts';
 import { MiniFace } from './characterArt.tsx';
-import { QuillIcon } from './icons.tsx';
+import { COST_VIEWS, type CostView } from '../../src/shared/costs.ts';
+import { costsShown } from './costs.tsx';
+import { CostsIcon, QuillIcon } from './icons.tsx';
 import { chooseEdition } from './edition.ts';
 import { ago, formatBytes } from './format.ts';
 import { BlackbirdIcon } from './Brand.tsx';
+import { ProjectCostsCard } from './AiUsage.tsx';
+import { PersonFace } from './PersonFace.tsx';
 import { AccountMenu } from './AccountMenu.tsx';
 import { Confirm, Dialog, MenuButton, errorText, Message } from './ui.tsx';
 import { RestoreLibrary } from './RestoreLibrary.tsx';
@@ -42,6 +46,10 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
     } catch (e: any) { setError(e.status === 404 ? 'This project does not exist, or you are not a member.' : errorText(e)); }
   }, [projectId]);
   useEffect(() => { void load(); void api<{ languages: Language[] }>('GET', '/api/languages').then((r) => setLangs(r.languages)); }, [load]);
+
+  // A new name, email or picture of one's own shows in the members list at once.
+  const own = `${me.user.displayName} ${me.user.email} ${me.user.pictureId}`, shownOwn = useRef(own);
+  useEffect(() => { if (shownOwn.current !== own) { shownOwn.current = own; void load(); } }, [own, load]);
 
   const patch = async (body: object) => { try { setP(await api<ProjectCard>('PATCH', `/api/projects/${projectId}`, body)); setError(''); } catch (e) { setError(errorText(e)); } };
   const exportProject = async () => {
@@ -80,7 +88,8 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
       {editions.filter((e) => e.myRole === 'translator').map((e) => <WorkPanel key={e.id} projectId={p.id} edition={e} mode="translate" />)}
       {editions.some((e) => e.myRole === 'voice_actor') && <section className="card"><h2>To record</h2>
         {editions.filter((e) => e.myRole === 'voice_actor').map((e) => <WorkPanel key={'r' + e.id} projectId={p.id} edition={e} mode="record" embedded />)}</section>}
-      {(author || p.permissions.includes('members.view')) && <MembersPanel projectId={p.id} members={members} me={me} author={author} editions={editions} onChange={load} setError={setError} />}
+      {(author || p.permissions.includes('members.view')) && <MembersPanel projectId={p.id} members={members} me={me} author={author} staff={author || p.memberRole === 'editor'} editions={editions} onChange={load} setError={setError} />}
+      {costsShown(me, p) && members.some((m) => m.owner && m.userId === me.user.id) && <ProjectCostsCard projectId={p.id} />}
       <OfflinePanel projectId={p.id} setError={setError} />
       {author && <section className="card"><h2>Manage Project</h2>
         <div className="manage-actions">
@@ -172,8 +181,18 @@ function EditableText({ value, onSave, className, placeholder, disabled }: { val
 
 const ROLE_LABEL: Record<string, string> = { author: 'Author', editor: 'Editor', voice_actor: 'Voice actor', translator: 'Translator', reviewer: 'Reviewer', reader: 'Viewer', viewer: 'Viewer' };
 
-function MembersPanel({ projectId, members, me, author, editions, onChange, setError }: {
-  projectId: string; members: Member[]; me: Me; author: boolean; editions: Edition[]; onChange: () => void; setError: (s: string) => void;
+const COST_LABEL: Record<CostView, string> = { hide: 'Hide', wanted: 'Show if wanted', show: 'Show' };
+const COST_HINT: Record<CostView, string> = { hide: 'never sees prices here', wanted: 'sees prices here if they chose to in Account settings', show: 'always sees prices here' };
+/** Whether a member sees prices: a coin that is struck through, outlined or full. Its menu changes it. */
+function CostViewButton({ member, self, onPick }: { member: Member; self: boolean; onPick: (v: CostView) => void }) {
+  const now = member.costs, title = member.owner ? `${self ? 'You pay' : `${member.name} pays`}, so this is ${self ? 'your' : 'their'} own choice, in Account settings` : `${member.name} ${COST_HINT[now]}`;
+  const icon = <span className={`cost-view ${now}`}><CostsIcon /></span>;
+  if (member.owner || self) return <span className="cost-view-fixed" role="img" title={member.owner ? title : `${title}. Another author or editor sets this`} aria-label={title}>{icon}</span>;
+  return <MenuButton className="icon-btn" title={title} items={[{ heading: 'Prices and costs' }, ...COST_VIEWS.map((v) => ({ label: COST_LABEL[v], checked: v === now, onClick: () => { if (v !== now) onPick(v); } }))]}>{icon}</MenuButton>;
+}
+
+function MembersPanel({ projectId, members, me, author, staff, editions, onChange, setError }: {
+  projectId: string; members: Member[]; me: Me; author: boolean; /** Authors and editors. */ staff: boolean; editions: Edition[]; onChange: () => void; setError: (s: string) => void;
 }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState<{ id: string; name: string; email: string }[]>([]);
@@ -204,7 +223,7 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
     <section className="card">
       <h2>Members</h2>
       <table className="table members">
-        <thead><tr><th>Name</th><th>Email</th>{editions.map((ed) => <th key={ed.id} title={ed.title}>{ed.flag} {ed.languageLabel} · {ed.title}</th>)}<th /></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th>{editions.map((ed) => <th key={ed.id} title={ed.title}>{ed.flag} {ed.languageLabel} · {ed.title}</th>)}{staff && <th className="mem-costs">Prices</th>}<th /></tr></thead>
         <tbody>{members.map((m) => {
           const put = (role: string, edition?: string) => run(() => api('PUT', `/api/projects/${projectId}/members/${m.userId}`, { role, ...(edition ? { edition } : {}) }));
           const isAuthor = m.role === 'author';
@@ -212,7 +231,7 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
           const iOwn = members.some((x) => x.owner && x.userId === me.user.id);
           return (
         <tr key={m.userId}>
-          <td className="mem-name">{m.name}{m.userId === me.user.id && ' (you)'}{m.owner && <span className="muted small" title="The project works with this person's ElevenLabs and GitHub accounts"> · Owner</span>}</td><td className="mem-email muted">{m.email}</td>
+          <td className="mem-name"><PersonFace name={m.name} pictureId={m.pictureId} /> {m.name}{m.userId === me.user.id && ' (you)'}{m.owner && <span className="muted small" title="The project works with this person's ElevenLabs and GitHub accounts"> · Owner</span>}</td><td className="mem-email muted">{m.email}</td>
           {editions.map((ed) => {
             const here = (m.editions ?? []).find((x) => x.editionId === ed.id);
             const mine = isAuthor ? 'author' : here?.role;
@@ -240,6 +259,7 @@ function MembersPanel({ projectId, members, me, author, editions, onChange, setE
               </select>
               {mine === 'voice_actor' && <button className="linklike member-faces" title="Change the characters" onClick={pickVoices}><span className="mem-chars">Characters</span>{faces?.length ? faces : 'Pick characters'}</button>}</td>;
           })}
+          {staff && <td className="mem-costs"><span className="mem-chars">Prices</span><CostViewButton member={m} self={m.userId === me.user.id} onPick={(costs) => void run(() => api('PUT', `/api/projects/${projectId}/members/${m.userId}/costs`, { costs }))} /></td>}
           <td className="mem-leave">{iOwn && isAuthor && !m.owner && <button onClick={() => setAsking({ title: 'Make owner', confirmLabel: 'Make owner',
             go: () => run(() => api('PUT', `/api/projects/${projectId}/owner`, { userId: m.userId })),
             message: `From then on the project works with ${m.name}'s ElevenLabs and GitHub accounts instead of yours, and only ${m.name} can hand it over again. Voices that exist only in your ElevenLabs account stop working here.` })}>Make owner</button>}

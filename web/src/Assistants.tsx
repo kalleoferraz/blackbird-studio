@@ -1,5 +1,6 @@
 // Right panel, Assistants (Bible, decision log 2026-12-25): the project's AI assistants, their settings for the owner, and
 // the private chat each person has with each of them.
+import { useCosts } from './costs.tsx';
 import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Choice } from '../../src/shared/contextTree.ts';
@@ -44,7 +45,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const [teamWanted, setTeamWanted] = useState(false); // the assistants' menu opens again after one was added or copied
   const [seed, setSeed] = useState<ThreadSeed | null>(null);
   const [aim, setAim] = useState<(Aim & { n: number; threadId: string }) | null>(null);
-  const ai = useAi();
+  const ai = useAi(), costs = useCosts();
   const url = `/api/projects/${projectId}/assistants`;
   const load = useCallback(async () => { if (!isOnline()) return; try { setView(await api<Overview>('GET', url + editionParam(projectId))); } catch (e) { if (isOnline()) setError(errorText(e)); } }, [url, projectId]);
   useEffect(() => {
@@ -89,7 +90,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
         <select value="" {...needsOnline(online)} onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>;
   if (view && (view.assistants.length || ai.threads.length)) {
     return <><AllThreads key={listKey} listKey={listKey} threads={ai.threads} projectId={projectId} assistants={view.assistants} notice={<>{problem}{integrations}{takeOver}</>} onOpen={openThread} onNew={(assistantIds) => setSeed({ about: '', assistantIds })}
-      teamWanted={teamWanted} onTeamShown={() => setTeamWanted(false)} actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { owner: { onDuplicate: (a) => void duplicate(a), onSettings: setDialog, onRemove: setRemoving }, onPrompts: () => setDialog('prompts'), onCosts: () => setDialog('usage'), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
+      teamWanted={teamWanted} onTeamShown={() => setTeamWanted(false)} actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { owner: { onDuplicate: (a) => void duplicate(a), onSettings: setDialog, onRemove: setRemoving }, onPrompts: () => setDialog('prompts'), ...(costs && { onCosts: () => setDialog('usage') }), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
   }
   // Neither assistants nor threads: how to begin.
   return (
@@ -99,7 +100,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       {!view && !error && online && <Spinner />}
       {view?.owner && <div className="ai-actions"><h3>Assistants</h3>
         <RoundButton title="Prompts for all assistants" off={!online} onClick={() => setDialog('prompts')}><PromptsIcon /></RoundButton>
-        <RoundButton title="AI costs and monthly limit" off={!online} onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>
+        {costs && <RoundButton title="AI costs and monthly limit" off={!online} onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>}
         {!noModels && <button type="button" className="primary" {...needsOnline(online)} onClick={() => setDialog('new')}>New assistant</button>}</div>}
       {view && !noModels && <p className="muted">{view.owner ? 'No assistants yet. An assistant has a nickname, a model and what you tell it to be.' : 'This project has no assistants yet. Its owner sets them up.'}</p>}
       {integrations}
@@ -258,7 +259,7 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
     if (await act(() => api('POST', url, { text: t, context, focusCueId: withCue && cueId ? cueId : undefined, ...edition() }))) setText('');
     setSending('');
   };
-  const spent = spentOn(data?.messages ?? []), number = ownNumbers(data?.messages ?? []);
+  const costs = useCosts(), spent = costs && spentOn(data?.messages ?? []), number = ownNumbers(data?.messages ?? []);
   const items = [...(data?.messages ?? []).map((m) => ({ ...m, event: false as const })), ...(data?.threads ?? []).map((t) => ({ ...t, event: true as const }))].sort((a, b) => a.at.localeCompare(b.at));
   return (
     <div className="ai-chat" style={{ '--c': assistant.colour } as CSSProperties}>
