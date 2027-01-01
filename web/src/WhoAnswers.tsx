@@ -1,5 +1,5 @@
 // Above the message field of a thread: who answers. The first names of those chosen, as many as there is room for, and a menu to choose.
-import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { ThreadShare, ThreadView } from '../../src/server/threads.ts';
@@ -12,7 +12,7 @@ import { Menu } from './ui.tsx';
 
 const LEAST = 44; // px: a last name with less room than this is counted instead of cut
 /** First names; two who share one keep their whole name. */
-function firstNames(all: AssistantView[]): string[] {
+export function firstNames(all: AssistantView[]): string[] {
   const first = all.map((a) => a.nickname.trim().split(/\s+/)[0]!);
   return all.map((a, i) => (first.filter((x) => x.toLocaleLowerCase() === first[i]!.toLocaleLowerCase()).length > 1 ? a.nickname : first[i]!));
 }
@@ -95,42 +95,6 @@ export function Names({ chosen, leadId, took, gray, follows = false, onMore, non
       <div ref={ruler} className="ai-who-ruler" aria-hidden="true">{names.map((n, i) => <span key={chosen[i]!.id} className="ai-who-one">{n}{i < names.length - 1 && ','}</span>)}<span className="ai-who-more">+ {chosen.length} assistants</span></div>
     </div>
     {seen && balloon(<Summary a={seen} lead={seen.id === leadId} took={took(seen.id)} onClose={shut} />, 'ai-who-pop')}</>;
-}
-
-/** Whose threads are shown (`only`: these; null for all): a menu, a full circle before those chosen, an empty one before the others. */
-export function FilterAssistants({ assistants, only, onChange }: { assistants: AssistantView[]; only: string[] | null; onChange: (only: string[] | null) => void }) {
-  const [menu, setMenu] = useState<HTMLElement | null>(null), chosen = (id: string) => !only || only.includes(id);
-  const flip = (id: string) => { const next = assistants.map((a) => a.id).filter((x) => (x === id) !== chosen(x)); onChange(next.length === assistants.length ? null : next); };
-  return <>
-    <button type="button" title="Choose whose threads are shown" aria-label="Choose whose threads are shown" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => { const el = e.currentTarget; setMenu((was) => (was ? null : el)); }}><ChooseIcon /></button>
-    {menu && <Menu anchor={menu} items={[]} className="ai-who-menu ai-filter-menu" onClose={() => setMenu(null)}>
-      <button type="button" className="menu-item" role="menuitem" onClick={() => onChange(only ? null : [])}>{only ? 'Select all' : 'Deselect all'}</button><div className="menu-sep" />
-      {assistants.map((a) => <button key={a.id} type="button" className="menu-item" role="menuitemcheckbox" aria-checked={chosen(a.id)} onClick={() => flip(a.id)}><Circle colour={a.colour} full={chosen(a.id)} /><span style={{ color: a.colour }}>{a.nickname}</span></button>)}</Menu>}</>;
-}
-const Circle = ({ colour, full = true }: { colour: string; full?: boolean }) => <span className="ai-circle" style={{ borderColor: colour, background: full ? colour : undefined }} aria-hidden="true" />;
-
-/** Assistants as circles in one line, at the right of the room there is, then +N for those without room; pointing at one, or a click, shows its name and model. */
-export function Circles({ assistants }: { assistants: AssistantView[] }) {
-  const [seen, setSeen] = useState<AssistantView[]>([]), { trigger, balloon, pin, shut, pinned } = usePriceBalloon();
-  const box = useRef<HTMLDivElement>(null), ruler = useRef<HTMLSpanElement>(null), n = assistants.length, [k, setK] = useState(n);
-  useLayoutEffect(() => {
-    const fit = () => {
-      const room = box.current!.clientWidth, [one, more] = [...ruler.current!.children].map((x) => x.getBoundingClientRect().width) as [number, number];
-      setK(n * one <= room ? n : Math.max(0, Math.floor((room - more) / one)));
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(box.current!); watch.observe(ruler.current!);
-    return () => watch.disconnect();
-  }, [n]);
-  const shown = assistants.slice(0, k), rest = assistants.slice(k);
-  const on = (who: AssistantView[]) => ({ type: 'button' as const, 'aria-label': who.map((a) => `${a.nickname}, ${a.model?.name ?? 'no model'}`).join('; '),
-    onPointerEnter: (e: PointerEvent<HTMLElement>) => { if (e.pointerType === 'mouse' && !pinned.current) { setSeen(who); trigger.onPointerEnter(e); } }, onPointerLeave: trigger.onPointerLeave,
-    onFocus: (e: FocusEvent<HTMLElement>) => { if (e.currentTarget.matches(':focus-visible')) { setSeen(who); trigger.onFocus(e); } }, onBlur: shut,
-    onClick: (e: MouseEvent<HTMLElement>) => { if (pinned.current && seen[0]?.id === who[0]!.id) shut(); else { setSeen(who); pin(e); } } });
-  return <><div ref={box} className="ai-circles">{shown.map((a) => <button key={a.id} {...on([a])}><Circle colour={a.colour} /></button>)}{rest.length > 0 && <button className="ai-circles-more" {...on(rest)}>+{rest.length}</button>}
-    <span ref={ruler} className="ai-circles-ruler" aria-hidden="true"><i /><span className="ai-circles-more">+{n}</span></span></div>
-    {seen.length > 0 && balloon(seen.map((a) => <div key={a.id} className="ai-circles-one"><b style={{ color: a.colour }}>{a.nickname}</b><div className="ai-who-model">{a.model?.name ?? 'No model'}</div></div>))}</>;
 }
 
 export function WhoAnswers({ assistants, team, leadId, to, messages, onFlip, children }: { assistants: AssistantView[]; team: string[]; leadId: string | null; to: string[]; messages: MessageView[]; onFlip: (id: string) => void; /** At the end of the row. */ children?: ReactNode }) {

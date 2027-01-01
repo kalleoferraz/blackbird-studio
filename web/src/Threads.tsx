@@ -1,6 +1,6 @@
 // Right panel, Assistants: the shared threads (Bible, decision log 2026-12-25). Their list, a thread, and starting one.
 import { Spinner } from './Spinner.tsx';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { ThreadEstimate, ThreadPage as Page, ThreadView } from '../../src/server/threads.ts';
@@ -12,7 +12,8 @@ import { ChatCount, DecisionCount, HeartIcon, SearchIcon } from './icons.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import { ownNumbers } from '../../src/shared/suggestions.ts';
 import { formatMoney, type Currency } from '../../src/shared/llm.ts';
-import { AgentName, Circles, FilterAssistants, Names, WhoAnswers, tookIn } from './WhoAnswers.tsx';
+import { TeamMenu, type TeamActions } from './TeamMenu.tsx';
+import { AgentName, Names, WhoAnswers, tookIn } from './WhoAnswers.tsx';
 import { ThreadMark, threadName, useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
@@ -44,20 +45,22 @@ function ThreadCard({ t, assistants, onOpen }: { t: ThreadView; assistants: Assi
 export const ThreadCards = ({ threads, assistants, onOpen }: { threads: ThreadView[]; assistants: AssistantView[]; onOpen: (id: string) => void }) => <>{threads.map((t) => <ThreadCard key={t.id} t={t} assistants={assistants} onOpen={() => onOpen(t.id)} />)}</>;
 
 const STEP = 20, PAUSE = 2000; // ms without typing after which the search starts by itself
-/** How each list was left, to find it so again after a visit to a thread. `only`: these assistants, null for all; `found`: what the search for `words` gave. */
+/** How the list was left, to find it so again after a visit to a thread. `only`: these assistants, null for all; `found`: what the search for `words` gave. */
 interface Left { shown: number; top: number; only: string[] | null; text: string; found: { words: string; ids: string[] } | null }
 const places = new Map<string, Left>();
-/** All threads: more of them as one scrolls down; those of some assistants, or with some words. */
-export function AllThreads({ threads: all, of, listKey, projectId, assistants, onOpen, onHome, onNew }: { threads: ThreadView[]; /** At first only this one's. */ of?: string; listKey: string; projectId: string; assistants: AssistantView[]; onOpen: (id: string) => void; onHome: () => void; onNew: (assistantIds?: string[]) => void }) {
+/** The panel's first page: all threads, more of them as one scrolls down; those of some assistants, or with some words. */
+export function AllThreads({ threads: all, listKey, projectId, assistants, actions, notice, onOpen, onNew }: { threads: ThreadView[]; listKey: string; projectId: string; assistants: AssistantView[]; actions: TeamActions; /** Above the threads. */ notice?: ReactNode; onOpen: (id: string) => void; onNew: (assistantIds?: string[]) => void }) {
   const online = useOnline(), box = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), asked = useRef(0), sought = useRef('');
   const [was] = useState(() => places.get(listKey)), top = useRef(was?.top ?? 0);
-  const [shown, setShown] = useState(was?.shown ?? STEP), [picked, setPicked] = useState(was ? was.only : of ? [of] : null);
+  const [shown, setShown] = useState(was?.shown ?? STEP), [picked, setPicked] = useState(was?.only ?? null);
   const [text, setText] = useState(was?.text ?? ''), [found, setFound] = useState(was?.found ?? null), [busy, setBusy] = useState(false), [typing, setTyping] = useState(false), [error, setError] = useState('');
   useLayoutEffect(() => { if (box.current) box.current.scrollTop = top.current; }, []);
   // One that was removed since is no longer chosen.
-  const only = picked && picked.filter((id) => assistants.some((a) => a.id === id)), one = only?.length === 1 ? assistants.find((a) => a.id === only[0]) : undefined;
+  const only = picked && picked.filter((id) => assistants.some((a) => a.id === id));
   const threads = all.filter((t) => (!only || t.assistantIds.some((id) => only.includes(id))) && (!found || found.ids.includes(t.id)));
-  const leave = () => places.set(listKey, { shown, top: top.current, only: picked, text, found });
+  const left = useRef<Omit<Left, 'top'>>(null!);
+  left.current = { shown, only: picked, text, found };
+  useEffect(() => () => { places.set(listKey, { ...left.current, top: top.current }); }, [listKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = () => { setShown(STEP); top.current = 0; if (box.current) box.current.scrollTop = 0; };
   const choose = (next: string[] | null) => { setPicked(next); again(); };
   const search = async () => {
@@ -76,6 +79,9 @@ export function AllThreads({ threads: all, of, listKey, projectId, assistants, o
     const t = window.setTimeout(() => { if (sought.current !== text.trim()) void search(); else setTyping(false); }, PAUSE);
     return () => window.clearTimeout(t);
   }, [text, online]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sums = new Map<Currency, number>();
+  for (const x of threads.flatMap((t) => t.each ?? [])) if (x.currency) sums.set(x.currency, (sums.get(x.currency) ?? 0) + x.cost);
+  const spent = [...sums];
   const more = shown < threads.length;
   useEffect(() => {
     if (!more || !end.current) return;
@@ -86,22 +92,21 @@ export function AllThreads({ threads: all, of, listKey, projectId, assistants, o
   return (
     <div className="ai-chat">
       <header className="ai-all-head">
-        <button type="button" className="linklike" aria-label="Return to assistants' home" title="Return to assistants' home" onClick={() => { places.delete(listKey); onHome(); }}>←</button>
-        <div className="ai-row-name"><b>Threads{one && <> with <span style={{ color: one.colour }}>{one.nickname}</span></>} <span className="muted small ai-all-count">{threads.length}</span></b>
-          {one && <span className="small"><button type="button" className="linklike small" onClick={() => choose(null)}>Show all</button></span>}</div>
-        <Circles assistants={assistants.filter((a) => !only || only.includes(a.id))} />
-        <button type="button" className="primary" {...needsOnline(online)} aria-label="New thread" onClick={() => onNew(only?.length ? only : undefined)}>New</button>
+        <TeamMenu assistants={assistants} only={only} onChange={choose} actions={actions} />
       </header>
       <form className="ai-search" role="search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <FilterAssistants assistants={assistants} only={only} onChange={choose} />
-        <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder="Search threads" aria-label="Search threads" title="Finds threads with all these words, in any order, also parts of words" onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />
+        <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder="Search in threads" aria-label="Search in threads" title="Finds threads with all these words, in any order, also parts of words" onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />
         <button className="ai-search-go" aria-label="Search" aria-busy={busy || typing} {...(online ? { title: 'Search (Enter)' } : {})} {...needsOnline(online)}>{online && (busy || typing) ? <span className="encoding-spinner" aria-hidden /> : <SearchIcon />}</button>
       </form>
+      <div className="ai-all-sub"><b>Threads</b><span className="muted small ai-all-count">{threads.length}</span>
+        {spent.length > 0 && <span className="ai-all-spent" title="What the assistants cost in these threads"><span>Spent:</span> <b>{spent.map(([currency, cost]) => formatMoney(cost, currency)).join(' + ')}</b></span>}
+        <button type="button" className="primary" {...needsOnline(online)} onClick={() => onNew(only?.length ? only : undefined)}>New Thread</button></div>
       <OfflineNote />
       <Message text={error} onClose={() => setError('')} />
       <div ref={box} className={'ai-list ai-all' + (busy ? ' busy' : '')} onScroll={(e) => { top.current = e.currentTarget.scrollTop; }}>
-        {!threads.length && <p className="muted small">{only && !only.length ? 'No assistant is chosen.' : found ? `Nothing found for "${found.words}".` : 'None yet.'}</p>}
-        <ThreadCards threads={threads.slice(0, shown)} assistants={assistants} onOpen={(id) => { leave(); onOpen(id); }} />
+        {notice}
+        {!threads.length && <p className="muted small">{only && !only.length ? 'No assistant is chosen.' : found ? `Nothing found for "${found.words}".` : all.length ? 'None with these assistants.' : 'None yet. In a thread, everyone who may use the assistants talks with one or more of them. You can also start one from a cue, a scene, a note or the messages of a private chat.'}</p>}
+        <ThreadCards threads={threads.slice(0, shown)} assistants={assistants} onOpen={onOpen} />
         {more && <div ref={end} className="ai-more" />}
       </div>
     </div>);

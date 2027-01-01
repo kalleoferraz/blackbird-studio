@@ -39,8 +39,6 @@ export const FolderIcon = () => (
 const Line = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
 /** A closed lock: a private chat. */
 export const LockIcon = () => <Line><rect x="5" y="11" width="14" height="9.500" rx="2" /><path d="M8 11V7.500a4 4 0 0 1 8 0V11M12 15v2" /></Line>;
-/** Two speech balloons: threads. */
-export const ThreadsIcon = () => <Line><path d="M4.500 4h9A1.500 1.500 0 0 1 15 5.500v5a1.500 1.500 0 0 1-1.500 1.500H8l-3 2.700V12h-.5A1.500 1.500 0 0 1 3 10.500v-5A1.500 1.500 0 0 1 4.500 4z" /><path d="M18.200 9h1.300a1.500 1.500 0 0 1 1.500 1.500v5a1.500 1.500 0 0 1-1.500 1.500H19v3l-3.200-3h-4.300a1.500 1.500 0 0 1-1.300-.8" /></Line>;
 /** A pencil: edit. */
 export const PencilIcon = () => <Line><path d="M4 20l1-4.200L16.300 4.500a1.700 1.700 0 0 1 2.400 0l.8.8a1.700 1.700 0 0 1 0 2.400L8.200 19zM14.500 6.300l3.200 3.200" /></Line>;
 /** Choosing among several: a list with two of its lines checked. */
