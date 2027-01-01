@@ -189,7 +189,11 @@ describe('shared threads', () => {
     assert.equal(since.at, answer.at);
     assert.equal((await put('ann', answer.id, true)).status, 200);
     assert.ok(Object.keys((await open('rui', id)).people).includes((await open('rui', id)).messages.find((m: any) => m.id === answer.id).wellDone.by), 'also of one who never wrote here');
+    const share = async () => { const x = (await threads('rui')).body.threads.find((t: any) => t.id === id).each.find((y: any) => y.assistantId === answer.assistantId); return [x.liked, x.answers]; };
+    const answers = (await open('rui', id)).messages.filter((m: any) => m.assistantId === answer.assistantId && m.state === 'done' && !m.removed && !m.movedAt).length;
+    assert.deepEqual(await share(), [1, answers]);
     assert.equal((await put('rui', answer.id, false)).status, 200, 'anyone takes it back');
+    assert.deepEqual(await share(), [0, answers]);
     assert.equal((await open('eva', id)).messages.find((m: any) => m.id === answer.id).wellDone, false);
   });
 

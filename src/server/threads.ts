@@ -33,7 +33,7 @@ export interface CueChange { /** The cue's code, the end of its ID. */ code: str
   /** Who accepted or rejected it ('you' for whoever asks), when, and why it was rejected. */ decided: { by: string | null; at: string; why: string | null } | null }
 /** Where a cue without suggestions was last spoken of: a message naming it, one written while looking at it, or only a thread about it. */
 export interface CueMention { threadId: string; messageId: string | null; how: 'named' | 'seen' | 'about'; by: string | null; at: string }
-export interface ThreadShare { assistantId: string; input: number; cached: number; output: number; cost: number; currency: Currency | null; made: number; accepted: number; rejected: number }
+export interface ThreadShare { assistantId: string; input: number; cached: number; output: number; cost: number; currency: Currency | null; /** Finished answers, and how many of them were well done. */ answers: number; liked: number; made: number; accepted: number; rejected: number }
 export interface ThreadView {
   id: string; title: string | null; prompt: string | null; leadId: string | null; assistantIds: string[]; cueIds: string[]; noteId: string | null;
   /** What its assistants read unless a prompt says otherwise. */
@@ -80,14 +80,15 @@ export function registerThreadRoutes(app: FastifyInstance): void {
     const cues = await q.select().from(aiThreadCue).where(inArray(aiThreadCue.threadId, ids));
     const read = new Map((await q.select().from(aiThreadRead).where(and(inArray(aiThreadRead.threadId, ids), eq(aiThreadRead.userId, userId)))).map((r) => [r.threadId, r.readAt]));
     // Finished messages only: an answer counts as new when it is there to be read.
-    const all = await q.select({ t: aiMessage.threadId, u: aiMessage.userId, state: aiMessage.state, at: aiMessage.updatedAt, made: aiMessage.createdAt, removed: aiMessage.removedAt, text: sql<string>`LEFT(${aiMessage.text}, 240)` }).from(aiMessage).where(inArray(aiMessage.threadId, ids)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));
+    const all = await q.select({ t: aiMessage.threadId, u: aiMessage.userId, a: aiMessage.assistantId, liked: aiMessage.wellDone, moved: aiMessage.movedAt, state: aiMessage.state, at: aiMessage.updatedAt, made: aiMessage.createdAt, removed: aiMessage.removedAt, text: sql<string>`LEFT(${aiMessage.text}, 240)` }).from(aiMessage).where(inArray(aiMessage.threadId, ids)).orderBy(asc(aiMessage.createdAt), asc(aiMessage.id));
     const said = await q.select({ t: aiMessage.threadId, a: aiMessage.assistantId, s: aiMessage.suggestions }).from(aiMessage).where(and(inArray(aiMessage.threadId, ids), sql`JSON_LENGTH(${aiMessage.suggestions}) > 0`));
     // The newest run of each answer, as in the thread itself.
     const runs = new Map((await q.select({ m: aiMessage.id, t: aiMessage.threadId, a: aiMessage.assistantId, i: aiRun.input, c: aiRun.cached, w: aiRun.cacheWrite, o: aiRun.output, cost: aiRun.cost, cur: aiRun.currency }).from(aiRun).innerJoin(aiMessage, eq(aiMessage.id, aiRun.messageId))
       .where(inArray(aiMessage.threadId, ids)).orderBy(asc(aiRun.createdAt), asc(aiRun.id))).map((r) => [r.m, r]));
     const shares = new Map(ids.map((id) => [id, { suggestions: { open: 0, accepted: 0, rejected: 0 }, each: new Map<string, ThreadShare>() }]));
-    const share = (t: string, a: string): ThreadShare => { const l = shares.get(t)!.each, x = l.get(a) ?? { assistantId: a, input: 0, cached: 0, output: 0, cost: 0, currency: null, made: 0, accepted: 0, rejected: 0 }; l.set(a, x); return x; };
+    const share = (t: string, a: string): ThreadShare => { const l = shares.get(t)!.each, x = l.get(a) ?? { assistantId: a, input: 0, cached: 0, output: 0, cost: 0, currency: null, answers: 0, liked: 0, made: 0, accepted: 0, rejected: 0 }; l.set(a, x); return x; };
     for (const r of runs.values()) if (r.a && r.cost !== null && r.cur) { const x = share(r.t, r.a); x.input += (r.i ?? 0) + (r.c ?? 0) + (r.w ?? 0); x.cached += r.c ?? 0; x.output += r.o ?? 0; x.cost += r.cost; x.currency = r.cur as Currency; }
+    for (const m of all) if (m.a && m.state === 'done' && !m.removed && !m.moved) { const x = share(m.t, m.a); x.answers++; if (m.liked) x.liked++; }
     for (const m of said) for (const s of m.s ?? []) { const sign = signOf(s); shares.get(m.t)!.suggestions[sign]++; if (m.a) { const x = share(m.t, m.a); x.made++; if (sign !== 'open') x[sign]++; } }
     const from = rows.map((t) => t.fromThreadId).filter((x): x is string => !!x);
     const sources = new Map((from.length ? await q.select().from(aiThread).where(inArray(aiThread.id, from)) : []).map((t) => [t.id, t]));

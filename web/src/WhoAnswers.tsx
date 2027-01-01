@@ -3,20 +3,15 @@ import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } 
 import type { AssistantView } from '../../src/server/assistants.ts';
 import type { MessageView } from '../../src/server/prompts.ts';
 import type { ThreadShare, ThreadView } from '../../src/server/threads.ts';
-import { formatMoney, formatRate } from '../../src/shared/llm.ts';
+import { formatMoney, formatRate, type Currency } from '../../src/shared/llm.ts';
 import { Dot, LeadIcon } from './aiParts.tsx';
 import { ChooseIcon } from './icons.tsx';
+import { firstNames } from '../../src/shared/first-names.ts';
 import { signOf } from '../../src/shared/suggestions.ts';
 import { usePriceBalloon } from './priceBalloon.tsx';
 import { Menu } from './ui.tsx';
 
 const LEAST = 44; // px: a last name with less room than this is counted instead of cut
-/** First names; two who share one keep their whole name. */
-export function firstNames(all: AssistantView[]): string[] {
-  const first = all.map((a) => a.nickname.trim().split(/\s+/)[0]!);
-  return all.map((a, i) => (first.filter((x) => x.toLocaleLowerCase() === first[i]!.toLocaleLowerCase()).length > 1 ? a.nickname : first[i]!));
-}
-
 /** How many names stand there. Never "+ 1 assistant": the last name is cut then. */
 export function fitNames(names: number[], more: number, room: number): number {
   const n = names.length, sum = (k: number) => names.slice(0, k).reduce((a, b) => a + b, 0);
@@ -27,12 +22,23 @@ export function fitNames(names: number[], more: number, room: number): number {
 
 /** What an assistant took and suggested in one thread. */
 export type Took = Omit<ThreadShare, 'assistantId'>;
-const NOTHING: Took = { input: 0, cached: 0, output: 0, cost: 0, currency: null, made: 0, accepted: 0, rejected: 0 };
+const NOTHING: Took = { input: 0, cached: 0, output: 0, cost: 0, currency: null, answers: 0, liked: 0, made: 0, accepted: 0, rejected: 0 };
 export const tookIn = (t: Pick<ThreadView, 'each'>, id: string): Took => t.each?.find((x) => x.assistantId === id) ?? NOTHING;
+/** In all these threads together; what was spent, one amount for each currency. */
+export function tookInAll(threads: Pick<ThreadView, 'each'>[], id: string) {
+  const out = { answers: 0, liked: 0, made: 0, accepted: 0, rejected: 0 }, spent = new Map<Currency, number>();
+  for (const t of threads) {
+    const x = tookIn(t, id);
+    for (const k of ['answers', 'liked', 'made', 'accepted', 'rejected'] as const) out[k] += x[k] ?? 0;
+    if (x.currency) spent.set(x.currency, (spent.get(x.currency) ?? 0) + x.cost);
+  }
+  return { ...out, spent: [...spent].map(([currency, cost]) => ({ currency, cost, text: formatMoney(cost, currency) })) };
+}
 export function tookOf(messages: MessageView[], id: string): Took {
   const out = { ...NOTHING };
   for (const m of messages) if (m.assistantId === id) {
     if (m.used) { out.input += m.used.input; out.cached += m.used.cached; out.output += m.used.output; out.cost += m.used.cost; out.currency = m.used.currency; }
+    if (!m.removed && !m.movedAt && m.state === 'done') { out.answers++; if (m.wellDone) out.liked++; }
     if (!m.removed) for (const s of m.suggestions) { const sign = signOf(s); out.made++; if (sign !== 'open') out[sign]++; }
   }
   return out;
@@ -71,7 +77,7 @@ export function AgentName({ a, messages }: { a: AssistantView; messages: Message
 export function Names({ chosen, leadId, took, gray, follows = false, onMore, none }: { chosen: AssistantView[]; leadId: string | null; took: (id: string) => Took; /** Not in the assistants' colours. */ gray?: boolean; /** The line scrolls with a list. */ follows?: boolean; onMore: () => void; none?: string }) {
   const [seen, setSeen] = useState<AssistantView | null>(null);
   const { trigger, balloon, pin, shut, pinned } = usePriceBalloon(follows, follows);
-  const box = useRef<HTMLDivElement>(null), ruler = useRef<HTMLDivElement>(null), names = firstNames(chosen);
+  const box = useRef<HTMLDivElement>(null), ruler = useRef<HTMLDivElement>(null), names = firstNames(chosen.map((a) => a.nickname));
   const [shown, setShown] = useState(chosen.length), key = names.join('|');
   useLayoutEffect(() => {
     const fit = () => {

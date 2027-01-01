@@ -37,10 +37,6 @@ export const FolderIcon = () => (
   <Flat name="flat-icon"><path d="M2 6a2 2 0 0 1 2-2h5l2.500 2.500H20a2 2 0 0 1 2 2H2z" /><path d="M2 10h20v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" /></Flat>
 );
 const Line = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
-/** A closed lock: a private chat. */
-export const LockIcon = () => <Line><rect x="5" y="11" width="14" height="9.500" rx="2" /><path d="M8 11V7.500a4 4 0 0 1 8 0V11M12 15v2" /></Line>;
-/** A pencil: edit. */
-export const PencilIcon = () => <Line><path d="M4 20l1-4.200L16.300 4.500a1.700 1.700 0 0 1 2.400 0l.8.8a1.700 1.700 0 0 1 0 2.400L8.200 19zM14.500 6.300l3.200 3.200" /></Line>;
 /** Choosing among several: a list with two of its lines checked. */
 export const ChooseIcon = () => <Line><path d="M3.500 6.500l1.800 1.800 3.200-3.600M3.500 13l1.800 1.800 3.200-3.600M12.500 6.500h8M12.500 13h8M12.500 19.300h8M4.500 19.300h2.500" /></Line>;
 export const SearchIcon = () => <Line><circle cx="10.500" cy="10.500" r="6.300" /><path d="M15.200 15.200L20.500 20.500" /></Line>;
@@ -73,6 +69,13 @@ export const DecisionCount = ({ state, n }: { state: Decision; n: number }) => (
 /** An answer that was well done: an empty heart, or a full one in a soft red. */
 export const HeartIcon = ({ on }: { on: boolean }) => (
   <svg className={`heart-ic${on ? ' on' : ''}`} viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinejoin="round" aria-hidden="true"><path d="M12 20.300C5.600 15.700 2.900 12.500 2.900 8.900A4.900 4.900 0 0 1 12 6.400a4.900 4.900 0 0 1 9.100 2.500c0 3.600-2.700 6.800-9.100 11.400z" /></svg>
+);
+/** What counts in a table, the number or the percentage: a switch, with the one that counts on its knob. */
+export const NumberPercentIcon = ({ relative }: { relative: boolean }) => (
+  <svg className={`num-switch${relative ? ' relative' : ''}`} viewBox="0 0 34 18" width="34" height="18" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
+    <rect className="track" x=".5" y=".5" width="33" height="17" rx="8.500" strokeWidth="1" /><circle className="knob" cx="9" cy="9" r="8" stroke="none" />
+    <path className="number" transform="translate(4 4) scale(.41667)" d="M9.500 4L7.500 20M16.500 4l-2 16M4.500 9h16M3.500 15h16" />
+    <g className="percent" transform="translate(20 4) scale(.41667)"><path d="M18.500 5L5.500 19" /><circle cx="7" cy="7.500" r="2.800" /><circle cx="17" cy="16.500" r="2.800" /></g></svg>
 );
 /** How many messages a talk has; one drawing, as DecisionCount. */
 export const ChatCount = ({ n }: { n: number }) => (

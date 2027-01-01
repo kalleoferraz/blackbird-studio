@@ -45,21 +45,21 @@ function ThreadCard({ t, assistants, onOpen }: { t: ThreadView; assistants: Assi
 export const ThreadCards = ({ threads, assistants, onOpen }: { threads: ThreadView[]; assistants: AssistantView[]; onOpen: (id: string) => void }) => <>{threads.map((t) => <ThreadCard key={t.id} t={t} assistants={assistants} onOpen={() => onOpen(t.id)} />)}</>;
 
 const STEP = 20, PAUSE = 2000; // ms without typing after which the search starts by itself
-/** How the list was left, to find it so again after a visit to a thread. `only`: these assistants, null for all; `found`: what the search for `words` gave. */
-interface Left { shown: number; top: number; only: string[] | null; text: string; found: { words: string; ids: string[] } | null }
+/** How the list was left, to find it so again after a visit to a thread. `found`: what the search for `words` gave. */
+interface Left { shown: number; top: number; text: string; found: { words: string; ids: string[] } | null }
 const places = new Map<string, Left>();
 /** The panel's first page: all threads, more of them as one scrolls down; those of some assistants, or with some words. */
 export function AllThreads({ threads: all, listKey, projectId, assistants, actions, notice, onOpen, onNew }: { threads: ThreadView[]; listKey: string; projectId: string; assistants: AssistantView[]; actions: TeamActions; /** Above the threads. */ notice?: ReactNode; onOpen: (id: string) => void; onNew: (assistantIds?: string[]) => void }) {
   const online = useOnline(), box = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), asked = useRef(0), sought = useRef('');
   const [was] = useState(() => places.get(listKey)), top = useRef(was?.top ?? 0);
-  const [shown, setShown] = useState(was?.shown ?? STEP), [picked, setPicked] = useState(was?.only ?? null);
+  const [shown, setShown] = useState(was?.shown ?? STEP), [picked, setPicked] = useLocalState<string[] | null>(`rs.aiOnly.${projectId}`, null); // whose threads, null for all; kept in this browser
   const [text, setText] = useState(was?.text ?? ''), [found, setFound] = useState(was?.found ?? null), [busy, setBusy] = useState(false), [typing, setTyping] = useState(false), [error, setError] = useState('');
   useLayoutEffect(() => { if (box.current) box.current.scrollTop = top.current; }, []);
-  // One that was removed since is no longer chosen.
-  const only = picked && picked.filter((id) => assistants.some((a) => a.id === id));
+  // One that was removed since is no longer chosen; when none of them is left, all are.
+  const there = picked?.filter((id) => assistants.some((a) => a.id === id)) ?? null, only = picked?.length && !there?.length ? null : there;
   const threads = all.filter((t) => (!only || t.assistantIds.some((id) => only.includes(id))) && (!found || found.ids.includes(t.id)));
   const left = useRef<Omit<Left, 'top'>>(null!);
-  left.current = { shown, only: picked, text, found };
+  left.current = { shown, text, found };
   useEffect(() => () => { places.set(listKey, { ...left.current, top: top.current }); }, [listKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = () => { setShown(STEP); top.current = 0; if (box.current) box.current.scrollTop = 0; };
   const choose = (next: string[] | null) => { setPicked(next); again(); };
@@ -92,10 +92,10 @@ export function AllThreads({ threads: all, listKey, projectId, assistants, actio
   return (
     <div className="ai-chat">
       <header className="ai-all-head">
-        <TeamMenu assistants={assistants} only={only} onChange={choose} actions={actions} />
+        <TeamMenu assistants={assistants} threads={all} only={only} onChange={choose} actions={actions} />
       </header>
       <form className="ai-search" role="search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder="Search in threads" aria-label="Search in threads" title="Finds threads with all these words, in any order, also parts of words" onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />
+        <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder="Search in threads with selected assistants" aria-label="Search in threads" title="Finds threads with all these words, in any order, also parts of words" onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />
         <button className="ai-search-go" aria-label="Search" aria-busy={busy || typing} {...(online ? { title: 'Search (Enter)' } : {})} {...needsOnline(online)}>{online && (busy || typing) ? <span className="encoding-spinner" aria-hidden /> : <SearchIcon />}</button>
       </form>
       <div className="ai-all-sub"><b>Threads</b><span className="muted small ai-all-count">{threads.length}</span>

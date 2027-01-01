@@ -39,6 +39,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const [at, setAt] = useLocalState<View>(`rs.aiView.${projectId}`, { kind: 'list' });
   const [dialog, setDialog] = useState<null | 'new' | 'prompts' | 'usage' | AssistantView>(null);
   const [copied, setCopied] = useState('');
+  const [removing, setRemoving] = useState<AssistantView | null>(null);
   const [seed, setSeed] = useState<ThreadSeed | null>(null);
   const [aim, setAim] = useState<(Aim & { n: number; threadId: string }) | null>(null);
   const ai = useAi();
@@ -54,6 +55,9 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   }, [load, edition?.id, online]);
   useEffect(() => { if (view) keep(listKey, view); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (fn: () => Promise<Overview>) => { try { setView(await fn()); } catch (e) { setError(errorText(e)); } };
+  /** A copy was made: its settings open, to give it a name of its own. */
+  const openCopy = (v: Overview) => { const copy = v.assistants.find((a) => !view?.assistants.some((b) => b.id === a.id)); setView(v); setDialog(copy ?? null); setCopied(copy?.id ?? ''); };
+  const duplicate = async (a: AssistantView) => { try { openCopy(await api('POST', url, copyOf(a, view!.assistants))); } catch (e) { setError(errorText(e)); } };
   // Asked for from the script, a note or a thread: open one, or start one.
   const wish = ai.request;
   useEffect(() => {
@@ -74,13 +78,14 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       {view && dialog === 'prompts' && <PromptsDialog url={url} prompts={view.prompts!} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
       {view && dialog && dialog !== 'prompts' && dialog !== 'usage' && <AssistantDialog key={dialog === 'new' ? 'new' : dialog.id} projectId={projectId} view={view} assistant={dialog === 'new' ? null : dialog} naming={dialog !== 'new' && dialog.id === copied}
         onClose={() => { setDialog(null); setCopied(''); }} onSaved={(v) => { setView(v); setDialog(null); setCopied(''); }}
-        onCopied={(v) => { const copy = v.assistants.find((a) => !view.assistants.some((b) => b.id === a.id)); setView(v); setDialog(copy ?? null); setCopied(copy?.id ?? ''); }} />}
+        onCopied={openCopy} />}
+      {removing && <RemoveAssistant assistant={removing} onClose={() => setRemoving(null)} onRemoved={(v) => { setView(v); ai.reload(); }} onError={setError} />}
   </>;
   const integrations = view && noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? 'None of your AI models can be used now.' : 'Assistants work with your own account at an AI provider.'} Set a key and choose the models in Integrations.</p><button type="button" className="primary" {...needsOnline(online)} onClick={onIntegrations}>Open Integrations</button></div>;
   const openThread = (id: string) => setAt({ kind: 'thread', id }), problem = <Message text={error} onClose={() => setError('')} />;
   if (view?.assistants.length) {
     return <><AllThreads key={listKey} listKey={listKey} threads={ai.threads} projectId={projectId} assistants={view.assistants} notice={<>{problem}{integrations}</>} onOpen={openThread} onNew={(assistantIds) => setSeed({ about: '', assistantIds })}
-      actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { onEdit: setDialog, onPrompts: () => setDialog('prompts'), onCosts: () => setDialog('usage'), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
+      actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { owner: { onDuplicate: (a) => void duplicate(a), onSettings: setDialog, onRemove: setRemoving }, onPrompts: () => setDialog('prompts'), onCosts: () => setDialog('usage'), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
   }
   // No assistant yet, or no more: how to get one, and the threads that are left.
   return (
@@ -131,6 +136,13 @@ function copyName(name: string, taken: string[]): string {
   for (let n = 2; ; n++) if (!have.has(`${base} (${n})`.toLowerCase())) return `${base} (${n})`;
 }
 
+const copyOf = (a: Pick<AssistantView, 'nickname' | 'colour' | 'prompt'> & { model: { id: string } | null }, all: AssistantView[]) => ({ nickname: copyName(a.nickname, all.map((x) => x.nickname)), colour: a.colour, modelId: a.model?.id ?? '', prompt: a.prompt ?? '' });
+
+function RemoveAssistant({ assistant, onClose, onRemoved, onError }: { assistant: AssistantView; onClose: () => void; onRemoved: (v: Overview) => void; onError: (text: string) => void }) {
+  return <Confirm title="Remove assistant" danger confirmLabel="Remove" message={`Remove ${assistant.nickname}? Everyone's private chats with it are deleted. What it cost stays recorded.`}
+    onConfirm={async () => { try { onRemoved(await api('DELETE', `/api/assistants/${assistant.id}`)); } catch (e) { onError(errorText(e)); } }} onClose={onClose} />;
+}
+
 function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved, onCopied }: {
   projectId: string; view: Overview; assistant: AssistantView | null; /** A copy just made: its name is what one changes first. */ naming: boolean;
   onClose: () => void; onSaved: (v: Overview) => void; onCopied: (v: Overview) => void;
@@ -151,7 +163,7 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
   };
   // The copy gets what the dialog shows, and the original stays as it was saved.
   const duplicate = async () => {
-    const body = { nickname: copyName(assistant!.nickname, view.assistants.map((a) => a.nickname)), colour, modelId, prompt };
+    const body = copyOf({ nickname: assistant!.nickname, colour, model: modelId ? { id: modelId } : null, prompt }, view.assistants);
     try { onCopied(await api('POST', `/api/projects/${projectId}/assistants`, body)); } catch (e) { setError(errorText(e)); }
   };
   return (
@@ -171,8 +183,7 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
         <div className="row end">{assistant && <div className="row ai-remove"><button type="button" className="danger solid" {...needsOnline(online)} onClick={() => setRemoving(true)}>Remove</button><button type="button" {...needsOnline(online, !modelId)} onClick={() => void duplicate()}>Duplicate</button></div>}
           <button type="button" onClick={onClose}>Cancel</button><button className="primary" {...needsOnline(online, !nickname.trim() || !modelId)}>Save</button></div>
       </form>
-      {removing && <Confirm title="Remove assistant" danger confirmLabel="Remove" message={`Remove ${assistant!.nickname}? Everyone's private chats with it are deleted. What it cost stays recorded.`}
-        onConfirm={async () => { try { onSaved(await api('DELETE', `/api/assistants/${assistant!.id}`)); } catch (e) { setError(errorText(e)); } }} onClose={() => setRemoving(false)} />}
+      {removing && <RemoveAssistant assistant={assistant!} onClose={() => setRemoving(false)} onRemoved={onSaved} onError={setError} />}
     </Dialog>);
 }
 
