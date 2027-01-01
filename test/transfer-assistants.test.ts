@@ -67,7 +67,7 @@ before(async () => {
     await say(shared, 14, { userId: p.ids.ann!, text: '', removedAt: at(15) });
   });
   await ok('ann', 'DELETE', `/api/assistants/${gone}`);
-  await ok('ann', 'PUT', `/api/projects/${book}/assistants/prompts`, { general: 'Only for ann.', project: '1950s harbour.' });
+  await ok('ann', 'PUT', `/api/projects/${book}/assistants/prompts`, { general: 'Only for ann.', project: '1950s harbour.', editions: { [(await ok('ann', 'GET', `/api/projects/${book}/editions`)).editions[0].id]: 'Words of the coast.' } });
 });
 after(async () => {
   for (const [who, id] of made) { const t = (await p.call(who, 'GET', `/api/projects/${id}`)).body?.title; if (t) await p.call(who, 'DELETE', `/api/projects/${id}`, { confirmTitle: t }); }
@@ -80,6 +80,7 @@ describe('assistants in an exported project', () => {
   it('are in the owner\'s export, without ids, keys or the general prompt', async () => {
     file = JSON.parse(JSON.stringify(await withDb((db) => buildBundle(db, book, p.ids.ann))));
     assert.equal(file.ai.prompt, '1950s harbour.');
+    assert.deepEqual(file.ai.editionPrompts, [{ edition: 0, prompt: 'Words of the coast.' }]);
     assert.deepEqual(file.ai.assistants.map((a: any) => a.nickname), ['Quill', 'Moss', 'Gone']);
     assert.equal(file.ai.assistants[2].removed, true);
     assert.deepEqual(file.ai.threads[0].reads, { script: true, notes: true, characters: false, parts: [], documents: [] });

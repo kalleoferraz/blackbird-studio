@@ -209,13 +209,18 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const switchEdition = async (id: string) => {
     if (id === editionNow) return;
     const tab = scriptTab(viewsRef.current);
-    let segment: string | undefined;
+    let segment: string | undefined, cue: string | undefined;
+    // Where the reader is: the cue under the playhead when it is on screen, else the first one in view.
+    const here = tab.segmentId ? placeInView(new Set(segments[tab.segmentId]?.scenes.flatMap((s) => s.cues.map((c) => c.id))), curCue) : null;
     if (tab.segmentId) {
-      try { segment = (await api<{ segmentId: string | null }>('GET', `/api/segments/${tab.segmentId}/counterpart?edition=${encodeURIComponent(id)}`)).segmentId ?? undefined; } catch { segment = undefined; }
+      try {
+        const r = await api<{ segmentId: string | null; cueId?: string }>('GET', `/api/segments/${tab.segmentId}/counterpart?edition=${encodeURIComponent(id)}${here ? `&cue=${here.cueId}` : ''}`);
+        segment = r.segmentId ?? undefined; cue = r.cueId;
+      } catch { segment = undefined; }
     }
+    arriving = segment && cue && here ? { projectId, editionId: id, segmentId: segment, cueId: cue, top: here.top } : null;
     viewsRef.current = patchScript(viewsRef.current, tab.id, { segmentId: segment, at: undefined, editionId: id });
-    if (!segment) history.replaceState(history.state, '', `#/p/${projectId}/s`);
-    else history.replaceState(history.state, '', `#/p/${projectId}/s/${segment}`);
+    history.replaceState(history.state, '', hashOf(projectId, activeTab(viewsRef.current)));
     saveViews.current();
     void api('PUT', `/api/projects/${projectId}/edition-choice`, { edition: id }).catch(() => undefined);
     chooseEdition(projectId, id);
@@ -414,8 +419,10 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     if (c.created) openSceneRef.current(id, c.created);
   } });
 
-  // A cue picked in the Library (a file's preview): open its segment, put the playhead on it and scroll to it.
-  const [showing, setShowing] = useState<{ segmentId: string; cueId: string } | null>(null);
+  // A cue picked in the Library (a file's preview): open its segment, put the playhead on it and scroll to it. After a change
+  // of edition, the pair of the cue the reader was at.
+  const [showing, setShowing] = useState<{ segmentId: string; cueId: string; /** Put there at once, this far from the top of the view. */ top?: number } | null>(() => (arriving?.projectId === projectId && arriving.editionId === editionNow ? arriving : null));
+  useEffect(() => { arriving = null; }, []);
   const showCue = (c: { segmentId: string; cueId: string }, stay = false) => {
     setShowing({ segmentId: c.segmentId, cueId: c.cueId });
     if (!stay) showView('script');
@@ -947,6 +954,20 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
 const sharedColumns = (shares: number[]) => shares.map((s) => `minmax(${MIN_COLUMN}px, ${s}fr)`).join(' ');
 
 /** The divider before a column of a split view: dragged, it shares the width anew between the two columns beside it. */
+/** Where a change of edition leads: the script view is made anew for each edition. */
+let arriving: { projectId: string; editionId: string; segmentId: string; cueId: string; top: number } | null = null;
+
+/** The cue a reader of these cues is at, and how far it is from the top of its view: `current` if on screen, else the first in view. */
+function placeInView(cues: Set<string>, current: string | null | undefined): { cueId: string; top: number } | null {
+  const seen = [...document.querySelectorAll<HTMLElement>('.cue[data-cue-id]')].flatMap((el) => {
+    const main = el.closest('main'), cueId = el.dataset.cueId!;
+    if (!main || !el.offsetParent || !cues.has(cueId)) return [];
+    const r = el.getBoundingClientRect(), m = main.getBoundingClientRect();
+    return r.bottom > m.top + 40 && r.top < m.bottom - 20 ? [{ cueId, top: r.top - m.top }] : [];
+  });
+  return seen.find((x) => x.cueId === current) ?? seen.find((x) => x.top >= 0) ?? seen[0] ?? null;
+}
+
 function ColumnDivider({ at, onChange }: { at: number; onChange: (shares: number[] | null) => void }) {
   const start = (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button) return;

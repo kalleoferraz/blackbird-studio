@@ -139,7 +139,8 @@ After each answer in the conversation the app notes the tokens and money it took
 function projectParts(story: Story, c: AssistantContext, general: string, working: string | null): SystemPart[] {
   const ed = story.edition, part = (title: string, text: string, cache = false): SystemPart[] => (text ? [{ title, text, ...(cache ? { cache } : {}) }] : []);
   const about = [`# The project\n"${ed.title}"${ed.subtitle ? `, ${ed.subtitle}` : ''}: ${KIND[story.type] ?? 'a media project'}, script in ${ed.language}${ed.isOriginal ? '' : ' (this edition is made from another one)'}.`,
-    story.projectPrompt.trim() && `# About this project, from its owner\n${story.projectPrompt.trim()}`].filter(Boolean).join('\n\n');
+    story.projectPrompt.trim() && `# About this project, from its owner\n${story.projectPrompt.trim()}`,
+    ed.aiPrompt?.trim() && `# About this edition, from the project's owner\n${ed.aiPrompt.trim()}`].filter(Boolean).join('\n\n');
   const characters = c.characters !== false && story.characters.length ? `# Characters\n${story.characters.map((x) => `- ${x.name}${x.description?.trim() ? `: ${x.description.trim().replace(/\s*\n\s*/g, ' ')}` : ''}`).join('\n')}` : '';
   const docs = story.documents.filter((d) => c.documents.includes(d.id));
   return [

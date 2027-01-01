@@ -33,7 +33,7 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
   /** Scroll to the playhead once: where the script stopped last time. */
   resume: boolean;
   /** A cue to put the playhead on and scroll to. */
-  showing: { segmentId: string; cueId: string } | null; onShown: () => void;
+  showing: { segmentId: string; cueId: string; /** Another edition: at once, this far from the top of the view, where its pair was. */ top?: number } | null; onShown: () => void;
   /** A scene to put the playhead on and bring to the top. */
   jumpScene: string | null; onJumped: () => void;
   onFocus: () => void;
@@ -153,6 +153,17 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
     store.seek({ segmentId: content.segment.id, scene: si, ms: q.startMs });
     // A cue of a hidden scene is not on screen: its scene's header is shown instead.
     const sceneId = content.scenes[si]!.id;
+    const { top } = showing;
+    if (top !== undefined) {
+      const put = () => {
+        const main = mainRef.current, el = main?.querySelector(`[data-cue-id="${showing.cueId}"]`) ?? main?.querySelector(`.scene[data-scene-id="${sceneId}"]`);
+        if (main && el) main.scrollTop += el.getBoundingClientRect().top - main.getBoundingClientRect().top - top;
+      };
+      // Follow would centre the cue instead.
+      scrolled.current = `${follow}|${store.currentCueId() || store.currentSceneId()}`; holdFollow.current = false;
+      put(); setTimeout(put, 60); // again once the heights have settled
+      return;
+    }
     setTimeout(() => ((mainRef.current?.querySelector(`[data-cue-id="${showing.cueId}"]`) ?? mainRef.current?.querySelector(`.scene[data-scene-id="${sceneId}"]`)) as HTMLElement | null)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
   }, [showing, content, store]); // eslint-disable-line react-hooks/exhaustive-deps
 

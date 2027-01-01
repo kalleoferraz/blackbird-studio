@@ -44,9 +44,9 @@ export function App() {
 function Pages({ me, setMe }: { me: Me | null | undefined; setMe: (me: Me | null) => void }) {
   const [route, setRoute] = useState<Route>(() => parse(location.hash));
   const [account, setAccount] = useState(false);
-  // Switching the edition shows the script anew, in that edition (the views are kept per edition).
+  // Switching the edition shows the script anew, in that edition (the views are kept per edition), at the address it has set.
   const [, setEditionTick] = useState(0);
-  useEffect(() => { const h = () => setEditionTick((n) => n + 1); window.addEventListener('edition-changed', h); return () => window.removeEventListener('edition-changed', h); }, []);
+  useEffect(() => { const h = () => { setEditionTick((n) => n + 1); setRoute(parse(location.hash)); }; window.addEventListener('edition-changed', h); return () => window.removeEventListener('edition-changed', h); }, []);
 
   const load = useCallback(async () => {
     try { const m = await api<Me>('GET', '/api/me'); await claimFor(m.user.id); setMe(m); } catch { setMe(null); }

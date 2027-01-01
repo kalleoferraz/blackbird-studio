@@ -201,7 +201,7 @@ export async function buildBundle(q: Q, projectId: string, userId?: string): Pro
   const byNumber = (text: string) => mapLinks(text, (kind, id) => { const n = (kind === 'file' ? assetNo : docNo).get(id); return n === undefined ? null : `${kind}:#${n}`; });
   const references = await q.select().from(reference).where(eq(reference.projectId, projectId)).orderBy(asc(reference.refKey));
   const referenceNo = new Map(references.map((r, i) => [r.id, i]));
-  const ai = userId ? await aiOut(q, { projectId, userId, prompt: p.aiPrompt, targets, noteNo, editionNo }) : null;
+  const ai = userId ? await aiOut(q, { projectId, userId, prompt: p.aiPrompt, editionPrompts: editionList.map((e) => e.aiPrompt), targets, noteNo, editionNo }) : null;
 
   return {
     format: FORMAT,

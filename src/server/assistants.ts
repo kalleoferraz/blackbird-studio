@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, eq, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { inTransaction, withDb, type Q } from '../db/client.js';
 import { newUlid, ULID_PATTERN } from '../db/ids.js';
 import { aiThread, assistant, edition, project, type AssistantContext } from '../db/schema.js';
@@ -8,8 +8,10 @@ import { projectModels } from '../llm/settings.js';
 import { getUserSetting, putUserSetting } from '../settings/settings.js';
 import { accessTo, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
-import { resolveEdition } from './editions.js';
+import { flagOf } from './edition-routes.js';
+import { editionsOf, resolveEdition } from './editions.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
+import { languageProfile } from '../shared/languages.js';
 import type { Price } from '../shared/llm.js';
 import { listModels, type ModelView } from './models.js';
 import { projectOwner } from './owner.js';
@@ -98,7 +100,8 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
     // Their other projects that have assistants, to take them over from.
     const others = await db.selectDistinct({ id: project.id, title: edition.title }).from(project).innerJoin(assistant, and(eq(assistant.projectId, project.id), isNull(assistant.removedAt)))
       .innerJoin(edition, and(eq(edition.projectId, project.id), eq(edition.isOriginal, true))).where(and(eq(project.ownerUserId, userId), ne(project.id, projectId))).orderBy(asc(edition.title));
-    return { owner, assistants, others, models: await projectModels(db, projectId), prompts: { general: (await getUserSetting(db, userId, AI_GENERAL_PROMPT)) ?? '', project: row?.p ?? '' } };
+    return { owner, assistants, others, models: await projectModels(db, projectId), prompts: { general: (await getUserSetting(db, userId, AI_GENERAL_PROMPT)) ?? '', project: row?.p ?? '',
+      editions: (await editionsOf(db, projectId)).map((e) => ({ id: e.id, title: e.title, nickname: e.nickname, languageLabel: languageProfile(e.language)?.label ?? e.language.toUpperCase(), flag: flagOf(e.language), prompt: e.aiPrompt ?? '' })) } };
   });
 
   app.get('/api/projects/:id/assistants', auth, async (request) => {
@@ -160,10 +163,15 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
   app.put('/api/projects/:id/assistants/prompts', write, async (request) => {
     const projectId = idOf(request), b = asBody(request.body);
     const general = optString(b, 'general', PROMPT_MAX), own = optString(b, 'project', PROMPT_MAX);
+    const ofEditions = b.editions === undefined ? {} : asBody(b.editions), editions = Object.keys(ofEditions).slice(0, 200).map((id) => ({ id: checkId(id), prompt: optString(ofEditions, id, PROMPT_MAX) ?? '' }));
     await inTransaction(async (tx) => {
       await ownerOnly(tx, me(request), projectId);
       if (general !== undefined) await putUserSetting(tx, me(request), AI_GENERAL_PROMPT, general || null);
       if (own !== undefined) await tx.update(project).set({ aiPrompt: own || null }).where(eq(project.id, projectId));
+      const here = new Set((await editionsOf(tx, projectId)).map((e) => e.id));
+      if (editions.some((e) => !here.has(e.id))) throw notFound();
+      // `updatedAt` stays: nothing in the edition itself was edited.
+      for (const e of editions) await tx.update(edition).set({ aiPrompt: e.prompt || null, updatedAt: sql`${edition.updatedAt}` }).where(eq(edition.id, e.id));
     });
     return overview(me(request), projectId);
   });

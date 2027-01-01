@@ -133,6 +133,23 @@ describe('versions of a cue', () => {
     assert.equal((await p.call('ann', 'POST', `/api/scenes/${scene}/removed-cues/${id}/restore`, {})).status, 200);
     assert.equal((await mate()).length, 1); assert.equal((await mate())[0]![0], false); assert.notEqual((await mate())[0]![1], 'removed');
   });
+  it('leads from a cue to the one linked to it in another edition, else to the nearest that has one', async () => {
+    const sg = (await p.call('ann', 'POST', `/api/chapters/${(await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[0].id}/segments`, { title: 'Pairs' })).body.created;
+    const sc = (await p.call('ann', 'GET', `/api/segments/${sg}`)).body.scenes[0].id, add = async (text: string, after: string | null) => (await p.call('ann', 'POST', `/api/scenes/${sc}/cues`, { type: 'speech', text, afterCueId: after })).body.created as string;
+    const a = await add('One.', null), b = await add('Two.', a);
+    const original = (await p.call('ann', 'GET', `/api/projects/${book}/editions`)).body.editions.find((e: any) => e.isOriginal).id;
+    const copies = []; for (const title of ['Dois', 'Zwei']) copies.push((await p.call('ann', 'POST', `/api/projects/${book}/editions`, { source: original, title, language: 'pt-BR' })).body.id);
+    const mates = await withDb((db) => db.select().from(cueTable).where(eq(cueTable.sourceId, b)));
+    const to = async (segment: string, edition: string, cue?: string) => (await p.call('ann', 'GET', `/api/segments/${segment}/counterpart?edition=${edition}${cue ? `&cue=${cue}` : ''}`)).body;
+    const there = await to(sg, copies[0], b);
+    assert.ok(mates.some((m) => m.id === there.cueId));
+    assert.deepEqual(await to(there.segmentId, original, there.cueId), { segmentId: sg, cueId: b });
+    const other = await to(there.segmentId, copies[1], there.cueId); // between two translations
+    assert.ok(mates.some((m) => m.id === other.cueId) && other.cueId !== there.cueId);
+    assert.deepEqual(await to(sg, copies[0]), { segmentId: there.segmentId });
+    await withDb((db) => db.update(cueTable).set({ sourceId: null }).where(eq(cueTable.id, there.cueId)));
+    assert.deepEqual(await to(sg, copies[0], b), await to(sg, copies[0], a), 'the one before it');
+  });
   it('of cues removed one after another go back in the order they had, whichever comes first', async () => {
     const sg = (await p.call('ann', 'POST', `/api/chapters/${(await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[0].id}/segments`, { title: 'Order' })).body.created;
     const sc = (await p.call('ann', 'GET', `/api/segments/${sg}`)).body.scenes[0].id, id: Record<string, string> = {};

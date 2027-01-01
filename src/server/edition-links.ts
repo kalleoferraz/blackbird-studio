@@ -14,6 +14,15 @@ import { accessToEntity, checkId } from './access.js';
 import { authenticate } from './auth-routes.js';
 import { HttpError, asBody, notFound } from './http.js';
 
+/** Finds what is linked to a part in an edition, through the chain of sources. A source that was removed still joins its copies. */
+function linkedIn<T extends { id: string; src: string | null; ed: string | null }>(rows: T[], target: string): (id: string) => T | undefined {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const rootOf = (x: string) => { let at = x; for (let i = 0; i < 50; i++) { const src = byId.get(at)?.src; if (!src) break; at = src; } return at; };
+  const there = new Map<string, T>();
+  for (const r of rows) if (r.ed === target && !there.has(rootOf(r.id))) there.set(rootOf(r.id), r);
+  return (id) => there.get(rootOf(id));
+}
+
 async function chapterRow(q: Q, id: string) {
   const c = (await q.select().from(chapter).where(eq(chapter.id, id)).limit(1))[0];
   if (!c) throw notFound();
@@ -77,18 +86,26 @@ export function registerEditionLinkRoutes(app: FastifyInstance): void {
   });
 
   // The segment linked to this one in another edition (through the chain of sources, either way): for showing the
-  // same place of the script in that edition. null when the edition has no linked segment.
+  // same place of the script in that edition. null when the edition has no linked segment. With ?cue, also the cue linked
+  // to that one, in whichever segment it stands now; without one, the nearest cue of the segment that has one, those before first.
   app.get('/api/segments/:id/counterpart', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
-    const target = checkId(String((request.query as { edition?: string }).edition ?? ''));
+    const { edition: to, cue: near } = request.query as { edition?: string; cue?: string };
+    const target = checkId(String(to ?? '')), cueId = near ? checkId(near) : null;
     return withDb(async (db) => {
       const access = await accessToEntity(db, request.account!.id, 'segment', id);
       const rows = await db.select({ id: segment.id, src: segment.sourceId, ed: chapter.editionId }).from(segment)
         .innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(chapter.projectId, access.projectId));
-      const byId = new Map(rows.map((r) => [r.id, r]));
-      const rootOf = (x: string) => { let at = x; for (let i = 0; i < 50; i++) { const src = byId.get(at)?.src; if (!src || !byId.has(src)) break; at = src; } return at; };
-      const root = rootOf(id);
-      const match = rows.find((r) => r.ed === target && rootOf(r.id) === root);
+      const match = linkedIn(rows, target)(id);
+      if (!cueId) return { segmentId: match?.id ?? null };
+      const cues = await db.select({ id: cue.id, src: cue.sourceId, ed: chapter.editionId, segmentId: scene.segmentId }).from(cue).innerJoin(scene, eq(scene.id, cue.sceneId))
+        .innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(chapter.projectId, access.projectId))
+        .orderBy(asc(scene.position), asc(cue.startMs), asc(cue.id));
+      const linked = linkedIn(cues, target), own = cues.filter((c) => c.segmentId === id), at = own.findIndex((c) => c.id === cueId);
+      for (const c of at < 0 ? [] : [...own.slice(0, at + 1).reverse(), ...own.slice(at + 1)]) {
+        const there = linked(c.id);
+        if (there) return { segmentId: there.segmentId, cueId: there.id };
+      }
       return { segmentId: match?.id ?? null };
     });
   });

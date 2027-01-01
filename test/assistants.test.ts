@@ -78,12 +78,30 @@ describe('setting up assistants', () => {
 
   it('keeps a general prompt for the owner and one per project', async () => {
     const r = await p.call('ann', 'PUT', `${url()}/prompts`, { general: 'Never explain the plot.', project: '1950s harbour.' });
-    assert.deepEqual(r.body.prompts, { general: 'Never explain the plot.', project: '1950s harbour.' });
+    const said = (b: any) => ({ general: b.prompts.general, project: b.prompts.project });
+    assert.deepEqual(said(r.body), { general: 'Never explain the plot.', project: '1950s harbour.' });
     const other = await project('Other');
-    assert.deepEqual((await p.call('ann', 'GET', `/api/projects/${other}/assistants`)).body.prompts, { general: 'Never explain the plot.', project: '' });
+    assert.deepEqual(said((await p.call('ann', 'GET', `/api/projects/${other}/assistants`)).body), { general: 'Never explain the plot.', project: '' });
     const c = await p.call('ann', 'POST', `/api/projects/${other}/assistants/copy`, { fromProjectId: book });
     assert.deepEqual(c.body.assistants.map((a: any) => [a.nickname, a.prompt]), [['Quill', 'Prefer the smallest edit.']]);
     assert.equal((await p.call('ann', 'POST', `/api/projects/${other}/assistants/copy`, { fromProjectId: book })).body.assistants.length, 1, 'not twice');
+  });
+
+  it('keeps a prompt for each edition, read only in that one', async () => {
+    const two = await project('Two'), at = `/api/projects/${two}`, original = (await p.call('ann', 'GET', `${at}/editions`)).body.editions[0].id;
+    const made = (await p.call('ann', 'POST', `${at}/editions`, { source: original, title: 'The Tide', language: 'en-US' })).body.id;
+    const put = (editions: unknown, more: object = {}) => p.call('ann', 'PUT', `${at}/assistants/prompts`, { editions, ...more });
+    assert.deepEqual((await put({ [original]: 'Sertão words.', [made]: 'Plain English.' }, { project: 'A harbour.' })).body.prompts.editions.map((e: any) => [e.id, e.title, e.prompt]),
+      [[original, `Two ${run}`, 'Sertão words.'], [made, 'The Tide', 'Plain English.']]);
+    const about = async (id: string) => promptFor(await withDb(async (db) => loadStory(db, await resolveEdition(db, two, id))), { script: false, parts: [], documents: [] }, { nickname: 'Q', prompt: '' }, { general: '' }).system.find((x) => x.title === 'Project')!.text;
+    const [pt, en] = [await about(original), await about(made)];
+    assert.match(pt, /A harbour\.[\s\S]*# About this edition[\s\S]*Sertão words\./);
+    assert.ok(!pt.includes('Plain English') && en.includes('Plain English.') && !en.includes('Sertão'));
+    assert.deepEqual((await put({ [made]: '' })).body.prompts.editions.map((e: any) => e.prompt), ['Sertão words.', ''], 'the others stay');
+    assert.ok(!(await about(made)).includes('About this edition'));
+    const theirs = (await p.call('ann', 'GET', `/api/projects/${book}/editions`)).body.editions[0].id;
+    assert.equal((await put({ [theirs]: 'x' })).status, 404, 'of another project');
+    assert.ok(!JSON.stringify((await p.call('ann', 'GET', `${at}/editions`)).body).includes('Sertão'), 'not where editions are listed');
   });
 
   it('says why an assistant cannot answer', async () => {

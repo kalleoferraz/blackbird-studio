@@ -24,7 +24,8 @@ import { keep, keepFor, keptOf } from './aiKeep.ts';
 import type { Edition, Story } from './types.ts';
 import { ColourPicker, Confirm, Dialog, MenuButton, Message, errorText, useIsMobile, useLocalState } from './ui.tsx';
 
-interface Overview { owner: boolean; assistants: AssistantView[]; others?: { id: string; title: string }[]; models?: ModelView[]; prompts?: { general: string; project: string } }
+interface Prompts { general: string; project: string; /** Missing in what was kept before 2027-01-01. */ editions?: { id: string; title: string; nickname: string | null; languageLabel: string; flag: string; prompt: string }[] }
+interface Overview { owner: boolean; assistants: AssistantView[]; others?: { id: string; title: string }[]; models?: ModelView[]; prompts?: Prompts }
 type View = { kind: 'list' } | { kind: 'chat'; id: string } | { kind: 'thread'; id: string };
 
 /** The last request from outside that was carried out; the panel comes and goes with its tab. */
@@ -76,7 +77,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   const dialogs = <>
       {starting}
       {dialog === 'usage' && <UsageDialog projectId={projectId} onClose={() => setDialog(null)} />}
-      {view && dialog === 'prompts' && <PromptsDialog url={url} prompts={view.prompts!} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
+      {view && dialog === 'prompts' && <PromptsDialog url={url} prompts={view.prompts!} editionId={edition?.id} onClose={() => setDialog(null)} onSaved={(v) => { setView(v); setDialog(null); }} />}
       {view && dialog && dialog !== 'prompts' && dialog !== 'usage' && <AssistantDialog key={dialog === 'new' ? 'new' : dialog.id} projectId={projectId} view={view} assistant={dialog === 'new' ? null : dialog} naming={dialog !== 'new' && dialog.id === copied}
         onClose={() => { setTeamWanted(!!copied); setDialog(null); setCopied(''); }} onSaved={(v) => { setTeamWanted(dialog === 'new' || !!copied); setView(v); setDialog(null); setCopied(''); }}
         onCopied={openCopy} />}
@@ -114,17 +115,25 @@ function RoundButton({ title, off, children, onClick }: { title: string; /** Nee
 
 // ---- settings (the owner's) ------------------------------------------------------------------------
 
-function PromptsDialog({ url, prompts, onClose, onSaved }: { url: string; prompts: { general: string; project: string }; onClose: () => void; onSaved: (v: Overview) => void }) {
+function PromptsDialog({ url, prompts, editionId, onClose, onSaved }: { url: string; prompts: Prompts; /** The one that is open: its prompt shows first. */ editionId?: string; onClose: () => void; onSaved: (v: Overview) => void }) {
   const [general, setGeneral] = useState(prompts.general), online = useOnline();
   const [own, setOwn] = useState(prompts.project);
+  const editions = prompts.editions ?? [], [texts, setTexts] = useState(() => Object.fromEntries(editions.map((e) => [e.id, e.prompt])));
+  const [at, setAt] = useState(() => editions.find((e) => e.id === editionId)?.id ?? editions[0]?.id ?? ''), shown = editions.find((e) => e.id === at);
+  const nameOf = (e: (typeof editions)[number]) => `${e.flag} ${e.nickname || e.title}`;
   const [error, setError] = useState('');
-  const save = async () => { try { onSaved(await api('PUT', `${url}/prompts`, { general, project: own })); } catch (e) { setError(errorText(e)); } };
+  // Only the editions whose prompt was changed here, so that one written meanwhile elsewhere stays.
+  const save = async () => { try { onSaved(await api('PUT', `${url}/prompts`, { general, project: own, editions: Object.fromEntries(editions.filter((e) => texts[e.id] !== e.prompt).map((e) => [e.id, texts[e.id]])) })); } catch (e) { setError(errorText(e)); } };
   return (
     <Dialog title="Prompts for all assistants" wide onClose={onClose}>
       <form className="ai-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <label>In all your projects<textarea rows={6} value={general} maxLength={15000} placeholder="How you like to work: tone, what to avoid…" onChange={(e) => setGeneral(e.target.value)} /></label>
-        <label>In this project<textarea rows={6} value={own} maxLength={15000} placeholder="What it is about, for whom, its style…" onChange={(e) => setOwn(e.target.value)} /></label>
-        <p className="muted small">Every assistant reads both before its own prompt. Only you see them.</p>
+        <label>In all your projects<textarea rows={4} value={general} maxLength={15000} placeholder="How you like to work: tone, what to avoid…" onChange={(e) => setGeneral(e.target.value)} /></label>
+        <label>In this project<textarea rows={4} value={own} maxLength={15000} placeholder="What it is about, for whom, its style…" onChange={(e) => setOwn(e.target.value)} /></label>
+        {shown && <div className="ai-of-edition"><div className="ai-label">In this edition{editions.length === 1 && <span className="muted">: {nameOf(shown)}</span>}</div>
+          {editions.length > 1 && <div className="ai-chips" role="group" aria-label="Edition">{editions.map((e) => <button key={e.id} type="button" className={'ai-chip' + (e.id === at ? ' on' : '')} aria-pressed={e.id === at}
+            title={`${e.title}, ${e.languageLabel}${texts[e.id]?.trim() ? '' : ': no prompt yet'}`} onClick={() => setAt(e.id)}>{nameOf(e)}{texts[e.id]?.trim() && <span className="ai-written" role="img" aria-label="has a prompt" />}</button>)}</div>}
+          <textarea rows={4} value={texts[at] ?? ''} maxLength={15000} aria-label={`In the edition ${nameOf(shown)}`} placeholder="Its language and readers, words to use or avoid, how close to stay to the original…" onChange={(e) => setTexts({ ...texts, [at]: e.target.value })} /></div>}
+        <p className="muted small">Every assistant reads them in this order, before its own prompt; of the editions, only the one it works in. Only you see them.</p>
         <Message text={error} onClose={() => setError('')} />
         <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" {...needsOnline(online)}>Save</button></div>
       </form>

@@ -1406,7 +1406,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .offline-merge textarea { width: 100%; box-sizing: border-box; margin-top: 4px; }
 
 /* The reason of a cue's flag, in a balloon over the flag (Writing.tsx): right-aligned to it, above it (below near the top of the window). */
-.flag-tip { position: fixed; z-index: 1000; transform: translate(-100%, -100%); max-width: 320px; padding: 8px 11px; border-radius: 9px;
+.flag-tip { position: fixed; z-index: 1000; transform: translate(-100%, -100%); width: max-content; max-width: min(320px, calc(100vw - 24px)); padding: 8px 11px; border-radius: 9px;
   background: var(--panel); color: var(--text); border: 1px solid var(--line, rgba(127,127,127,.3)); box-shadow: 0 6px 22px rgba(0,0,0,.28);
   font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; display: flex; flex-direction: column; gap: 4px; }
 .flag-tip.below { transform: translate(-100%, 0); }
@@ -1477,7 +1477,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-row-name { flex: 1 1 110px; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; overflow-wrap: anywhere; }
 .ai-ic { position: relative; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--panel); color: var(--text); } .ai-ic:hover:not(:disabled), .ai-ic.on { color: var(--primary); border-color: var(--primary); } .ai-ic svg { display: block; }
 .ai-problem { color: var(--alert); } .ai-start { margin-top: 4px; } .ai-all > :is(.ai-start, .ai-copy) { margin: 0 0 14px; } .ai-all > .ai-start p { margin-top: 0; } .ai-copy { display: grid; gap: 4px; margin-top: 16px; }
-.ai-form { display: grid; gap: 14px; } .ai-form p { margin: 0; } .ai-form > label { display: grid; gap: 4px; font-size: .88rem; } .ai-form textarea { resize: vertical; width: 100%; } .ai-remove { margin-right: auto; }
+.ai-form { display: grid; gap: 14px; } .ai-of-edition { display: grid; gap: 6px; } .ai-of-edition .ai-label { color: var(--muted); margin: 0; } .ai-of-edition .ai-chip { --c: var(--primary); } .ai-written { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); } .ai-form p { margin: 0; } .ai-form > label { display: grid; gap: 4px; font-size: .88rem; } .ai-form textarea { resize: vertical; width: 100%; } .ai-remove { margin-right: auto; }
 .ai-label { font-size: .88rem; margin-bottom: 4px; } .ai-label.sub { margin: 12px 0 2px; }
 .ai-size { margin-bottom: 8px; }
 .ai-tree, .ai-tree ul { list-style: none; margin: 0; padding: 0; } .ai-tree ul { padding-left: 18px; }

@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import type { Q, Tx } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
-import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, llmModel, project, type AssistantContext } from '../db/schema.js';
+import { aiMessage, aiRun, aiThread, aiThreadAssistant, aiThreadCue, aiThreadRead, assistant, edition, llmModel, project, type AssistantContext } from '../db/schema.js';
 import { shortRefs } from '../llm/context.js';
 import { CURRENCIES, type CostParts, type Currency } from '../shared/llm.js';
 import { ACTIONS, PARTS, PLACES, PROPERTIES, type Suggestion } from '../shared/suggestions.js';
@@ -30,7 +30,7 @@ const ORIGINS = ['brainstorm', 'cues', 'private', 'thread', 'note'] as const;
 // place instead: [cue:0/1.2.3.4] is a cue in edition 0.
 const CODE = /\[([0-9A-HJKMNP-TV-Z]{6,26})\]/g, PLACE = /\[(chapter|segment|scene|cue):(\d{1,2})\/(\d{1,7}(?:\.\d{1,7}){0,3})\]/g;
 
-export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt: string | null; targets: Targets; noteNo: Map<string, number>; editionNo: Map<string, number> }): Promise<Json | null> {
+export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt: string | null; /** In the order of the file's editions. */ editionPrompts: (string | null)[]; targets: Targets; noteNo: Map<string, number>; editionNo: Map<string, number> }): Promise<Json | null> {
   const { projectId, userId, targets } = o, owner = (await projectOwner(q, projectId)) === userId;
   const threads = await q.select().from(aiThread).where(and(eq(aiThread.projectId, projectId), or(eq(aiThread.kind, 'shared'), eq(aiThread.userId, userId)))).orderBy(asc(aiThread.createdAt), asc(aiThread.id));
   const talks = [];
@@ -39,7 +39,7 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
   const wrote = new Set(talks.flatMap((x) => x.messages.map((m) => m.assistantId)));
   const bots = (await q.select({ a: assistant, provider: llmModel.provider, model: llmModel.model }).from(assistant).leftJoin(llmModel, eq(llmModel.id, assistant.modelId))
     .where(eq(assistant.projectId, projectId)).orderBy(asc(assistant.createdAt), asc(assistant.id))).filter(({ a }) => !a.removedAt || wrote.has(a.id));
-  if (!bots.length && !talks.length && !(owner && o.prompt)) return null;
+  if (!bots.length && !talks.length && !(owner && (o.prompt || o.editionPrompts.some(Boolean)))) return null;
   const botNo = new Map(bots.map((b, i) => [b.a.id, i])), threadNo = new Map(threads.map((t, i) => [t.id, i]));
   const botOf = (id: string | null) => (id === null ? null : botNo.get(id) ?? null);
 
@@ -83,7 +83,7 @@ export async function aiOut(q: Q, o: { projectId: string; userId: string; prompt
     });
   }
   return {
-    ...(owner ? { prompt: o.prompt } : {}),
+    ...(owner ? { prompt: o.prompt, ...(o.editionPrompts.some(Boolean) ? { editionPrompts: o.editionPrompts.flatMap((prompt, edition) => (prompt ? [{ edition, prompt }] : [])) } : {}) } : {}),
     assistants: bots.map(({ a, provider, model }) => ({
       nickname: a.nickname, colour: a.colour, model: provider && model ? { provider, model } : null, ...(a.removedAt ? { removed: true } : {}),
       ...(owner && !a.removedAt ? { prompt: a.prompt } : {}),
@@ -180,13 +180,18 @@ export function parseAi(raw: unknown, file: { exists: (kind: string, path: numbe
     };
   });
   // A text with a place that is not in the file keeps it as written.
-  return { prompt: optStr(o.prompt, 'ai.prompt', MAX_ASSISTANT_PROMPT), assistants, threads, exists: file.exists };
+  const editionPrompts = list(o.editionPrompts, 'ai.editionPrompts', 100).map((v, i) => {
+    const w = `ai.editionPrompts[${i}]`, e = obj(v, w), edition = int(e.edition, `${w}.edition`, 0, 99);
+    return { edition: edition < file.editions ? edition : fail(`${w}.edition`, 'refers to something that is not in the file'), prompt: str(e.prompt, `${w}.prompt`, MAX_ASSISTANT_PROMPT, 0) };
+  });
+  return { prompt: optStr(o.prompt, 'ai.prompt', MAX_ASSISTANT_PROMPT), editionPrompts, assistants, threads, exists: file.exists };
 }
 
 /** `partIds`: every chapter, segment, scene and cue made, over all editions. */
 export async function writeAi(tx: Tx, ai: NonNullable<ReturnType<typeof parseAi>>, o: { projectId: string; userId: string; now: Date; editionIds: string[]; docIds: string[]; noteIds: string[]; partId: (kind: Kind, path: number[], edition: number) => string; partIds: string[] }): Promise<void> {
   const { projectId, userId, now } = o;
   if (ai.prompt) await tx.update(project).set({ aiPrompt: ai.prompt }).where(eq(project.id, projectId));
+  for (const e of ai.editionPrompts) await tx.update(edition).set({ aiPrompt: e.prompt || null }).where(eq(edition.id, o.editionIds[e.edition]!));
   const models = await tx.select({ id: llmModel.id, provider: llmModel.provider, model: llmModel.model }).from(llmModel);
   const bots = ai.assistants.map((a, i) => {
     const at = new Date(now.getTime() + i); // they are listed by when they were made

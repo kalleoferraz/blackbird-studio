@@ -1,0 +1,1 @@
+ALTER TABLE `edition` ADD `ai_prompt` text;

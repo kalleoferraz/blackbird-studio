@@ -96,7 +96,7 @@ export async function createEdition(tx: Tx, projectId: string, userId: string, i
   const row: EditionRow = {
     id: newUlid(), projectId, language: input.language, title: input.title, subtitle: input.subtitle, nickname: input.nickname,
     sourceEditionId: input.source.id, isOriginal: false, folder: await editionFolderName(tx, projectId, input.language, input.title),
-    coverAssetId: null, speechUnits: 0, speechMs: 0, createdByUserId: userId, createdAt: now, updatedAt: now,
+    coverAssetId: null, aiPrompt: null, speechUnits: 0, speechMs: 0, createdByUserId: userId, createdAt: now, updatedAt: now,
   };
   // The same language keeps learning from where the source is; another language starts from its defaults.
   if (input.language === input.source.language) { row.speechUnits = input.source.speechUnits; row.speechMs = input.source.speechMs; }
