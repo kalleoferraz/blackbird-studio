@@ -1476,7 +1476,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; border: 1px solid rgba(255,255,255,.18); }
 .ai-row-name { flex: 1 1 110px; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; overflow-wrap: anywhere; }
 .ai-ic { position: relative; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--panel); color: var(--text); } .ai-ic:hover:not(:disabled), .ai-ic.on { color: var(--primary); border-color: var(--primary); } .ai-ic svg { display: block; }
-.ai-problem { color: var(--alert); } .ai-start { margin-top: 4px; } .ai-copy { display: grid; gap: 4px; margin-top: 16px; }
+.ai-problem { color: var(--alert); } .ai-start { margin-top: 4px; } .ai-all > :is(.ai-start, .ai-copy) { margin: 0 0 14px; } .ai-all > .ai-start p { margin-top: 0; } .ai-copy { display: grid; gap: 4px; margin-top: 16px; }
 .ai-form { display: grid; gap: 14px; } .ai-form p { margin: 0; } .ai-form > label { display: grid; gap: 4px; font-size: .88rem; } .ai-form textarea { resize: vertical; width: 100%; } .ai-remove { margin-right: auto; }
 .ai-label { font-size: .88rem; margin-bottom: 4px; } .ai-label.sub { margin: 12px 0 2px; }
 .ai-size { margin-bottom: 8px; }
@@ -1509,7 +1509,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 }
 /* Assistants: shared threads. */
 
-.ai-threads { margin-top: 18px; } :is(.ai-threads, .ai-actions) h3 { margin: 0 auto 8px 0; font-size: 1rem; } .ai-actions button:not(.ai-ic, .linklike) { flex: none; padding: 4px 10px; font-size: .86rem; white-space: nowrap; }
+.ai-actions h3 { margin: 0 auto 8px 0; font-size: 1rem; } .ai-actions button:not(.ai-ic, .linklike) { flex: none; padding: 4px 10px; font-size: .86rem; white-space: nowrap; }
 /* At the right, from top to bottom: when, what it cost, the counters. In a narrow panel the first words take the whole width, and the cost a line of its own. */
 .ai-list { container-type: inline-size; }
 .ai-thread { position: relative; display: grid; grid-template: 'top top' 'text text' '. spent' 'names counts' / minmax(0, 1fr) auto; gap: 3px 14px; padding: 9px 11px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); } .ai-thread:hover { border-color: var(--primary); } .ai-thread > div { min-width: 0; }
@@ -1529,7 +1529,7 @@ table.editions .lang { white-space: nowrap; } table.editions .flag { font-size: 
 .ai-team { position: relative; display: flex; align-items: center; flex: 1 1 0; min-width: 0; overflow: hidden; }
 .ai-chat > header .ai-team-add { display: grid; place-items: center; flex: none; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); } .ai-team-open svg { flex: none; margin-left: 4px; }
 .ai-team-one { display: flex; align-items: center; justify-content: center; flex: none; width: var(--one); height: 26px; } .ai-team-one.named { gap: 5px; width: auto; padding-right: 10px; color: var(--c); font-size: .86rem; font-weight: 600; white-space: nowrap; } .ai-team-one.named.off { color: var(--muted); font-weight: 400; } .ai-team-one.apart { margin-left: auto; } .ai-team-one.named:nth-last-child(2) { padding-right: 2px; }
-.ai-team-plus { flex: none; padding-right: 4px; font-size: .86rem; font-weight: 600; } .ai-team-more { flex: none; padding-left: 4px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.ai-team-none { font-size: .86rem; } .ai-team-list:empty + .ai-team-foot { margin-top: 0; border-top: 0; } .ai-team-plus { flex: none; padding-right: 4px; font-size: .86rem; font-weight: 600; } .ai-team-more { flex: none; padding-left: 4px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
 .ai-team-ruler { position: absolute; display: flex; visibility: hidden; pointer-events: none; } .ai-team-hint + .ai-team-hint { margin-top: 6px; }
 /* Under its button, never taller than the room there: then the assistants scroll, between the heads and the last row. */
 .menu.ai-team-menu { display: flex; flex-direction: column; overflow: hidden; } .ai-team-menu > * { flex: none; } .ai-team-menu > .ai-team-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; } .ai-team-menu > :is(.ai-team-list, .ai-team-heads) { scrollbar-gutter: stable; margin-right: -4px; } .ai-team-menu > .ai-team-heads { overflow: hidden; }

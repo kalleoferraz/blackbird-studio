@@ -56,7 +56,7 @@ export function AllThreads({ threads: all, listKey, projectId, assistants, actio
   const [text, setText] = useState(was?.text ?? ''), [found, setFound] = useState(was?.found ?? null), [busy, setBusy] = useState(false), [typing, setTyping] = useState(false), [error, setError] = useState('');
   useLayoutEffect(() => { if (box.current) box.current.scrollTop = top.current; }, []);
   // One that was removed since is no longer chosen; when none of them is left, all are.
-  const there = picked?.filter((id) => assistants.some((a) => a.id === id)) ?? null, only = picked?.length && !there?.length ? null : there;
+  const there = picked?.filter((id) => assistants.some((a) => a.id === id)) ?? null, only = !assistants.length || (picked?.length && !there?.length) ? null : there;
   const threads = all.filter((t) => (!only || t.assistantIds.some((id) => only.includes(id))) && (!found || found.ids.includes(t.id)));
   const left = useRef<Omit<Left, 'top'>>(null!);
   left.current = { shown, text, found };
@@ -95,7 +95,7 @@ export function AllThreads({ threads: all, listKey, projectId, assistants, actio
         <TeamMenu assistants={assistants} threads={all} only={only} onChange={choose} actions={actions} wanted={teamWanted} onShown={onTeamShown} />
       </header>
       <form className="ai-search" role="search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder="Search in threads with selected assistants" aria-label="Search in threads" title="Finds threads with all these words, in any order, also parts of words" onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />
+        <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder={assistants.length ? 'Search in threads with selected assistants' : 'Search in threads'} aria-label="Search in threads" title="Finds threads with all these words, in any order, also parts of words" onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />
         <button className="ai-search-go" aria-label="Search" aria-busy={busy || typing} {...(online ? { title: 'Search (Enter)' } : {})} {...needsOnline(online)}>{online && (busy || typing) ? <span className="encoding-spinner" aria-hidden /> : <SearchIcon />}</button>
       </form>
       <div className="ai-all-sub"><b>Threads</b><span className="muted small ai-all-count">{threads.length}</span>
@@ -122,12 +122,13 @@ function SetupFields({ value, onChange, assistants, projectId, models }: { value
   const team = assistants.filter((a) => value.assistantIds.includes(a.id));
   return <>
     <label>Name<input value={value.title} maxLength={200} placeholder="Without one, its first words" onChange={(e) => onChange({ ...value, title: e.target.value })} /></label>
-    <div><div className="ai-label">Assistants</div>
+    {/* Without any assistant in the project it is a talk among people, and the rest has no meaning yet. */}
+    {assistants.length > 0 && <><div><div className="ai-label">Assistants</div>
       <div className="ai-chips">{assistants.map((a) => <Chip key={a.id} a={a} on={value.assistantIds.includes(a.id)} onClick={() => flip(a.id)} />)}</div></div>
     {team.length > 1 && <label>Lead<select value={value.leadId ?? ''} onChange={(e) => onChange({ ...value, leadId: e.target.value || null })}><option value="">We lead</option>{team.map((a) => <option key={a.id} value={a.id}>{a.nickname}</option>)}</select>
       <span className="muted small">When several are asked, the lead answers last, having read the others.</span></label>}
     <label>Prompt for this thread<textarea rows={3} maxLength={15000} value={value.prompt} placeholder="Optional. For example: Quill only judges the others' suggestions." onChange={(e) => onChange({ ...value, prompt: e.target.value })} /></label>
-    <ContextPicker projectId={projectId} value={value.reads} onChange={(reads) => onChange({ ...value, reads })} prices={pricesOf(models, team)} own={value.prompt.length} />
+    <ContextPicker projectId={projectId} value={value.reads} onChange={(reads) => onChange({ ...value, reads })} prices={pricesOf(models, team)} own={value.prompt.length} /></>}
   </>;
 }
 function Chip({ a, on, lead, onClick }: { a: AssistantView; on: boolean; lead?: boolean; onClick: () => void }) {

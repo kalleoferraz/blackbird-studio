@@ -15,7 +15,7 @@ import { PromptsIcon, CostsIcon } from './icons.tsx';
 import { ContextPicker } from './ContextPicker.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import { ownNumbers } from '../../src/shared/suggestions.ts';
-import { AllThreads, NewThread, PickedBar, ThreadCards, ThreadPane } from './Threads.tsx';
+import { AllThreads, NewThread, PickedBar, ThreadPane } from './Threads.tsx';
 import { AnswerText, Dot, Foot, Heart, canPraise, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin, OfflineNote } from './aiParts.tsx';
 import { useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { UsageDialog } from './AiUsage.tsx';
@@ -84,11 +84,13 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
   </>;
   const integrations = view && noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? 'None of your AI models can be used now.' : 'Assistants work with your own account at an AI provider.'} Set a key and choose the models in Integrations.</p><button type="button" className="primary" {...needsOnline(online)} onClick={onIntegrations}>Open Integrations</button></div>;
   const openThread = (id: string) => setAt({ kind: 'thread', id }), problem = <Message text={error} onClose={() => setError('')} />;
-  if (view?.assistants.length) {
-    return <><AllThreads key={listKey} listKey={listKey} threads={ai.threads} projectId={projectId} assistants={view.assistants} notice={<>{problem}{integrations}</>} onOpen={openThread} onNew={(assistantIds) => setSeed({ about: '', assistantIds })}
+  const takeOver = view?.owner && !view.assistants.length && !!view.others?.length && <label className="ai-copy small muted">{ai.threads.length ? 'Take assistants over from another project' : 'Or take them over from another project'}
+        <select value="" {...needsOnline(online)} onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>;
+  if (view && (view.assistants.length || ai.threads.length)) {
+    return <><AllThreads key={listKey} listKey={listKey} threads={ai.threads} projectId={projectId} assistants={view.assistants} notice={<>{problem}{integrations}{takeOver}</>} onOpen={openThread} onNew={(assistantIds) => setSeed({ about: '', assistantIds })}
       teamWanted={teamWanted} onTeamShown={() => setTeamWanted(false)} actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { owner: { onDuplicate: (a) => void duplicate(a), onSettings: setDialog, onRemove: setRemoving }, onPrompts: () => setDialog('prompts'), onCosts: () => setDialog('usage'), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
   }
-  // No assistant yet, or no more: how to get one, and the threads that are left.
+  // Neither assistants nor threads: how to begin.
   return (
     <div className="panel-body ai-list">
       {problem}
@@ -100,9 +102,7 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
         {!noModels && <button type="button" className="primary" {...needsOnline(online)} onClick={() => setDialog('new')}>New assistant</button>}</div>}
       {view && !noModels && <p className="muted">{view.owner ? 'No assistants yet. An assistant has a nickname, a model and what you tell it to be.' : 'This project has no assistants yet. Its owner sets them up.'}</p>}
       {integrations}
-      {view?.owner && !view.assistants.length && !!view.others?.length && <label className="ai-copy small muted">Or take them over from another project
-        <select value="" {...needsOnline(online)} onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>}
-      {view && ai.threads.length > 0 && <section className="ai-threads"><h3>Threads</h3><ThreadCards threads={ai.threads} assistants={[]} onOpen={openThread} /></section>}
+      {takeOver}
       {dialogs}
     </div>);
 }
