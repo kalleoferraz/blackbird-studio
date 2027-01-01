@@ -147,7 +147,13 @@ describe('versions of a cue', () => {
     const other = await to(there.segmentId, copies[1], there.cueId); // between two translations
     assert.ok(mates.some((m) => m.id === other.cueId) && other.cueId !== there.cueId);
     assert.deepEqual(await to(sg, copies[0]), { segmentId: there.segmentId });
+    // All pairs of two linked segments, for views locked together.
+    const pairs = async (segment: string, edition: string) => (await p.call('ann', 'GET', `/api/segments/${segment}/pairs?edition=${edition}`)).body;
+    const all = await pairs(there.segmentId, copies[1]);
+    assert.equal(all.segmentId, other.segmentId); assert.equal(all.cues[there.cueId], other.cueId);
+    assert.deepEqual(await pairs(sg, original), { segmentId: null, cues: {} }, 'its own edition');
     await withDb((db) => db.update(cueTable).set({ sourceId: null }).where(eq(cueTable.id, there.cueId)));
+    assert.equal((await pairs(sg, copies[0])).cues[b], undefined);
     assert.deepEqual(await to(sg, copies[0], b), await to(sg, copies[0], a), 'the one before it');
   });
   it('of cues removed one after another go back in the order they had, whichever comes first', async () => {

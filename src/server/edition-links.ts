@@ -110,6 +110,30 @@ export function registerEditionLinkRoutes(app: FastifyInstance): void {
     });
   });
 
+  // The segment linked to this one in another edition, and for each of its cues that has one, the cue linked to it there
+  // (through the chain of sources, either way): for two script views locked together.
+  app.get('/api/segments/:id/pairs', auth, async (request) => {
+    const id = checkId((request.params as { id: string }).id);
+    const target = checkId(String((request.query as { edition?: string }).edition ?? ''));
+    return withDb(async (db) => {
+      const access = await accessToEntity(db, request.account!.id, 'segment', id);
+      const rows = await db.select({ id: segment.id, src: segment.sourceId, ed: chapter.editionId }).from(segment)
+        .innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(chapter.projectId, access.projectId));
+      const match = linkedIn(rows, target)(id);
+      if (!match || match.id === id) return { segmentId: null, cues: {} };
+      const cues = await db.select({ id: cue.id, src: cue.sourceId, ed: chapter.editionId, segmentId: scene.segmentId }).from(cue).innerJoin(scene, eq(scene.id, cue.sceneId))
+        .innerJoin(segment, eq(segment.id, scene.segmentId)).innerJoin(chapter, eq(chapter.id, segment.chapterId)).where(eq(chapter.projectId, access.projectId))
+        .orderBy(asc(scene.position), asc(cue.startMs), asc(cue.id));
+      const linked = linkedIn(cues, target), pairs: Record<string, string> = {};
+      for (const c of cues) {
+        if (c.segmentId !== id) continue;
+        const there = linked(c.id);
+        if (there?.segmentId === match.id) pairs[c.id] = there.id;
+      }
+      return { segmentId: match.id, cues: pairs };
+    });
+  });
+
   app.get('/api/segments/:id/link-options', auth, async (request) => {
     const id = checkId((request.params as { id: string }).id);
     return withDb(async (db) => {

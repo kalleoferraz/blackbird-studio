@@ -23,7 +23,9 @@ export class PlaybackStore {
   /** A move into a segment whose content is still loading. */
   pending: { segmentId: string; arrive: Arrive } | null = null;
   private data: NavSegment | null = null;
-  private order: string[] = [];
+  private orders: string[][] = [];
+  /** The story order of the edition the playhead is in. */
+  private get order(): string[] { const at = this.wantedSegment(); return (at && this.orders.find((o) => o.includes(at))) || this.orders[0] || []; }
   private version = 0;
   private subs = new Set<() => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -47,11 +49,16 @@ export class PlaybackStore {
     return this.flatFor.flat;
   }
 
-  /** The segments in story order, for moves between segments. */
-  setOrder(ids: string[]) {
-    if (ids.length === this.order.length && ids.every((x, i) => x === this.order[i])) return;
-    this.order = ids;
-    if (this.pos && !ids.includes(this.pos.segmentId)) { this.pos = null; this.pending = null; this.stop(); }
+  /**
+   * The segments in story order, for moves between segments; `others` are those of the other editions on screen. A playhead
+   * in none of them is let go (its segment was deleted), unless they are not all known yet (`whole`).
+   */
+  setOrder(ids: string[], others: string[][] = [], whole = true) {
+    const next = [ids, ...others];
+    const gone = whole && !!this.pos && !next.some((o) => o.includes(this.pos!.segmentId));
+    if (!gone && JSON.stringify(next) === JSON.stringify(this.orders)) return;
+    this.orders = next;
+    if (gone) { this.pos = null; this.pending = null; this.stop(); }
     this.emit();
   }
   /** Content of the segment the playhead is in (or entering). */

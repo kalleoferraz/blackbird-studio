@@ -10,7 +10,7 @@ export type ScriptTab = Extract<ViewTab, { kind: 'script' }>;
  * `tabs` are in the order of the header, group after group. `active` is the view in use; `lastScript` is the script view
  * used last (there is always at least one); `recent` lists views by last use, so that each group knows which one it shows.
  */
-export interface Views { tabs: ViewTab[]; active: string; lastScript: string; recent?: string[] }
+export interface Views { tabs: ViewTab[]; active: string; lastScript: string; recent?: string[]; /** Two script views side by side, in linked segments of two editions, move together. */ locked?: boolean }
 /** What is kept in the browser: the views, and each script view's playhead and scroll position. */
 export interface SavedViews extends Views { pos: Record<string, Pos>; scroll: Record<string, number> }
 
@@ -177,6 +177,7 @@ export function closeTabs(v: Views, ids: string[]): Views {
       lastScript = (script(neighbour.id) ?? recent?.map(script).find(Boolean) ?? tabs.find((t) => t.kind === 'script'))!.id;
     }
     let after: Views = { tabs, active: next.active, lastScript, ...(recent ? { recent } : {}) };
+    if (next.locked && tabs.filter((t) => t.kind === 'script').length > 1) after.locked = true;
     if (next.active === id) after = activate(after, neighbour.id);
     next = normalize(after);
   }
@@ -207,7 +208,7 @@ export function readViews(raw: string | null): SavedViews {
       .map((t) => placed(t, Number.isInteger(t.group) && t.group! >= 0 && t.group! < MAX_GROUPS ? t.group! : 0));
     const active = tabs.some((t) => t.id === s.active) ? s.active : lastScript;
     const recent = Array.isArray(s.recent) ? s.recent.filter((x) => tabs.some((t) => t.id === x)) : undefined;
-    const views = normalize({ tabs, active, lastScript: tabs.find((t) => t.id === active)!.kind === 'script' ? active : lastScript, ...(recent ? { recent } : {}) });
+    const views = normalize({ tabs, active, lastScript: tabs.find((t) => t.id === active)!.kind === 'script' ? active : lastScript, ...(recent ? { recent } : {}), ...(s.locked === true && kept.size > 1 ? { locked: true } : {}) });
     return {
       ...views,
       pos: Object.fromEntries(Object.entries(s.pos ?? {}).filter(([, p]) => isPos(p))),

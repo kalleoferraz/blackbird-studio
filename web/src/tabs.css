@@ -55,6 +55,9 @@
 .centre > .script-col.away { visibility: hidden; }
 .centre.split > .center-col { grid-row: 1; padding-left: 16px; padding-right: 16px; }
 .centre.split > .script-col[data-faces] { padding-left: 16px; }
+/* The lock of two linked views, in the middle of the line between them. */
+.view-lock { grid-row: 1; justify-self: start; align-self: center; z-index: 7; display: grid; place-items: center; width: 30px; height: 30px; margin-left: -15px; padding: 0; border: 1.5px solid var(--faint); border-radius: 50%; background: var(--bg); color: var(--muted); }
+.view-lock:hover { color: var(--text); } .view-lock.on { color: var(--primary); }
 /* The divider of two columns lies on the line between them, to the right of the left one's scrollbar. */
 .col-split { grid-row: 1; justify-self: start; width: 7px; margin-left: -1px; z-index: 6; cursor: col-resize; touch-action: none; }
 .col-split:hover, body.resizing .col-split:active { background: color-mix(in srgb, var(--primary) 45%, transparent); }

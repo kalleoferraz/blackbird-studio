@@ -44,6 +44,7 @@ import { MobileLanesPanel } from './MobileLanes.tsx';
 import { Playbacks } from './playbacks.ts';
 import { ViewTabs } from './ViewTabs.tsx';
 import { activate, activeTab, addScript, applyAddress, canAddScript, closeTabs, groupOf, groupsOf, hashOf, joinGroups, MIN_COLUMN, moveDivider, moveTab, neighbourId, newTabId, patchScript, readViews, scriptTab, shownIn, splitAt, type ScriptTab, type ViewTab, type Views } from './tabs.ts';
+import { ViewLock, useLinkedViews } from './linkedViews.tsx';
 import { LibPlayContext, LibraryPlayer, type LibTrack } from './libplayer.ts';
 import { FileInfoPanel } from './Library.tsx';
 import { IntegrationsDialog } from './Integrations.tsx';
@@ -67,7 +68,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     return { raw, ...readViews(raw) };
   });
   const [views, setViews] = useState<Views>(() => {
-    const v = applyAddress({ tabs: saved0.tabs, active: saved0.active, lastScript: saved0.lastScript, recent: saved0.recent }, routeSegment, routeDoc);
+    const v = applyAddress({ tabs: saved0.tabs, active: saved0.active, lastScript: saved0.lastScript, recent: saved0.recent, locked: saved0.locked }, routeSegment, routeDoc);
     // Views from before editions per view, and the view in use, are in the edition shown.
     return editionNow ? { ...v, tabs: v.tabs.map((t) => (t.kind === 'script' && (!t.editionId || t.id === v.lastScript) ? { ...t, editionId: editionNow } : t)) } : v;
   });
@@ -197,11 +198,12 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   // The stories of other editions shown in a script view, for their labels (the index shows only the edition in use).
   const otherEditions = [...new Set(views.tabs.flatMap((t) => (t.kind === 'script' && t.editionId && t.editionId !== editionNow ? [t.editionId] : [])))].sort().join(',');
   const [otherStories, setOtherStories] = useState<Story[]>([]);
+  const [storiesOf, setStoriesOf] = useState(''); // the editions whose stories are all there
   useEffect(() => {
-    if (!otherEditions) { setOtherStories([]); return; }
+    if (!otherEditions) { setOtherStories([]); setStoriesOf(''); return; }
     let live = true;
     void Promise.all(otherEditions.split(',').map((e) => api<Story>('GET', `/api/projects/${projectId}/story?edition=${encodeURIComponent(e)}`).catch(() => null)))
-      .then((list) => { if (live) setOtherStories(list.filter((x): x is Story => !!x)); });
+      .then((list) => { if (!live) return; setOtherStories(list.filter((x): x is Story => !!x)); setStoriesOf(list.every(Boolean) ? otherEditions : ''); });
     return () => { live = false; };
   }, [otherEditions, projectId]);
   const tabsStory = useMemo(() => (story && otherStories.length ? { ...story, chapters: [...story.chapters, ...otherStories.flatMap((o) => o.chapters)] } : story), [story, otherStories]);
@@ -596,8 +598,20 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     recordTake({ cueId, timeline: { text: q.text, sync } });
   }, [playbacks, lib, recordTake]);
   const nav = useMemo(() => ({ store: playback, setEditing, record }), [playback, setEditing, record]);
+  const online = useOnline();
   const order = useMemo(() => (story ? story.chapters.flatMap((c) => c.segments.map((x) => x.id)) : []), [story]);
-  useLayoutEffect(() => playbacks.setOrder(order), [playbacks, order]);
+  const otherOrders = useMemo(() => otherStories.map((o) => o.chapters.flatMap((c) => c.segments.map((x) => x.id))), [otherStories]);
+  useLayoutEffect(() => playbacks.setOrder(order, otherOrders, storiesOf === otherEditions), [playbacks, order, otherOrders, storiesOf, otherEditions]);
+  // Two script views side by side in linked segments of two editions: a lock on the line between them makes them move together.
+  const mate = splitOn ? views.tabs.find((t): t is ScriptTab => t.kind === 'script' && t.id !== views.lastScript) : undefined;
+  const lead = scriptTab(views);
+  const beside = mate?.editionId && editionNow && mate.editionId !== editionNow && Math.abs(groupOf(mate) - groupOf(lead)) === 1
+    && visible.has(mate.id) && visible.has(lead.id) ? mate : null;
+  const linksNow = useMemo(() => (beside ? [lead.segmentId, beside.segmentId].map((id) => [
+    tabsStory?.chapters.flatMap((c) => c.segments).find((x) => x.id === id)?.sourceId,
+    (id && segments[id]?.scenes.flatMap((sc) => sc.cues.map((q) => `${q.id}:${q.sourceId ?? ''}`)).join()) || '',
+  ].join()).join('|') + `|${online}` : ''), [beside, lead.segmentId, tabsStory, segments, online]);
+  const lockShown = useLinkedViews({ store: playback, segmentId: lead.segmentId }, beside && { store: storeOf(beside), segmentId: beside.segmentId, editionId: beside.editionId! }, !!views.locked, linksNow);
   const sub = playback.subscribe;
   const wanted = useSyncExternalStore(sub, () => playback.wantedSegment() ?? '');
   const curCue = useSyncExternalStore(sub, () => playback.currentCueId());
@@ -641,7 +655,6 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     });
   }, [references, live]);
   const shownDocuments = useMemo(() => documents.map((g) => ({ ...g, documents: g.documents.map((d) => (live[d.id] ? { ...d, headings: live[d.id]!.headings, links: live[d.id]!.links } : d)) })), [documents, live]);
-  const online = useOnline();
   const notesInfo = useMemo<NotesInfo>(() => ({ ...badgesOf(notes), references: shownReferences, documents: shownDocuments, openDocument: (id, at) => openDocumentRef.current(id, at),
     forTarget: (kind, id) => notes.filter((n) => n.target?.kind === kind && n.target.id === id && !n.rootNoteId && !n.deleted),
     readOnly: !perms.can('notes.comment') || !online, // notes are written online
@@ -893,6 +906,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           ))}
           <PickBar />
           {splitOn && groups.slice(1).map((_, i) => <ColumnDivider key={i} at={i + 1} onChange={setShares} />)}
+          {lockShown && beside && <ViewLock column={Math.max(groupOf(beside), groupOf(lead)) + 1} locked={!!views.locked} onToggle={() => setViews((v) => ({ ...v, locked: !v.locked }))} />}
         </div>
         <RightPanel projectId={projectId} meId={me.user.id} characters={panelCharacters} sceneCast={sceneCast} readOnly={!!readOnly} edition={editions.find((e) => e.id === editionNow) ?? null}
           onCharacters={() => { void loadCharacters(); void loadNotes(); void loadProject(); }} onError={setError} openDialog={openEditor}

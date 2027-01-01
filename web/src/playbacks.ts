@@ -12,7 +12,7 @@ export interface PlaybackHooks {
 
 export class Playbacks {
   private all = new Map<string, { store: PlaybackStore; player: AudioPlayer }>();
-  private order: string[] = [];
+  private order: [ids: string[], others: string[][], whole: boolean] | null = null;
   private hold = false;
   hooks: PlaybackHooks = { changed: () => undefined, stopped: () => undefined };
 
@@ -23,7 +23,7 @@ export class Playbacks {
     const store = new PlaybackStore();
     store.holdScene = this.hold;
     if (start) store.seek(start);
-    if (this.order.length) store.setOrder(this.order);
+    if (this.order) store.setOrder(...this.order);
     this.all.set(id, { store, player: new AudioPlayer(store) });
     let was = false;
     store.subscribe(() => {
@@ -38,7 +38,11 @@ export class Playbacks {
   }
   forEach(fn: (store: PlaybackStore, id: string) => void) { for (const [id, p] of this.all) fn(p.store, id); }
   pauseAll(except?: PlaybackStore) { this.forEach((s) => { if (s !== except) s.pause(); }); }
-  setOrder(ids: string[]) { if (!ids.length) return; this.order = ids; this.forEach((s) => s.setOrder(ids)); }
+  setOrder(ids: string[], others: string[][] = [], whole = true) {
+    if (!ids.length) return;
+    this.order = [ids, others, whole];
+    this.forEach((s) => s.setOrder(ids, others, whole));
+  }
   setHoldScene(on: boolean) { this.hold = on; this.forEach((s) => { s.holdScene = on; }); }
   /** Lets go of the playheads of closed views. */
   keep(ids: Set<string>) { for (const [id, p] of this.all) if (!ids.has(id)) { p.player.dispose(); p.store.dispose(); this.all.delete(id); } }

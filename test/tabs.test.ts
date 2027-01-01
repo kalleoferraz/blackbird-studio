@@ -165,3 +165,11 @@ test('a divider moves width between the two columns beside it, down to the least
   assert.deepEqual(moveDivider([300, 500], 1, -50, 320), [300, 500]);
   assert.deepEqual(moveDivider([300, 500], 1, 50, 320), [350, 450]);
 });
+
+test('the lock of two linked views is kept until one of them is closed', () => {
+  const two: Views = { ...addScript(applyAddress(one, undefined, 'd1'), { id: 'b', kind: 'script', segmentId: 's2' }), locked: true };
+  const doc = two.tabs.find((t) => t.kind === 'doc')!.id;
+  assert.equal(closeTabs(two, [doc]).locked, true);
+  assert.equal(closeTabs(two, ['b']).locked, undefined);
+  assert.equal(readViews(JSON.stringify({ ...two, pos: {}, scroll: {} })).locked, true);
+});

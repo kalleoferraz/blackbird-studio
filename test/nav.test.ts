@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { advance, arrive, clampPos, libraryPathCandidates, nextMove, prevMove, scriptPathCandidates, where, type NavSegment, type Pos } from '../web/src/nav.ts';
 import { PlaybackStore } from '../web/src/playback.ts';
+import { pairedPos } from '../web/src/linkedViews.tsx';
 
 // Two scenes: 4 s + 6 s of cues (a, b, then c), and a second segment, and a third.
 const A: NavSegment = { id: 'A', scenes: [
@@ -122,4 +123,28 @@ test('the library path drops folders from the beginning', () => {
     ['Characters', 'Narrator', 'hello.wav'], ['…', 'Narrator', 'hello.wav'], ['hello.wav'],
   ]);
   assert.deepEqual(libraryPathCandidates('hello.wav'), [['hello.wav']]);
+});
+
+test('linked views: the other goes to the paired cue, else to the nearest that has a pair', () => {
+  const X: NavSegment = { id: 'X', scenes: [{ id: 'x1', startMs: 0, lengthMs: 3000, cues: [{ id: 'xa', startMs: 0, lengthMs: 3000 }] },
+    { id: 'x2', startMs: 3000, lengthMs: 9000, cues: [{ id: 'new', startMs: 0, lengthMs: 2000 }, { id: 'xc', startMs: 2000, lengthMs: 7000 }] }] };
+  assert.deepEqual(pairedPos(A, 'c', X, { a: 'xa', c: 'xc' }), P('X', 1, 2000));
+  assert.deepEqual(pairedPos(A, 'b', X, { a: 'xa', c: 'xc' }), P('X', 0, 0), 'the one before');
+  assert.deepEqual(pairedPos(A, 'a', X, { c: 'xc' }), P('X', 1, 2000), 'the one after');
+  assert.equal(pairedPos(A, 'a', X, {}), null);
+  assert.deepEqual(pairedPos(A, '', X, {}), P('X', 0, 0));
+});
+
+test('a playhead in another edition keeps its place and moves in the order of that edition', () => {
+  const st = new PlaybackStore();
+  st.seek(P('A', 1, 1000)); st.setData(A);
+  st.setOrder(['P', 'Q'], [], false); // the other stories are still loading
+  assert.deepEqual(st.pos, P('A', 1, 1000));
+  st.setOrder(['P', 'Q'], [order]);
+  st.move('segment', 'next'); st.move('segment', 'next');
+  assert.equal(st.wantedSegment(), 'B');
+  st.setData(B);
+  st.setOrder(['P', 'Q'], []); // gone
+  assert.equal(st.pos, null);
+  st.dispose();
 });
