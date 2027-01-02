@@ -1,4 +1,5 @@
 // Where a key leads, with no page and no React in it, so it can be tested on its own (Bible, section 13, Keyboard).
+import { sameRow, type SongCue } from '../../../src/shared/lyrics.ts';
 
 /** The parts of the script's page the keyboard goes to, in their order. */
 export const SECTIONS = ['index', 'documents', 'script', 'timeline', 'assistants', 'characters', 'flagged', 'library', 'notes', 'menu'] as const;
@@ -60,6 +61,26 @@ export const cueAt = <T extends LaneCue>(cues: readonly T[], laneId: string, ms:
 export function cueBeside<T extends LaneCue>(cues: readonly T[], laneId: string, ms: number, step: Step): T | undefined {
   const side = cues.filter((c) => c.laneId === laneId && (c.startMs - ms) * step > 0).sort((a, b) => (a.startMs - b.startMs) * step);
   return side[0];
+}
+
+/** A key that moves the selected cue along the timeline (by ms) or cuts off its beginning or end. Shift moves ten times as far, and changes what , and . write, so the key itself counts, too. */
+export function editOf(e: { key: string; code: string; shiftKey: boolean }): number | 'start' | 'end' | null {
+  const by = e.key === ',' || e.code === 'Comma' ? -1 : e.key === '.' || e.code === 'Period' ? 1 : 0;
+  if (by) return by * (e.shiftKey ? 1000 : 100);
+  const k = e.key.toLowerCase();
+  return e.shiftKey ? null : k === 'i' ? 'start' : k === 'o' ? 'end' : null;
+}
+
+/** How far cues can move together to the left and to the right before one of them runs into a cue that stays. */
+export function roomFor(cues: readonly SongCue[], ids: ReadonlySet<string>, maxMs: number): { lo: number; hi: number } {
+  const members = cues.filter((c) => ids.has(c.id));
+  let lo = -Math.min(...members.map((c) => c.startMs)), hi = maxMs - Math.max(...members.map((c) => c.startMs + c.lengthMs));
+  for (const c of members) for (const o of cues) {
+    if (ids.has(o.id) || !sameRow(o, c)) continue;
+    if (o.startMs >= c.startMs + c.lengthMs) hi = Math.min(hi, o.startMs - (c.startMs + c.lengthMs));
+    else if (o.startMs + o.lengthMs <= c.startMs) lo = Math.max(lo, o.startMs + o.lengthMs - c.startMs);
+  }
+  return { lo, hi };
 }
 
 /** What a key does to the cue under the playhead while the script is in use. */

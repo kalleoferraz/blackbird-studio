@@ -1395,6 +1395,8 @@
    "Select several",
    "Drag right edge",
    "Resize; the edge is drawn to the playhead (with Ctrl: no magnet)",
+   "Move the selected cue by 0.1 s (with Shift: 1 s)",
+   "Trim its start or its end to the playhead",
    "Split the cue expanded for automation at the playhead",
    "Delete the selected cue",
    "Audio settings of the selected cue",

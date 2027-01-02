@@ -974,6 +974,8 @@
   "Select several": "Selecionar várias",
   "Drag right edge": "Arrastar a borda direita",
   "Resize; the edge is drawn to the playhead (with Ctrl: no magnet)": "Mudar a duração; a borda é atraída pelo cursor de reprodução (com Ctrl: sem ímã)",
+  "Move the selected cue by 0.1 s (with Shift: 1 s)": "Mover a deixa selecionada em 0,1 s (com Shift: 1 s)",
+  "Trim its start or its end to the playhead": "Cortar o início ou o fim dela até o cursor de reprodução",
   "Split the cue expanded for automation at the playhead": "Dividir no cursor de reprodução a deixa expandida para automação",
   "Delete the selected cue": "Excluir a deixa selecionada",
   "Audio settings of the selected cue": "Configurações de áudio da deixa selecionada",

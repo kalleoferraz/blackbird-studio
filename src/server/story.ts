@@ -632,6 +632,8 @@ export function registerStoryRoutes(app: FastifyInstance): void {
     const lengthMs = optInt(body, 'lengthMs', 100, MAX_SCENE_MS);
     if (startMs !== undefined) place.startMs = startMs;
     if (lengthMs !== undefined) place.lengthMs = lengthMs;
+    const trimStartMs = optInt(body, 'trimStartMs', 0, MAX_SCENE_MS);
+    if (trimStartMs !== undefined) place.trimStartMs = trimStartMs;
     if ('mode' in body) {
       if (body.mode !== 'ripple' && body.mode !== 'trim') throw badRequest('invalid_mode');
       place.mode = body.mode;

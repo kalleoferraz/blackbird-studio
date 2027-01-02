@@ -974,6 +974,8 @@
   "Select several": "Mehrere auswählen",
   "Drag right edge": "Rechten Rand ziehen",
   "Resize; the edge is drawn to the playhead (with Ctrl: no magnet)": "Länge ändern; der Rand rastet an der Abspielposition ein (mit Strg: ohne Einrasten)",
+  "Move the selected cue by 0.1 s (with Shift: 1 s)": "Den ausgewählten Einsatz um 0,1 s verschieben (mit Umschalt: 1 s)",
+  "Trim its start or its end to the playhead": "Seinen Anfang oder sein Ende bis zur Abspielposition kürzen",
   "Split the cue expanded for automation at the playhead": "Den zur Automation aufgeklappten Einsatz an der Abspielposition teilen",
   "Delete the selected cue": "Gewählten Einsatz löschen",
   "Audio settings of the selected cue": "Audioeinstellungen des gewählten Einsatzes",

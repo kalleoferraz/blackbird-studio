@@ -10,6 +10,8 @@ const TIMELINE: Section[] = [
     [[tr('Drag')], tr('Move a cue; it is drawn to other cues and the playhead (with Ctrl: no magnet)')],
     [['Shift'], tr('Select several')],
     [[tr('Drag right edge')], tr('Resize; the edge is drawn to the playhead (with Ctrl: no magnet)')],
+    [[',', '.'], tr('Move the selected cue by 0.1 s (with Shift: 1 s)')],
+    [['I', 'O'], tr('Trim its start or its end to the playhead')],
     [['C'], tr('Split the cue expanded for automation at the playhead')],
     [['Backspace', 'Delete'], tr('Delete the selected cue')],
     [['Enter'], tr('Audio settings of the selected cue')],

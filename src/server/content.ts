@@ -513,6 +513,8 @@ export interface CuePlace {
   laneIds?: string[];
   /** For a new start: cues of the lane that the moved cue runs into (to its right) are pushed ahead of it instead of refusing the move. */
   push?: boolean;
+  /** The moment of the scene, inside the cue, where the cue now begins: what comes before is cut off, and its end and the audio after it stay where they are. */
+  trimStartMs?: number;
 }
 
 /**
@@ -581,6 +583,21 @@ export async function placeCue(tx: Tx, cueId: string, place: CuePlace): Promise<
     }
     await carryLyrics(tx, all, moved);
     await tx.update(cue).set({ startMs, updatedAt: new Date() }).where(eq(cue.id, cueId));
+    current = await cueRow(tx, cueId);
+  }
+
+  if (place.trimStartMs !== undefined) {
+    const atMs = place.trimStartMs - current.startMs, lengthMs = current.lengthMs - atMs;
+    if (atMs < MIN_CUT_MS || lengthMs < MIN_CUT_MS) throw new HttpError(400, 'cut_outside', 'Put the cut inside the cue, not at its edge.');
+    await tx.update(cue).set({ startMs: place.trimStartMs, lengthMs, lengthAuto: false, updatedAt: new Date() }).where(eq(cue.id, cueId));
+    // The chosen take alone is cut, as when the cue's end is trimmed. A take that loops keeps its piece and begins with the cue.
+    const k = current.clipId ? (await tx.select().from(clip).where(eq(clip.id, current.clipId)).limit(1))[0] : undefined;
+    if (k && k.loops === 0) {
+      const { second } = cutClip(k, atMs);
+      if (!second) throw new HttpError(400, 'cut_outside', 'The audio ends before that point.');
+      const rest = k.lengthMs - atMs, fadeInMs = Math.min(k.fadeInMs, Math.floor(rest / 2));
+      await tx.update(clip).set({ ...second, fadeInMs, fadeOutMs: Math.min(k.fadeOutMs, rest - fadeInMs) }).where(eq(clip.id, k.id));
+    }
     current = await cueRow(tx, cueId);
   }
 

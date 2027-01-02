@@ -214,6 +214,15 @@ describe('timeline placement', () => {
     r = await place(k, { lengthMs: 9000, mode: 'trim' });
     assert.equal(cueOf(r.body, k).lengthMs, 9000);
     assert.deepEqual([clipOf(r.body).offsetMs, clipOf(r.body).lengthMs], [2000, 8000]);
+    // the beginning is cut off at a moment of the scene: the end and the rest of the audio stay where they are
+    const before = cueOf(r.body, k);
+    r = await place(k, { trimStartMs: before.startMs + 1200 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([cueOf(r.body, k).startMs, cueOf(r.body, k).lengthMs], [before.startMs + 1200, 7800]);
+    assert.deepEqual([clipOf(r.body).offsetMs, clipOf(r.body).lengthMs, clipOf(r.body).fadeInMs], [3200, 6800, clipOf({ scenes: [{ cues: [before] }] }).fadeInMs]);
+    assert.equal((await place(k, { trimStartMs: before.startMs + 1250 })).status, 400); // too near its edge
+    assert.equal((await place(k, { trimStartMs: before.startMs + 8500 })).status, 400); // the audio has ended by then
+    assert.equal(cueOf(await content(), k).lengthMs, 7800); // and nothing was changed
     // a looping clip keeps its piece
     const loop = await call('ann', 'PATCH', `/api/clips/${clipOf(r.body).id}`, { loops: 2, lengthMs: 1000 });
     assert.equal(loop.status, 200, JSON.stringify(loop.body));

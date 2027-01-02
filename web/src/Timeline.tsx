@@ -37,7 +37,7 @@ import { BalanceDialog, BalanceIcon, type BalanceResult, type BalanceTargets } f
 import { NEEDS_ONLINE, useOnline } from './offline/status.ts';
 import { RemoveCuesDialog } from './CueVersions.tsx';
 import { lyricsAlong, sameRow, songsOf } from '../../src/shared/lyrics.ts';
-import { cueAt, cueBeside } from './keys/moves.ts';
+import { cueAt, cueBeside, editOf, roomFor } from './keys/moves.ts';
 import { currentSection, timelineKeys } from './keys/useKeyboard.ts';
 import { wrongSound } from './keys/wrong.ts';
 
@@ -581,12 +581,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const members = scene.cues.filter((c) => multi.includes(c.id) || along.has(c.id));
     const ids = new Set(members.map((c) => c.id));
     const others = scene.cues.filter((c) => !ids.has(c.id));
-    let lo = -Math.min(...members.map((c) => c.startMs)), hi = MAX_MS - Math.max(...members.map((c) => c.startMs + c.lengthMs));
-    for (const c of members) for (const o of others) {
-      if (!sameRow(o, c)) continue;
-      if (o.startMs >= c.startMs + c.lengthMs) hi = Math.min(hi, o.startMs - (c.startMs + c.lengthMs));
-      else if (o.startMs + o.lengthMs <= c.startMs) lo = Math.max(lo, o.startMs + o.lengthMs - c.startMs);
-    }
+    const { lo, hi } = roomFor(scene.cues, ids, MAX_MS);
     const x0 = e.clientX;
     let moved = false, delta = 0;
     const es = edgeScroll(x0, (ev) => move(ev));
@@ -845,6 +840,46 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     return true;
   };
   const ctrlRef = useRef(onCtrl); ctrlRef.current = onCtrl;
+  // , and . move the selected cue, or the cues selected together, as dragging does: a single cue pushes those on its right
+  // ahead. I and O cut off its beginning or its end at the playhead; nothing else moves. One press after another, each on
+  // the latest content; while a key is held, presses that come before the last one is done are left out.
+  const editing = useRef(0);
+  const onEdit = (what: number | 'start' | 'end', held: boolean) => {
+    if (held && (editing.current > 0 || typeof what !== 'number')) return;
+    const id = target?.id, head = store?.pos?.ms ?? 0;
+    if (readOnly || !id) { wrongSound(); return; }
+    const together = typeof what === 'number' && multi.length > 1 ? multi : null;
+    cancelPending(); setSelId(id);
+    editing.current++;
+    keyQueue.current = keyQueue.current.then(async () => {
+      const { scene: sc } = keyState.current, cue = sc.cues.find((c) => c.id === id);
+      let url = `/api/cues/${id}/place`, body: object | null = null;
+      if (!cue) return;
+      if (together) {
+        const ids = new Set([...together, ...lyricsAlong(sc.cues, new Map(together.map((c) => [c, 1]))).keys()].filter((c) => sc.cues.some((q) => q.id === c)));
+        const { lo, hi } = roomFor(sc.cues, ids, MAX_MS), by = Math.max(lo, Math.min(hi, what as number));
+        if (by && ids.size) { url = '/api/cues/shift'; body = { cueIds: [...ids], deltaMs: by }; }
+      } else if (typeof what === 'number') {
+        const { lo } = roomFor(sc.cues, new Set([id]), MAX_MS), by = Math.max(lo, what);
+        if (by) body = { startMs: cue.startMs + by, push: true };
+      } else {
+        const at = Math.round(head) - cue.startMs, take = cue.clips.find((k) => k.id === cue.clipId);
+        if (!canCutAt(cue, at)) body = null;
+        else if (what === 'end') body = { lengthMs: at, mode: 'trim' };
+        else if (!take || take.loops !== 0 || take.lengthMs - at >= MIN_CUT_MS) body = { trimStartMs: cue.startMs + at };
+      }
+      if (!body) { wrongSound(); return; }
+      const next = await runOnCue('POST', url, body);
+      const then = next?.scenes.find((s) => s.id === sc.id);
+      if (!next || !then) return;
+      keyState.current = { ...keyState.current, content: next, scene: then };
+      const now = then.cues.find((c) => c.id === id), el = scroller.current;
+      if (typeof what === 'number' && now && el) { // the window goes along when the cue would leave it
+        const px = x(now.startMs);
+        if (px < el.scrollLeft || px > el.scrollLeft + vw - EDGE) el.scrollLeft = Math.max(0, what < 0 ? px - EDGE : px - vw + 2 * EDGE);
+      }
+    }).finally(() => { editing.current--; });
+  };
   useEffect(() => {
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
     const key = (e: KeyboardEvent) => {
@@ -877,6 +912,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     }
     // Record, mute and solo are on their letters alone, too, as in most audio programs.
     if (/^[rms]$/i.test(e.key) && !e.shiftKey) { if (!e.repeat) onCtrl(e.key.toLowerCase()); return true; }
+    const edit = editOf(e);
+    if (edit !== null) { onEdit(edit, e.repeat); return true; }
     const page = e.key === 'PageUp' || e.key === 'PageDown', back = e.key === 'ArrowLeft' || e.key === 'PageUp';
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Tab') {
       const round = e.key === 'Tab', up = e.key === 'ArrowUp' || (round && e.shiftKey);

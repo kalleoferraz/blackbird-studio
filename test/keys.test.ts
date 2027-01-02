@@ -83,3 +83,15 @@ test('the keys on the cue under the playhead', () => {
   for (const k of ['n', 't', 'g', 'Enter']) assert.equal(act(k, { ctrlKey: true }), null); // the browser's, and saving a text
   assert.equal(act('g'), 'generate');
 });
+
+test('the keys that move and trim the selected cue on the timeline', async () => {
+  const { editOf, roomFor } = await import('../web/src/keys/moves.ts');
+  const key = (key: string, code: string, shiftKey = false) => editOf({ key, code, shiftKey });
+  assert.deepEqual([key(',', 'Comma'), key('.', 'Period'), key('<', 'Comma', true), key(':', 'Period', true)], [-100, 100, -1000, 1000]);
+  assert.deepEqual([key('i', 'KeyI'), key('O', 'KeyO'), key('I', 'KeyI', true), key('x', 'KeyX')], ['start', 'end', null, null]);
+  const c = (id: string, laneId: string, startMs: number, lengthMs: number) => ({ id, laneId, startMs, lengthMs });
+  const cues = [c('a', 'l', 500, 1000), c('b', 'l', 2000, 1000), c('c', 'l', 3300, 1000), c('d', 'm', 1000, 500)];
+  assert.deepEqual(roomFor(cues, new Set(['b']), 10_000), { lo: -500, hi: 300 });
+  assert.deepEqual(roomFor(cues, new Set(['a', 'b']), 10_000), { lo: -500, hi: 300 });
+  assert.deepEqual(roomFor(cues, new Set(['c', 'd']), 10_000), { lo: -300, hi: 5700 });
+});
