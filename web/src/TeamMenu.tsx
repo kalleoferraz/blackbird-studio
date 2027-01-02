@@ -36,7 +36,7 @@ const GAP = 12; // px at least between those chosen and the others
  * chosen as fit keep their name, from the left, with a + before the circles of the rest of them; and at last those circles are counted too.
  * Pointing at one shows its name and model.
  */
-export function TeamMenu({ assistants, threads, only, onChange, actions, wanted, onShown }: { assistants: AssistantView[]; /** All of them, for the numbers. */ threads: ThreadView[]; only: string[] | null; onChange: (only: string[] | null) => void; actions: TeamActions; /** Open the menu, and say so. */ wanted: boolean; onShown: () => void }) {
+export function TeamMenu({ assistants, threads, only, onChange, most = Infinity, actions, wanted, onShown }: { /** No more than so many can be chosen. */ most?: number; assistants: AssistantView[]; /** All of them, for the numbers. */ threads: ThreadView[]; only: string[] | null; onChange: (only: string[] | null) => void; /** Missing where one only chooses, as in a thread's settings. */ actions?: TeamActions; /** Open the menu, and say so. */ wanted?: boolean; onShown?: () => void }) {
   const online = useOnline(), [menu, setMenu] = useState<HTMLElement | null>(null), [seen, setSeen] = useState<AssistantView[]>([]), { trigger, balloon, shut } = usePriceBalloon();
   const box = useRef<HTMLSpanElement>(null), ruler = useRef<HTMLSpanElement>(null), n = assistants.length, [fits, setFits] = useState({ /** So many have their name. */ names: 0, /** So many of those chosen are shown, and of the others. */ on: n, off: 0 });
   const chosen = (id: string) => !only || only.includes(id);
@@ -72,42 +72,45 @@ export function TeamMenu({ assistants, threads, only, onChange, actions, wanted,
     return () => watch.disconnect();
   }, [row.map((a) => a.id + first.get(a.id)).join(), yes.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (wanted) { setMenu(button.current); onShown(); } }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (wanted) { setMenu(button.current); onShown?.(); } }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
   const on = Math.min(fits.on, yes.length), offs = Math.min(fits.off, no.length), names = Math.min(fits.names, n), restOn = yes.slice(on), restOff = no.slice(offs);
   const counted = (who: AssistantView[]) => who.length > 0 && <span className="ai-team-more" {...hint(who)}>+{who.length}</span>;
   const one = (a: AssistantView, i: number, named: boolean) => <span key={a.id} className={'ai-team-one' + (named ? ' named' : '') + (chosen(a.id) ? '' : ' off') + (i === yes.length ? ' apart' : '')} style={{ '--c': a.colour } as CSSProperties} {...hint([a])}><Circle colour={a.colour} full={chosen(a.id)} />{named && <span>{first.get(a.id)}</span>}</span>;
   const hint = (who: AssistantView[]) => ({ onPointerEnter: (e: PointerEvent<HTMLElement>) => { if (e.pointerType === 'mouse' && !menu) { setSeen(who); trigger.onPointerEnter(e); } }, onPointerLeave: trigger.onPointerLeave });
   const flip = (id: string) => { const next = assistants.map((a) => a.id).filter((x) => (x === id) !== chosen(x)); onChange(next.length === n ? null : next); };
+  // All, or as many as may be chosen: those chosen stay, and the next ones in the menu's order join them.
+  const full = yes.length >= Math.min(most, n), limit = `At most ${most} can be chosen`;
+  const all = () => { if (full) return onChange([]); if (n <= most) return onChange(null); const ids = new Set([...yes, ...no].slice(0, most).map((a) => a.id)); onChange(assistants.map((a) => a.id).filter((x) => ids.has(x))); };
   const [more, setMore] = useState<{ a: AssistantView; at: HTMLElement } | null>(null), moreOpen = useRef(false);
   moreOpen.current = !!more;
   // While an assistant's own menu is open, a click in it is not one outside this menu.
   const close = () => { if (!moreOpen.current) setMenu(null); }, then = (fn: () => void) => () => { setMore(null); setMenu(null); fn(); };
   const off = (ok: boolean, title: string) => ({ disabled: !ok, title: ok ? title : `${title}. ${NEEDS_ONLINE}`, 'aria-label': title });
   const itemsOf = (a: AssistantView): MenuItem[] => [
-    { label: 'Open private chat', disabled: !online && !actions.canChat(a.id), onClick: then(() => actions.onChat(a.id)) },
-    ...(actions.owner ? ['sep', { label: 'Duplicate', disabled: !online, onClick: then(() => actions.owner!.onDuplicate(a)) }, { label: 'Settings', disabled: !online, onClick: then(() => actions.owner!.onSettings(a)) },
+    { label: 'Open private chat', disabled: !online && !actions?.canChat(a.id), onClick: then(() => actions?.onChat(a.id)) },
+    ...(actions?.owner ? ['sep', { label: 'Duplicate', disabled: !online, onClick: then(() => actions.owner!.onDuplicate(a)) }, { label: 'Settings', disabled: !online, onClick: then(() => actions.owner!.onSettings(a)) },
       { label: 'Remove', danger: true, disabled: !online, onClick: then(() => actions.owner!.onRemove(a)) }] as MenuItem[] : [])];
   return <>
-    <button ref={button} type="button" className="ai-team-open" disabled={!n && !actions.onPrompts} aria-haspopup="menu" aria-expanded={!!menu} aria-label={!n ? 'No assistants' : `Assistants: ${only ? yes.map((a) => a.nickname).join(', ') || 'none' : 'all'} chosen. Choose and manage`} onClick={(e) => { const el = e.currentTarget; shut(); setMenu((was) => (was ? null : el)); }}>
+    <button ref={button} type="button" className="ai-team-open" disabled={!n && !actions?.onPrompts} aria-haspopup="menu" aria-expanded={!!menu} aria-label={!n ? 'No assistants' : `Assistants: ${only ? yes.map((a) => a.nickname).join(', ') || 'none' : 'all'} chosen. Choose${actions ? ' and manage' : ''}`} onClick={(e) => { const el = e.currentTarget; shut(); setMenu((was) => (was ? null : el)); }}>
       <span ref={box} className="ai-team">{!n && <span className="ai-team-none">No assistants</span>}{row.slice(0, names).map((a, i) => one(a, i, true))}{names > 0 && names < yes.length && <span className="ai-team-plus" aria-hidden="true">+</span>}
         {yes.slice(names, on).map((a, i) => one(a, names + i, false))}{counted(restOn)}{names <= yes.length && <>{no.slice(0, offs).map((a, i) => one(a, yes.length + i, false))}{counted(restOff)}</>}
         <span ref={ruler} className="ai-team-ruler" aria-hidden="true"><span className="ai-team-one" /><span className="ai-team-more">+{n}</span><span className="ai-team-plus">+</span>{row.map((a) => <span key={a.id} className="ai-team-one named"><Circle colour={a.colour} /><span>{first.get(a.id)}</span></span>)}</span></span>
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
-    {actions.onNew && <button type="button" className="ai-team-add" {...off(online, 'Add new assistant')} onClick={actions.onNew}><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>}
+    {actions?.onNew && <button type="button" className="ai-team-add" {...off(online, 'Add new assistant')} onClick={actions.onNew}><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>}
     {seen.length > 0 && balloon(seen.map((a) => <div key={a.id} className="ai-team-hint"><b style={{ color: a.colour }}>{a.nickname}</b><div className="ai-who-model">{a.model?.name ?? 'No model'}</div></div>))}
     {menu && <Menu anchor={menu} items={[]} className={'ai-who-menu ai-team-menu' + (costs ? '' : ' no-costs')} style={{ maxHeight: `max(220px, calc(100dvh - ${Math.round(menu.getBoundingClientRect().bottom) + 10}px))` }} onClose={close}>
-      {n > 0 && <div className="ai-team-row ai-team-heads"><span className="ai-team-first"><input type="checkbox" ref={(el) => { if (el) el.indeterminate = yes.length > 0 && no.length > 0; }} checked={!no.length} aria-label="Select all" title={no.length ? 'Select all' : 'Deselect all'} onChange={() => onChange(no.length ? null : [])} />
+      {n > 0 && <div className="ai-team-row ai-team-heads"><span className="ai-team-first"><input type="checkbox" ref={(el) => { if (el) el.indeterminate = yes.length > 0 && !full; }} checked={full} aria-label="Select all" title={full ? 'Deselect all' : n > most ? `Select ${most}, the most that can be chosen` : 'Select all'} onChange={all} />
           <Head by="name" label="Name" sorting={sorting} onSort={setSorting}>Name/Model</Head></span>
         <Head by="liked" label="Answers that were well done" sorting={sorting} onSort={setSorting}><HeartIcon on /></Head><Head by="accepted" label="Suggestions accepted" sorting={sorting} onSort={setSorting}><DecisionIcon state="accepted" /></Head>
         <Head by="rejected" label="Suggestions rejected" sorting={sorting} onSort={setSorting}><DecisionIcon state="rejected" /></Head>{costs && <Head by="spent" label="Spent in the threads" sorting={sorting} onSort={setSorting}><CostsIcon /></Head>}
         <button type="button" className="ai-team-switch" aria-pressed={relative} title={relative ? 'Percentages count: click for the numbers' : 'Numbers count: click for the percentages'} aria-label="Percentages above, and sort by them" onClick={() => setRelative(!relative)}><NumberPercentIcon relative={relative} /></button></div>}
       <div className="ai-team-list" onScroll={() => setMore(null)}>{rows.map(({ a, t }) => { const name = first.get(a.id)!; return <div key={a.id} className="ai-team-row">
-        <button type="button" className="menu-item" role="menuitemcheckbox" aria-checked={chosen(a.id)} onClick={() => flip(a.id)}><Circle colour={a.colour} full={chosen(a.id)} />
+        <button type="button" className="menu-item" role="menuitemcheckbox" aria-checked={chosen(a.id)} {...(yes.length >= most && !chosen(a.id) ? { disabled: true, title: limit } : {})} onClick={() => flip(a.id)}><Circle colour={a.colour} full={chosen(a.id)} />
           <span className="ai-team-name"><b style={{ color: a.colour }}>{a.nickname}</b><span className="muted">{a.model?.name ?? 'No model'}</span>{a.problem && <span className="ai-problem">{a.problem}</span>}</span></button>
         <Part n={t.liked} of={t.answers} what="answers were well done" relative={relative} /><Part n={t.accepted} of={t.made} what="suggestions were accepted" relative={relative} /><Part n={t.rejected} of={t.made} what="suggestions were rejected" relative={relative} />
         {costs && <Cell relative={relative && total > 0} title={`What ${a.nickname} cost in the threads${total ? ', and its part of what all cost' : ''}`} n={t.spent.map((x) => x.text).join(' + ') || '–'} share={total ? percent(t.spent[0]?.cost ?? 0, total) : ''} />}
-        <button type="button" className="ai-team-do" aria-haspopup="menu" aria-expanded={more?.a.id === a.id} title={`More for ${name}`} aria-label={`More for ${name}`} onClick={(e) => { const at = e.currentTarget; setMore((was) => (was?.a.id === a.id ? null : { a, at })); }}>⋯</button></div>; })}</div>
-      {(actions.onNew || actions.onPrompts || actions.onCosts) && <div className="ai-team-foot">
+        {actions && <button type="button" className="ai-team-do" aria-haspopup="menu" aria-expanded={more?.a.id === a.id} title={`More for ${name}`} aria-label={`More for ${name}`} onClick={(e) => { const at = e.currentTarget; setMore((was) => (was?.a.id === a.id ? null : { a, at })); }}>⋯</button>}</div>; })}</div>
+      {actions && (actions.onNew || actions.onPrompts || actions.onCosts) && <div className="ai-team-foot">
         {actions.onNew && <button type="button" className="linklike" {...off(online, 'New assistant')} onClick={then(actions.onNew)}>New assistant</button>}
         {actions.onPrompts && <button type="button" className="linklike" {...off(online, 'Prompts for all assistants')} onClick={then(actions.onPrompts)}>Shared prompt</button>}
         {actions.onCosts && <button type="button" className="linklike" {...off(online, 'AI costs and monthly limit')} onClick={then(actions.onCosts)}>Costs</button>}</div>}</Menu>}

@@ -668,7 +668,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       try { await api('POST', `/api/notes/${noteId}/done`, { done }); await loadNotes(); void loadProject(); } catch (e) { setError(errorText(e)); }
     },
     show: (r) => { setNoteRequest({ ...r, n: Date.now() }); showView('notes'); }, add: (target, label) => setAddNote({ target, label }) }), [notes, shownReferences, shownDocuments, perms, loadNotes, loadProject, showView, online]);
-  const ai = useAiThreads(projectId, editionNow ?? null, perms.can('assistants.use'), () => showView('assistants'), () => { refreshAfterEdit(); reloadSegments(); void loadNotes(); });
+  const ai = useAiThreads(projectId, editionNow ?? null, perms.can('assistants.use'), () => showView('assistants'), () => { refreshAfterEdit(); reloadSegments(); void loadNotes(); }, editions, (id) => void switchEdition(id));
   // The views, their places and scroll positions are saved in the browser.
   const saveViews = useRef(() => undefined as void);
   saveViews.current = () => {

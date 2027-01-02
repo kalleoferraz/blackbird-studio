@@ -85,11 +85,12 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       {removing && <RemoveAssistant assistant={removing} onClose={() => setRemoving(null)} onRemoved={(v) => { setView(v); ai.reload(); }} onError={setError} />}
   </>;
   const integrations = view && noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? 'None of your AI models can be used now.' : 'Assistants work with your own account at an AI provider.'} Set a key and choose the models in Integrations.</p><button type="button" className="primary" {...needsOnline(online)} onClick={onIntegrations}>Open Integrations</button></div>;
-  const openThread = (id: string) => setAt({ kind: 'thread', id }), problem = <Message text={error} onClose={() => setError('')} />;
+  // One of another edition: the script goes there too, since its links and suggestions are about that text.
+  const openThread = (id: string) => { setAt({ kind: 'thread', id }); const other = ai.others.find((t) => t.id === id); if (other) ai.toEdition(other.editionId); }, problem = <Message text={error} onClose={() => setError('')} />;
   const takeOver = view?.owner && !view.assistants.length && !!view.others?.length && <label className="ai-copy small muted">{ai.threads.length ? 'Take assistants over from another project' : 'Or take them over from another project'}
         <select value="" {...needsOnline(online)} onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>;
-  if (view && (view.assistants.length || ai.threads.length)) {
-    return <><AllThreads key={listKey} listKey={listKey} threads={ai.threads} projectId={projectId} assistants={view.assistants} notice={<>{problem}{integrations}{takeOver}</>} onOpen={openThread} onNew={(assistantIds) => setSeed({ about: '', assistantIds })}
+  if (view && (view.assistants.length || ai.threads.length || ai.others.length || ai.failed)) {
+    return <><AllThreads key={listKey} listKey={listKey} projectId={projectId} assistants={view.assistants} notice={<>{problem}{integrations}{takeOver}</>} onOpen={openThread} onNew={(assistantIds) => setSeed({ about: '', assistantIds })}
       teamWanted={teamWanted} onTeamShown={() => setTeamWanted(false)} actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { owner: { onDuplicate: (a) => void duplicate(a), onSettings: setDialog, onRemove: setRemoving }, onPrompts: () => setDialog('prompts'), ...(costs && { onCosts: () => setDialog('usage') }), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
   }
   // Neither assistants nor threads: how to begin.

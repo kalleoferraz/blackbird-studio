@@ -13,6 +13,7 @@ import type { Currency } from '../shared/llm.js';
 import { checkId, editionOfPart, type Access } from './access.js';
 import { NO_CONTEXT, readContext, AI_GENERAL_PROMPT, assistantAccess, type AssistantRow } from './assistants.js';
 import { authenticate } from './auth-routes.js';
+import { editionsOf } from './editions.js';
 import { keepsTrace, mayTrace } from './trace.js';
 import { HttpError, asBody, badRequest, notFound, optString, reqString } from './http.js';
 import { projectOwner } from './owner.js';
@@ -36,7 +37,7 @@ export interface CueChange { /** The cue's code, the end of its ID. */ code: str
 export interface CueMention { threadId: string; messageId: string | null; how: 'named' | 'seen' | 'about'; by: string | null; at: string }
 export interface ThreadShare { assistantId: string; input: number; cached: number; output: number; cost: number; currency: Currency | null; /** Finished answers, and how many of them were well done. */ answers: number; liked: number; made: number; accepted: number; rejected: number }
 export interface ThreadView {
-  id: string; title: string | null; prompt: string | null; leadId: string | null; assistantIds: string[]; cueIds: string[]; noteId: string | null;
+  id: string; /** The edition whose text it is about. */ editionId: string; title: string | null; prompt: string | null; leadId: string | null; assistantIds: string[]; cueIds: string[]; noteId: string | null;
   /** What its assistants read unless a prompt says otherwise. */
   reads: AssistantContext;
   origin: ThreadRow['origin']; startedBy: string | null; createdAt: string; updatedAt: string;
@@ -98,7 +99,7 @@ export function registerThreadRoutes(app: FastifyInstance): void {
       const mine = all.filter((m) => m.t === t.id), src = t.fromThreadId ? sources.get(t.fromThreadId) : undefined, since = read.get(t.id);
       const done = (s: string) => s !== 'waiting' && s !== 'running';
       return {
-        id: t.id, title: t.title, prompt: t.prompt, leadId: t.leadId, assistantIds: team.filter((x) => x.t === t.id && !x.gone).map((x) => x.a), cueIds: cues.filter((c) => c.threadId === t.id).map((c) => c.cueId), noteId: t.noteId, reads: t.context ?? NO_CONTEXT,
+        id: t.id, editionId: t.editionId!, title: t.title, prompt: t.prompt, leadId: t.leadId, assistantIds: team.filter((x) => x.t === t.id && !x.gone).map((x) => x.a), cueIds: cues.filter((c) => c.threadId === t.id).map((c) => c.cueId), noteId: t.noteId, reads: t.context ?? NO_CONTEXT,
         origin: t.origin, startedBy: t.startedBy, createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString(),
         opening: (mine.find((m) => !m.removed && m.text.trim())?.text ?? '').replace(/\s+/g, ' ').trim(), messages: mine.filter((m) => !m.removed).length, suggestions: shares.get(t.id)!.suggestions, each: [...shares.get(t.id)!.each.values()],
         unread: mine.filter((m) => m.u !== userId && !m.removed && done(m.state) && (!since || m.at > since)).length, answering: mine.some((m) => !done(m.state)),
@@ -209,20 +210,32 @@ export function registerThreadRoutes(app: FastifyInstance): void {
 
   // ---- the list, and a new thread -----------------------------------------------------------------
 
+  /** The editions of the project in which this person may use the assistants: an author in all, others by their role in each. */
+  async function myEditions(q: Q, userId: string, projectId: string): Promise<string[]> {
+    const out: string[] = [];
+    for (const e of await editionsOf(q, projectId)) {
+      try { await assistantAccess(q, userId, projectId, e.id); out.push(e.id); } catch (x) { if (!(x instanceof HttpError) || (x.status !== 403 && x.status !== 404)) throw x; }
+    }
+    return out;
+  }
+
+  /** `threads`: of the edition asked for. `others`: of the project's other editions, for the panel's list. */
   app.get('/api/projects/:id/ai-threads', auth, async (request) => withDb(async (db) => {
     const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
-    const rows = await db.select().from(aiThread).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'))).orderBy(desc(aiThread.updatedAt), desc(aiThread.id));
-    return { threads: await views(db, me(request), rows), changes: await changesIn(db, ed.projectId, ed.id, me(request)) };
+    const rows = await db.select().from(aiThread).where(and(inArray(aiThread.editionId, await myEditions(db, me(request), ed.projectId)), eq(aiThread.kind, 'shared'))).orderBy(desc(aiThread.updatedAt), desc(aiThread.id));
+    const all = await views(db, me(request), rows);
+    return { threads: all.filter((t) => t.editionId === ed.id), others: all.filter((t) => t.editionId !== ed.id), changes: await changesIn(db, ed.projectId, ed.id, me(request)) };
   }));
 
-  /** The threads that have every word somewhere: in their name, their messages and suggestions, or the parts of the script these name. */
+  /** The threads that have every word somewhere: in their name, their messages and suggestions, or the parts of the script these name. In all editions: the list shows those of one or of all. */
   app.get('/api/projects/:id/ai-threads/search', auth, async (request): Promise<{ ids: string[] }> => withDb(async (db) => {
     const { edition: ed } = await assistantAccess(db, me(request), idOf(request), wanted(request));
     const words = wordsOf(String((request.query as { q?: unknown }).q ?? '').slice(0, 200));
     if (!words.length) return { ids: [] };
-    const rows = await db.select({ id: aiThread.id, title: aiThread.title }).from(aiThread).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared')));
-    const said = await db.select({ t: aiMessage.threadId, text: aiMessage.text, suggestions: aiMessage.suggestions }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId)).where(and(eq(aiThread.editionId, ed.id), eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt)));
-    const about = await db.select({ t: aiThreadCue.threadId, c: aiThreadCue.cueId }).from(aiThreadCue).innerJoin(aiThread, eq(aiThread.id, aiThreadCue.threadId)).where(eq(aiThread.editionId, ed.id));
+    const mine = inArray(aiThread.editionId, await myEditions(db, me(request), ed.projectId));
+    const rows = await db.select({ id: aiThread.id, title: aiThread.title }).from(aiThread).where(and(mine, eq(aiThread.kind, 'shared')));
+    const said = await db.select({ t: aiMessage.threadId, text: aiMessage.text, suggestions: aiMessage.suggestions }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId)).where(and(mine, eq(aiThread.kind, 'shared'), isNull(aiMessage.removedAt)));
+    const about = await db.select({ t: aiThreadCue.threadId, c: aiThreadCue.cueId }).from(aiThreadCue).innerJoin(aiThread, eq(aiThread.id, aiThreadCue.threadId)).where(mine);
     const by = new Map(rows.map((t) => [t.id, { texts: [t.title ?? ''], tails: new Set<string>() }]));
     for (const m of said) {
       const t = by.get(m.t);

@@ -8,7 +8,8 @@ import { editionParam } from './edition.ts';
 import { formatDateTime } from './format.ts';
 import { AssistantIcon, SuggestionIcon } from './icons.tsx';
 import { isOnline, needsOnline, onOnlineChange, useOnline } from './offline/status.ts';
-import { Menu, type MenuItem } from './ui.tsx';
+import type { Edition } from './types.ts';
+import { Menu, errorText, type MenuItem } from './ui.tsx';
 
 /** What a new thread begins with. */
 export interface ThreadSeed { cueIds?: string[]; noteId?: string; messageIds?: string[]; /** Suggestions of a private answer: one, or all that are open. */ suggestion?: { messageId: string; no?: number }; assistantIds?: string[]; /** Started on a hidden scene itself: the only way one is read. */ hiddenSceneId?: string; about: string }
@@ -18,7 +19,7 @@ export type AiRequest = { n: number } & ({ threadId: string; aim?: Aim } | { see
 export interface AiInfo {
   /** Whether this person may use the assistants here. */
   on: boolean;
-  threads: ThreadView[]; byCue: Map<string, ThreadView[]>; byNote: Map<string, ThreadView[]>; unread: number;
+  threads: ThreadView[]; /** Those of the project's other editions, and the editions themselves. */ others: ThreadView[]; editions: Edition[]; /** Why the list could not be read; empty when it was. */ failed: string; /** Shows the script in another edition. */ toEdition: (id: string) => void; byCue: Map<string, ThreadView[]>; byNote: Map<string, ThreadView[]>; unread: number;
   /** The cues ticked in the script for a new thread; null while none are being chosen. */
   picked: ReadonlySet<string> | null;
   pick: (cueId: string) => void; stopPicking: () => void;
@@ -26,29 +27,31 @@ export interface AiInfo {
   /** After the script was changed from a thread: reads again what is on screen. */
   changed: () => void;
 }
-const NONE: AiInfo = { on: false, threads: [], byCue: new Map(), byNote: new Map(), unread: 0, picked: null, pick: () => undefined, stopPicking: () => undefined, request: null, open: () => undefined, openMention: () => undefined, mentionOf: () => Promise.reject(new Error('off')), changeOf: () => undefined, start: () => undefined, reload: () => undefined, changed: () => undefined };
+const NONE: AiInfo = { on: false, threads: [], others: [], editions: [], failed: '', toEdition: () => undefined, byCue: new Map(), byNote: new Map(), unread: 0, picked: null, pick: () => undefined, stopPicking: () => undefined, request: null, open: () => undefined, openMention: () => undefined, mentionOf: () => Promise.reject(new Error('off')), changeOf: () => undefined, start: () => undefined, reload: () => undefined, changed: () => undefined };
 export const AiContext = createContext<AiInfo>(NONE);
 export const useAi = () => useContext(AiContext);
 
 /** `show`: brings the Assistants panel forward. */
-export function useAiThreads(projectId: string, editionId: string | null, on: boolean, show: () => void, onChanged: () => void): AiInfo {
-  const [threads, setThreads] = useState<ThreadView[]>([]);
+export function useAiThreads(projectId: string, editionId: string | null, on: boolean, show: () => void, onChanged: () => void, editions: Edition[], toEdition: (id: string) => void): AiInfo {
+  const [threads, setThreads] = useState<ThreadView[]>([]), [others, setOthers] = useState<ThreadView[]>([]), [failed, setFailed] = useState('');
   const [changes, setChanges] = useState<CueChange[]>([]);
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [request, setRequest] = useState<AiRequest | null>(null);
   const changing = useRef(onChanged); changing.current = onChanged;
   const showing = useRef(show); showing.current = show;
+  const moving = useRef(toEdition); moving.current = toEdition;
   const seen = useRef('');
   const reload = useCallback(() => {
     if (!on || !editionId || !isOnline()) return;
-    void api<{ threads: ThreadView[]; changes: CueChange[] }>('GET', `/api/projects/${projectId}/ai-threads${editionParam(projectId)}`).then((r) => {
+    void api<{ threads: ThreadView[]; others: ThreadView[]; changes: CueChange[] }>('GET', `/api/projects/${projectId}/ai-threads${editionParam(projectId)}`).then((r) => {
       // The script draws anew only when something changed.
-      const key = JSON.stringify([r.threads, r.changes]);
-      if (key !== seen.current) { seen.current = key; setThreads(r.threads); setChanges(r.changes); }
-    }, () => undefined);
+      setFailed('');
+      const key = JSON.stringify([r.threads, r.others, r.changes]);
+      if (key !== seen.current) { seen.current = key; setThreads(r.threads); setOthers(r.others); setChanges(r.changes); }
+    }, (e) => { if (isOnline()) setFailed(errorText(e)); });
   }, [projectId, editionId, on]);
   useEffect(() => {
-    seen.current = ''; setThreads([]); setChanges([]); setPicked(null); reload();
+    seen.current = ''; setThreads([]); setOthers([]); setFailed(''); setChanges([]); setPicked(null); reload();
     const t = window.setInterval(() => { if (!document.hidden) reload(); }, 25_000);
     const back = () => { if (!document.hidden) reload(); };
     document.addEventListener('visibilitychange', back);
@@ -64,7 +67,7 @@ export function useAiThreads(projectId: string, editionId: string | null, on: bo
     const mentionOf = (cueId: string) => api<CueMention>('GET', `/api/projects/${projectId}/ai-threads/mention?cue=${cueId}${editionParam(projectId, '&')}`);
     return {
       changeOf,
-      on, threads, byCue, byNote, unread: threads.filter((t) => t.unread).length, picked, request, reload, changed: () => changing.current(),
+      on, threads, others, editions, failed, toEdition: (id) => moving.current(id), byCue, byNote, unread: threads.filter((t) => t.unread).length, picked, request, reload, changed: () => changing.current(),
       pick: (id) => setPicked((now) => { const next = new Set(now ?? []); if (!next.delete(id)) next.add(id); return next.size ? next : null; }),
       stopPicking: () => setPicked(null),
       open: (threadId, aim) => { setRequest({ n: Date.now(), threadId, aim }); showing.current(); },
@@ -79,7 +82,7 @@ export function useAiThreads(projectId: string, editionId: string | null, on: bo
       },
       start: (seed) => { setPicked(null); setRequest({ n: Date.now(), seed }); showing.current(); },
     };
-  }, [on, threads, changes, picked, request, reload, projectId]);
+  }, [on, threads, others, editions, failed, changes, picked, request, reload, projectId]);
 }
 
 export const threadName = (t: Pick<ThreadView, 'title' | 'opening'>): string => t.title || (t.opening.length > 60 ? `${t.opening.slice(0, 58).trimEnd()}…` : t.opening) || 'Thread';

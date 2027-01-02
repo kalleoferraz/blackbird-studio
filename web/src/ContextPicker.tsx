@@ -7,6 +7,7 @@ import type { ContextSizes } from '../../src/llm/context.ts';
 import { api } from './api.ts';
 import { editionParam } from './edition.ts';
 import { FolderIcon } from './icons.tsx';
+import { usePriceBalloon } from './priceBalloon.tsx';
 import { errorText } from './ui.tsx';
 
 const tokens = (n: number) => (n < 1000 ? String(Math.round(n)) : n < 100_000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`);
@@ -19,14 +20,14 @@ export function ContextPicker({ projectId, value, onChange, prices: known, own }
   /** Those of the models that will read it, when known (only the owner has them). */ prices: Price[];
   /** The length of the prompts that come on top. */ own: number;
 }) {
-  const prices = useCosts() ? known : [];
+  const prices = useCosts() ? known : [], { trigger, balloon } = usePriceBalloon(true);
   const [sizes, setSizes] = useState<ContextSizes | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string[]>([]);
   const [hidden] = useState(value.hidden ?? []); // those it came with: unticked, they can still be ticked again
   useEffect(() => { void api<ContextSizes>('GET', `/api/projects/${projectId}/assistants/context${sep(editionParam(projectId))}${hidden.length ? `hidden=${hidden.join(',')}` : ''}`).then(setSizes, (e) => setError(errorText(e))); }, [projectId, hidden]);
   const marks = useMemo(() => marksOf(sizes?.chapters ?? [], value), [sizes, value]);
-  if (!sizes) return <div><div className="ai-label">What is read</div><p className="muted small">{error || 'Measuring the script…'}</p></div>;
+  if (!sizes) return <div><div className="ai-context-head"><h3 className="ai-context-title">Context</h3></div><div className="ai-label">What is read</div><p className="muted small">{error || 'Measuring the script…'}</p></div>;
   const notes = choiceTokens(sizes.chapters, [], { ...value, notes: true }) - choiceTokens(sizes.chapters, [], { ...value, notes: false });
   const opened = sizes.opened.filter((x) => value.hidden?.includes(x.id)).reduce((n, x) => n + x.tokens + (value.notes ? x.notes : 0), 0);
   const total = sizes.base + own / 3.3 + opened + choiceTokens(sizes.chapters, sizes.documents, value) + (value.characters === false ? 0 : sizes.characters) + (value.index === false ? 0 : sizes.index);
@@ -50,8 +51,13 @@ export function ContextPicker({ projectId, value, onChange, prices: known, own }
   };
   return (
     <div className="ai-context">
+      <div className="ai-context-head"><h3 className="ai-context-title">Context</h3>
+        {/* What it costs at least, while the provider still has it in its cache, and at most, read anew. */}
+        {prices.length > 0 ? <button type="button" className="ai-size" {...trigger}>About {tokens(total)} tokens</button> : <b className="ai-size">About {tokens(total)} tokens</b>}</div>
+      {prices.length > 0 && balloon(<table className="ai-size-cost"><tbody>
+        <tr><th>At least</th><td>{cost(total, (p) => p.cached)}</td><td className="muted">while the provider has it in its cache</td></tr>
+        <tr><th>At most</th><td>{cost(total, (p) => p.cacheWrite)}</td><td className="muted">when it is read anew</td></tr></tbody></table>)}
       <div className="ai-label">What is read before each question</div>
-      <div className="ai-size"><b>About {tokens(total)} tokens</b>{prices.length > 0 && <span className="muted small"> · {cost(total, (p) => p.cacheWrite)} per question{prices.length > 1 && ` to all ${prices.length}`}, {cost(total, (p) => p.cached)} while the provider still has it in its cache</span>}</div>
       {sizes.opened.length > 0 && <><div className="ai-label sub">Hidden {sizes.opened.length === 1 ? 'scene' : 'scenes'} this thread was started on</div>
         {sizes.opened.map((x) => <label key={x.id} className="ai-node top"><input type="checkbox" checked={!!value.hidden?.includes(x.id)} onChange={(e) => onChange({ ...value, hidden: e.target.checked ? [...(value.hidden ?? []), x.id] : value.hidden?.filter((y) => y !== x.id) })} /><span>{x.name}</span><span className="muted small ai-num">{tokens(x.tokens)}</span></label>)}
         <div className="ai-label sub">Script</div></>}

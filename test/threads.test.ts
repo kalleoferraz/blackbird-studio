@@ -338,6 +338,22 @@ describe('shared threads', () => {
     assert.equal(await spent(), before, 'what it cost stays');
   });
 
+  it('stands in the list of other editions too, for who may use the assistants there', async () => {
+    const original = (await p.call('ann', 'GET', `/api/projects/${book}/editions`)).body.editions[0].id as string;
+    const made = await p.call('ann', 'POST', `/api/projects/${book}/editions`, { source: original, title: `Tide ${run}`, language: 'en-US' });
+    assert.equal(made.status, 201);
+    const other = (await p.call('ann', 'GET', `/api/projects/${book}/editions`)).body.editions.find((e: any) => e.id !== original).id as string;
+    const here = (await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { text: 'Lontra daqui', assistantIds: [] })).body.thread.id as string;
+    const there = (await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { text: 'Otter over there', assistantIds: [], edition: other })).body.thread.id as string;
+    const list = async (who: string, ed: string) => { const b = (await p.call(who, 'GET', `/api/projects/${book}/ai-threads?edition=${ed}`)).body, pick = (l: any[]) => l.filter((t) => t.id === here || t.id === there).map((t) => [t.id, t.editionId]); return [pick(b.threads), pick(b.others)]; };
+    assert.deepEqual(await list('ann', original), [[[here, original]], [[there, other]]]);
+    assert.deepEqual(await list('ann', other), [[[there, other]], [[here, original]]]);
+    assert.deepEqual(await list('eva', original), [[[here, original]], []], 'an editor of the original has no role in the other edition');
+    const find = async (who: string, q: string) => (await p.call(who, 'GET', `/api/projects/${book}/ai-threads/search?q=${q}&edition=${original}`)).body.ids;
+    assert.deepEqual([await find('ann', 'otter'), await find('ann', 'lontra'), await find('eva', 'otter')], [[there], [here], []]);
+    for (const x of [here, there]) await p.call('ann', 'DELETE', `/api/ai-threads/${x}`);
+  });
+
   it('is found by words of its messages and of the parts it names, in any order and in part', async () => {
     const code = `[${cue.slice(-6)}]`, make = async (text: string, more: object = {}) => (await p.call('ann', 'POST', `/api/projects/${book}/ai-threads`, { text, assistantIds: [], ...more })).body.thread.id as string;
     const named = await make(`Zebras olham para ${code}`), about = await make('Girafas também', { cueIds: [cue] }), titled = await make('Nada', { title: 'Coração valente' });

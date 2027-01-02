@@ -128,10 +128,12 @@ export function Menu({ anchor, items, onClose, children, className, place, style
   }, [anchor, place]);
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(anchor instanceof HTMLElement && anchor.contains(e.target as Node))) onClose(); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // In a dialog, Escape closes the menu and not the dialog with it.
+    const inDialog = anchor instanceof HTMLElement && !!anchor.closest('.dialog');
+    const key = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (inDialog) e.preventDefault(); onClose(); };
     document.addEventListener('mousedown', down);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+    document.addEventListener('keydown', key, inDialog);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key, inDialog); };
   }, [anchor, onClose]);
   return createPortal(
     <div ref={ref} className={'menu' + (className ? ' ' + className : '')} style={{ ...style, left: pos?.left ?? -999, top: pos?.top ?? -999 }}>
