@@ -19,7 +19,8 @@ import { holdUpdates } from './updates.ts';
 import { Spinner } from './Spinner.tsx';
 import { useSceneImport } from './ImportScene.tsx';
 import { useScriptExport } from './SceneExport.tsx';
-import { editionFileTitle } from './scriptExport.ts';
+import type { ExportFormat } from './sceneExport.ts';
+import { editionFileTitle, type ExportScope } from './scriptExport.ts';
 import { foldKey } from '../../src/shared/documents.ts';
 import { ScriptColumn } from './ScriptColumn.tsx';
 import { AssistantIcon, ChevronIcon, FolderIcon, IndexIcon, NoteIcon, PageIcon, PersonIcon, QuillIcon } from './icons.tsx';
@@ -436,6 +437,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
   // "Export" of a chapter or a segment, from the index.
   const scriptExport = useScriptExport({ projectId, onError: setError, onShow: (_, at) => showCue(at) });
+  const exportOf = (edition: Edition | undefined) => (scope: ExportScope, format: ExportFormat) => scriptExport.ask({ editionId: edition?.id ?? editionNow, title: edition?.title ?? project?.title ?? '', subtitle: edition?.subtitle, fileTitle: edition ? editionFileTitle(edition) : project?.title ?? '', scope }, format);
 
   // A place picked elsewhere (the To translate list in Project Overview): a cue, or a character to open.
   useEffect(() => {
@@ -856,7 +858,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
             onOpenScene={openScene}
             onPick={() => showView('script')}
             importItems={sceneImport.items} reveal={reveal}
-            onExport={(scope, format) => scriptExport.ask({ editionId: editionNow, title: shown?.title ?? project.title, subtitle: shown?.subtitle, fileTitle: shown ? editionFileTitle(shown) : project.title, scope }, format)} onRevealed={() => setReveal(null)}
+            onExport={exportOf(shown)} onRevealed={() => setReveal(null)}
             onStory={setStory} onOpenSegment={(id) => { setJumping(null); openSegment(id); }} onError={setError} onChanged={() => { void loadProject(); void loadNotes(); reloadSegments(); }} />
           : <DocumentsIndex projectId={projectId} groups={documents} currentId={docId} dirty={dirtyDocs} readOnly={!perms.can('documents.edit')} onGroups={setDocuments} onOpen={openDocument}
             onDeleted={(ids) => {
@@ -903,7 +905,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
               }}
               onAt={(at) => setViews((v) => patchScript(v, t.id, { at }))} onScrolled={() => saveViews.current()}
               onEditing={setEditing} record={record} onRename={(kind, id, title) => void renameTitle(kind, id, title)}
-              characters={characters} importItems={sceneImport.items} onError={setError}
+              characters={characters} importItems={sceneImport.items} onExport={exportOf(editions.find((e) => e.id === t.editionId) ?? shown)} onError={setError}
               onNewCharacter={(then) => { if (isMobile) showView('characters'); openEditor({ then }); }}
               onOpenCharacter={readOnly ? undefined : (c) => { if (isMobile) showView('characters'); openEditor({ character: c }); }} />
           ) : visitedDocs.current.has(t.docId) && (

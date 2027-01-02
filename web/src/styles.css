@@ -145,9 +145,9 @@ input.inline { background: transparent; border: 1px solid transparent; padding: 
 .doc { width: var(--doc-w, auto); max-width: 750px; margin: 0 auto 0 var(--doc-x, auto); }
 .chapter-title { font-size: .85rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; } .segment-title { font-size: 1.7rem; font-weight: 600; margin-bottom: 14px; display: block; }
 input.chapter-title, input.segment-title { width: 100%; }
-/* The segment's title with "Import scene" at its right end */
-.title-field { position: relative; margin-bottom: 14px; } .title-field .segment-title { margin-bottom: 0; } .title-field.with-import .segment-title { padding-right: 44px; }
-button.title-import { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--muted); } button.title-import:hover { color: var(--primary); }
+/* The segment's title with "Import scene" and "Export" at its right end */
+.title-field { position: relative; margin-bottom: 14px; } .title-field .segment-title { margin-bottom: 0; } .title-field.with-import .segment-title { padding-right: 80px; }
+button.title-import { position: absolute; right: 40px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--muted); } button.title-import:hover { color: var(--primary); } button.title-export { right: 4px; }
 .scene { margin-bottom: 22px; }
 .scene-head { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .8rem; margin-bottom: 4px; }
 .seg-label { background: transparent; border: 0; padding: 2px 4px; width: 160px; color: var(--muted); } span.seg-label { width: auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .seg-length { color: #fff; font-weight: 700; } .line { flex: 1; height: 1px; background: var(--line); }
