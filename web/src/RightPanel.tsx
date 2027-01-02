@@ -253,7 +253,7 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
       <PanelTabs tabs={tabs} current={tab} onPick={(id) => { setTab(id); if (id === 'characters' && editor) onCloseEditor(); }}
         before={onFold && <button type="button" className="fold" aria-label={tr('Collapse the right panel')} title={tr('Collapse')} onClick={() => onFold(true)}><ChevronIcon right /></button>} />
       {tab === 'assistants' && !folded && <CastContext.Provider value={allCharacters}><AssistantsPanel projectId={projectId} meId={meId} story={story} edition={edition ?? null} onOpenPart={onOpenPart} onIntegrations={onIntegrations} /></CastContext.Provider>}
-      {tab === 'flagged' && <FlaggedPanel editionId={edition?.id ?? null} characters={allCharacters} story={story} onOpenCue={(c) => onOpenCue(c as FileCue)} />}
+      {tab === 'flagged' && <FlaggedPanel projectId={projectId} editionId={edition?.id ?? null} characters={allCharacters} story={story} onOpenCue={(c) => onOpenCue(c as FileCue)} />}
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}
         request={noteRequest} onChanged={onNotesChanged} onError={onError} />}
       {tab === 'library' && <LibrarySections edition={edition ?? null} characters={allCharacters} placeholder={placeholder}

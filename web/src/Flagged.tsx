@@ -5,6 +5,7 @@ import { REVIEWS, REVIEW_LABEL, type Review } from '../../src/shared/review.ts';
 import { api } from './api.ts';
 import { ReviewEntry, ReviewIcon } from './ReviewExport.tsx';
 import type { Character, Story } from './types.ts';
+import { useLocalState } from './ui.tsx';
 
 interface FlaggedCue {
   id: string; type: 'speech' | 'sfx' | 'music'; lyrics: boolean; characterId: string | null; text: string; startMs: number; lengthMs: number;
@@ -21,18 +22,19 @@ function Summary({ cues }: { cues: FlaggedCue[] }) {
 
 /**
  * The Flagged tab: every cue of the edition in use that waits for review, grouped by chapter, segment and scene,
- * each group closed with a summary of its flags. A cue opens in the script.
+ * each group closed with a summary of its flags until it is opened; the open ones are kept in the browser. A cue opens in the script.
  */
-export function FlaggedPanel({ editionId, characters, story, onOpenCue }: { editionId: string | null; characters: Character[]; story: Story; onOpenCue: (c: { segmentId: string; cueId: string }) => void }) {
+export function FlaggedPanel({ projectId, editionId, characters, story, onOpenCue }: { projectId: string; editionId: string | null; characters: Character[]; story: Story; onOpenCue: (c: { segmentId: string; cueId: string }) => void }) {
   const [cues, setCues] = useState<FlaggedCue[] | null>(null);
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [openList, setOpenList] = useLocalState<string[]>(`rs.flaggedOpen.${projectId}`, []); // of all editions: the ids differ
+  const open = new Set(openList);
   useEffect(() => {
     if (!editionId) return;
     let live = true;
     void api<{ cues: FlaggedCue[] }>('GET', `/api/editions/${editionId}/flagged`).then((r) => { if (live) setCues(r.cues); }).catch(() => { if (live) setCues([]); });
     return () => { live = false; };
   }, [editionId, story]);
-  const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const toggle = (k: string) => setOpenList(open.has(k) ? openList.filter((x) => x !== k) : [...openList, k]);
   if (!cues) return <div className="panel-body"><Spinner /></div>;
   if (!cues.length) return <div className="panel-body"><p className="muted">{tr('Nothing flagged in this edition.')}</p></div>;
 
