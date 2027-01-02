@@ -1,6 +1,7 @@
 // A small promise wrapper over the browser's IndexedDB: the one database that keeps the text and structure for offline use.
 // Stores: `responses` (server answers by request address), `outbox` (edits waiting to be sent) and `meta` (small values).
 
+import { tr } from '../i18n.ts';
 const NAME = 'blackbird-offline';
 const VERSION = 1;
 export type StoreName = 'responses' | 'outbox' | 'meta';
@@ -24,7 +25,7 @@ function open(): Promise<IDBDatabase> {
       resolve(db);
     };
     req.onerror = () => { opening = null; reject(req.error); };
-    req.onblocked = () => { opening = null; reject(new Error('The offline store is blocked by another tab.')); };
+    req.onblocked = () => { opening = null; reject(new Error(tr('The offline store is blocked by another tab.'))); };
   });
   return opening;
 }

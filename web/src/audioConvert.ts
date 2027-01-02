@@ -1,5 +1,6 @@
 // Audio the server cannot store as it is (OGG, M4A, FLAC, AAC, Opus, AIFF…) is decoded by the browser and uploaded as a WAV
 // master (the server derives the MP3 copy), or as an MP3 when the WAV would be larger than the server accepts.
+import { tr } from './i18n.ts';
 import { createMp3Encoder } from 'wasm-media-encoders';
 
 const STORED = /\.(wav|mp3)$/i;
@@ -31,9 +32,9 @@ export async function asUploadable(f: File, { shrink = false } = {}): Promise<Fi
     const ctx = new OfflineAudioContext(1, 1, RATE); // decodes to 48 kHz, keeping the file's channels
     audio = await ctx.decodeAudioData(await f.arrayBuffer());
   } catch {
-    throw new Error('This browser cannot read that audio format. Convert it to WAV or MP3 first.');
+    throw new Error(tr('This browser cannot read that audio format. Convert it to WAV or MP3 first.'));
   }
-  if (audio.length === 0) throw new Error('The file has no sound.');
+  if (audio.length === 0) throw new Error(tr('The file has no sound.'));
   const ch = Math.min(2, audio.numberOfChannels);
   if (44 + audio.length * ch * 2 <= MAX_BYTES) return new File([wav16(audio, ch)], baseName(f.name) + '.wav', { type: 'audio/wav' });
   return new File([await mp3(audio, ch)], baseName(f.name) + '.mp3', { type: 'audio/mpeg' });

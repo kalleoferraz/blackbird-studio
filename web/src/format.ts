@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 export function formatMs(ms: number): string {
   const total = Math.max(0, Math.round(ms / 100) / 10);
   const m = Math.floor(total / 60);
@@ -37,14 +38,14 @@ export function formatTakeTime(at: string): string {
 export function formatDurationLong(ms: number): string {
   const tenths = Math.round(ms / 100);
   const h = Math.floor(tenths / 36000), min = Math.floor((tenths % 36000) / 600), s = ((tenths % 600) / 10).toFixed(1);
-  return [h ? `${h} h` : '', h || min ? `${min} min` : '', `${s} s`].filter(Boolean).join(' ');
+  return [h ? `${h} h` : '', h || min ? tr('{0} min', min) : '', `${s} s`].filter(Boolean).join(' ');
 }
 export function ago(iso: string | null): string {
-  if (!iso) return 'never';
+  if (!iso) return tr('never');
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 60) return tr('just now');
+  if (s < 3600) return tr('{0} min ago', Math.floor(s / 60));
+  if (s < 86400) return tr('{0} h ago', Math.floor(s / 3600));
   return formatDate(iso);
 }
 /** Readable text colour on a lane colour. */
@@ -77,11 +78,11 @@ export function formatMinSec(ms: number): string {
 export function formatMinutes(ms: number): string {
   const total = Math.round(ms / 1000);
   const m = Math.floor(total / 60), sec = total % 60;
-  return m > 0 ? `${m} min ${sec} s` : `${sec} s`;
+  return m > 0 ? tr('{0} min {1} s', m, sec) : `${sec} s`;
 }
 /** Cue duration with one decimal of a second ("4.3 s"); from one minute up, minutes and whole seconds ("2min 32s"). */
 export function formatTenths(ms: number): string {
-  if (ms >= 60000) { const t = Math.round(ms / 1000); return `${Math.floor(t / 60)}min ${t % 60}s`; }
+  if (ms >= 60000) { const t = Math.round(ms / 1000); return tr('{0}min {1}s', Math.floor(t / 60), t % 60); }
   return `${(Math.round(ms / 100) / 10).toFixed(1)} s`;
 }
 

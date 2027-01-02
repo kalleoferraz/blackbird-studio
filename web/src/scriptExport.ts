@@ -1,5 +1,6 @@
 // The export of a segment, a chapter or a whole edition: its text as one Markdown file, or its audio as one WAV or MP3 file.
 // The audio is mixed scene by scene and written as it is made, so a file of hours needs no more memory than its longest scene.
+import { sceneTitle, tr, trd } from './i18n.ts';
 import { api } from './api.ts';
 import { chapterMarkdownLines, safeFileName } from '../../src/shared/script-markdown.ts';
 import { heardCues } from './nav.ts';
@@ -48,7 +49,7 @@ export async function loadScript(projectId: string, piece: ExportPiece, signal: 
 /** What is exported, in words: "Whole project", the chapter, or the chapter and its segment. */
 export function pieceName(piece: ExportPiece, story: Story): string {
   const c = chaptersOf(story, piece.scope)[0];
-  return piece.scope.kind === 'project' || !c ? 'Whole project' : piece.scope.kind === 'chapter' ? c.title : `${c.title} › ${c.segments[0]!.title}`;
+  return piece.scope.kind === 'project' || !c ? tr('Whole project') : piece.scope.kind === 'chapter' ? c.title : `${c.title} › ${c.segments[0]!.title}`;
 }
 
 /** `Title.ext`, `Ch01 - Title.ext` or `Ch01Sg02 - Title.ext`, as a scene's file is named. */
@@ -88,7 +89,7 @@ export interface AudioPlan { name: string; scenes: PlannedScene[]; frames: numbe
 export function planAudio(piece: ExportPiece, script: LoadedScript, format: AudioFormat): AudioPlan {
   const scenes = script.chapters.flatMap(({ chapter, segments }) => segments.flatMap((content) => content.scenes
     .filter((s) => s.lengthMs > 0 && heardCues(s.cues, content.lanes).some((c) => !c.muted && c.clips.some((k) => k.id === c.clipId && !k.fileMissing)))
-    .map((scene) => ({ content, scene, title: scene.label?.trim() || `Scene ${scene.position}`, place: `${chapter.title} › ${content.segment.title}` }))));
+    .map((scene) => ({ content, scene, title: sceneTitle(scene.label, scene.position), place: `${chapter.title} › ${content.segment.title}` }))));
   const frames = scenes.reduce((n, s) => n + framesOf(s.scene), 0);
   return { name: fileNameOf(piece, script, format), scenes, frames, bytes: fileBytes(format, frames) };
 }
@@ -126,7 +127,7 @@ function gathered(write: Write): { write: Write; flush: () => Promise<void> } {
 export async function chosenFile(name: string, format: AudioFormat): Promise<FileTarget | null> {
   let handle: Awaited<ReturnType<SavePicker>>;
   try {
-    handle = await savePicker()!({ suggestedName: name, types: [{ description: `${format.toUpperCase()} audio`, accept: { [MIME[format]]: [`.${format}`] } }] });
+    handle = await savePicker()!({ suggestedName: name, types: [{ description: tr('{0} audio', format.toUpperCase()), accept: { [MIME[format]]: [`.${format}`] } }] });
   } catch (e) { if ((e as Error).name === 'AbortError') return null; throw e; }
   const out = await handle.createWritable(), g = gathered((chunk) => out.write(chunk));
   return {
@@ -154,14 +155,14 @@ export async function exportAudio(plan: AudioPlan, format: AudioFormat, target: 
       signal.throwIfAborted();
       const frames = framesOf(scene);
       const step = (doing: string, share: number) => onStep({ at: i + 1, of: plan.scenes.length, title, place, doing, done: (before + share * frames) / plan.frames });
-      step('Loading the audio', 0);
+      step(tr('Loading the audio'), 0);
       try { await addScene(file, format, scene, content.lanes, (s) => step(s.label, s.done)); }
       catch (e) {
         if (signal.aborted) throw e;
-        throw new Error(`${place} › ${title}: ${e instanceof Error ? e.message : String(e)}`);
+        throw new Error(`${place} › ${title}: ${trd(e instanceof Error ? e.message : String(e))}`);
       }
       before += frames;
-      if (i === plan.scenes.length - 1) step('Finishing the file', 0);
+      if (i === plan.scenes.length - 1) step(tr('Finishing the file'), 0);
     }
     signal.throwIfAborted();
     await file.finish();

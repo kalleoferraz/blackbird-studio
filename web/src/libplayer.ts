@@ -1,5 +1,6 @@
 // The player for one library sound, played in the navigation bar. It lives outside React (like PlaybackStore) so the bar,
 // the waves and the Library panel share one audio element. While it has a track, the bar shows the library layout.
+import { tr } from './i18n.ts';
 import { createContext, useSyncExternalStore } from 'react';
 import { assetUrl } from './api.ts';
 import type { LibFile } from './types.ts';
@@ -31,7 +32,7 @@ export class LibraryPlayer {
     a.addEventListener('ended', () => { this.playing = false; this.pos = a.duration || this.dur; this.emit(); });
     a.addEventListener('loadedmetadata', () => { if (Number.isFinite(a.duration) && a.duration > 0) { this.dur = a.duration; this.emit(); } });
     a.addEventListener('timeupdate', () => { if (!this.playing) { this.pos = a.currentTime; this.emit(); } });
-    a.addEventListener('error', () => { this.playing = false; this.error = 'The file could not be played.'; this.emit(); });
+    a.addEventListener('error', () => { this.playing = false; this.error = tr('The file could not be played.'); this.emit(); });
     return a;
   }
   /** While playing, the position follows the audio element every frame so the playhead is smooth. */

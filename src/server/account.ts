@@ -5,6 +5,7 @@ import { inTransaction, withDb } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { user, userPicture } from '../db/schema.js';
 import { inspectImage } from '../images/inspect.js';
+import { isAppLocale, type AppLocale } from '../shared/app-locales.js';
 import { checkId } from './access.js';
 import { assistantAccess } from './assistants.js';
 import { authenticate, confirmPassword, mePayload } from './auth-routes.js';
@@ -14,7 +15,7 @@ import { monthRange } from './prompts.js';
 import { costsOf, setWantsCosts, spendingOf, usageRows, type ProjectCosts, type SpendingView } from './spending.js';
 
 /**
- * Account settings (Bible, decision log 2027-01-01): the signed-in person's own name, email, picture and spending.
+ * Account settings (Bible, decision log 2027-01-01): the signed-in person's own name, email, language, picture and spending.
  * The password is changed in auth-routes.ts.
  */
 
@@ -26,7 +27,7 @@ export function registerAccountRoutes(app: FastifyInstance): void {
 
   // A new email is what the person signs in with from then on, so it asks for the password.
   app.patch('/api/me', { ...auth, bodyLimit: 4096 }, async (request) => {
-    const b = asBody(request.body), account = request.account!, set: { displayName?: string; email?: string } = {};
+    const b = asBody(request.body), account = request.account!, set: { displayName?: string; email?: string; locale?: AppLocale } = {};
     if ('displayName' in b) {
       const name = typeof b.displayName === 'string' ? b.displayName.trim() : '';
       if (!name || name.length > 100) throw badRequest('invalid_display_name', 'The name needs 1 to 100 characters.');
@@ -43,6 +44,10 @@ export function registerAccountRoutes(app: FastifyInstance): void {
         if (isAdminEmail(email)) throw emailTaken();
         set.email = email;
       }
+    }
+    if ('locale' in b) {
+      if (!isAppLocale(b.locale)) throw badRequest('invalid_locale', 'Choose one of the listed languages.');
+      set.locale = b.locale;
     }
     return withDb(async (db) => {
       if (Object.keys(set).length) {

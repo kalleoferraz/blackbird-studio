@@ -1,5 +1,6 @@
 // Whether the voice options are on in the open project (its owner set an ElevenLabs key in Integrations): asked once per
 // project and person, and again when the key changes.
+import { tr } from './i18n.ts';
 import { useEffect, useState } from 'react';
 import { api } from './api.ts';
 
@@ -8,7 +9,7 @@ export interface VoiceStatus { enabled: boolean; reason?: string }
 const CHANGED = 'voice-status-changed';
 let cached: Promise<VoiceStatus> | null = null;
 let project: string | null = null;
-export const voiceStatus = () => (cached ??= api<VoiceStatus>('GET', project ? `/api/voices/status?project=${project}` : '/api/voices/status').catch(() => ({ enabled: false, reason: 'The voice settings could not be read.' })));
+export const voiceStatus = () => (cached ??= api<VoiceStatus>('GET', project ? `/api/voices/status?project=${project}` : '/api/voices/status').catch(() => ({ enabled: false, reason: tr('The voice settings could not be read.') })));
 
 /** The project that is open: its owner's account counts. Called while the script renders, before any view in it asks. */
 export function voiceProject(id: string): void {

@@ -58,27 +58,33 @@ export function changes(was: string, now: string): { from: string; to: string } 
 
 const KIND: Record<string, string> = { speech: 'Speech', sfx: 'SFX', music: 'Music', lyrics: 'Lyrics' };
 // What is quoted is marked, as the script's own words may have quotation marks too.
-const OPEN = '\u0001', SHUT = '\u0002', quoted = (s: string) => `${OPEN}"${s || '(empty)'}"${SHUT}`;
+const OPEN = '\u0001', SHUT = '\u0002';
 type Named = (link: string) => { part: string; name: string } | null;
 type Line = Pick<Suggestion, 'action' | 'part' | 'property' | 'value' | 'type' | 'place' | 'beside' | 'link' | 'was'>;
+/** Says an English text, or its translation, with `{0}`, `{1}` … replaced: the web app passes its own (web/src/i18n.ts). */
+export type Say = (en: string, ...params: unknown[]) => string;
+const english: Say = (en, ...params) => en.replace(/\{(\d)\}/g, (_, n: string) => String(params[Number(n)]));
 /** The line in pieces: our words, and those quoted from the script, with their quotation marks. */
-export const linePieces = (s: Line, nameOf: Named): { text: string; quoted: boolean }[] =>
-  marked(s, nameOf).split(/[\u0001\u0002]/).map((text, i) => ({ text, quoted: i % 2 === 1 })).filter((x) => x.text);
+export const linePieces = (s: Line, nameOf: Named, say: Say = english): { text: string; quoted: boolean }[] =>
+  marked(s, nameOf, say).split(/[\u0001\u0002]/).map((text, i) => ({ text, quoted: i % 2 === 1 })).filter((x) => x.text);
 export const suggestionLine = (s: Line, nameOf: Named): string => linePieces(s, nameOf).map((x) => x.text).join('');
 /** `nameOf`: the title or text of a part that is in the script, or of one that suggestion adds; null when it is gone. */
-function marked(s: Line, nameOf: Named): string {
-  const part = s.part === 'note' ? (s.type === 'task' ? 'task' : 'comment') : s.part;
-  if (s.action === 'add') return s.value.trim() ? `Add ${part} ${quoted(cut(s.value))}` : `Add ${part}`;
+function marked(s: Line, nameOf: Named, say: Say): string {
+  const quoted = (x: string) => `${OPEN}"${x || say('(empty)')}"${SHUT}`, kind = (x: string) => (KIND[x] ? say(KIND[x]) : x);
+  const part = say(s.part === 'note' ? (s.type === 'task' ? 'task' : 'comment') : s.part);
+  if (s.action === 'add') return s.value.trim() ? say('Add {0} {1}', part, quoted(cut(s.value))) : say('Add {0}', part);
   if (s.action === 'edit') {
     const was = s.was ?? '', now = s.value;
-    if (s.property === 'type') return `Change ${part} type ${quoted(KIND[was] ?? was)} to ${quoted(KIND[now] ?? now)}`;
-    if (s.property === 'character') return was ? `Change ${part} character ${quoted(was)} to ${quoted(now)}` : `Set ${part} character to ${quoted(now)}`;
-    if (was.trim() && now.length > was.length && now.startsWith(was) && plain(now.slice(was.length))) return `Append ${quoted(cut(now.slice(was.length)))} to ${s.property === 'title' ? 'title' : 'text'} ${quoted(ending(was))}`;
+    if (s.property === 'type') return say('Change {0} type {1} to {2}', part, quoted(kind(was)), quoted(kind(now)));
+    if (s.property === 'character') return was ? say('Change {0} character {1} to {2}', part, quoted(was), quoted(now)) : say('Set {0} character to {1}', part, quoted(now));
+    if (was.trim() && now.length > was.length && now.startsWith(was) && plain(now.slice(was.length))) return say(s.property === 'title' ? 'Append {0} to title {1}' : 'Append {0} to text {1}', quoted(cut(now.slice(was.length))), quoted(ending(was)));
     const { from, to } = changes(was, now);
-    return `Change ${part} ${quoted(from)} to ${quoted(to)}`;
+    return say('Change {0} {1} to {2}', part, quoted(from), quoted(to));
   }
   const own = s.was ?? nameOf(s.link)?.name, it = own === undefined ? part : `${part} ${quoted(cut(own))}`;
-  if (s.action === 'remove') return `Remove ${it}`;
+  if (s.action === 'remove') return say('Remove {0}', it);
   const by = s.beside ? nameOf(s.beside) : null;
-  return `Move ${it} ${!by ? (s.beside ? 'to a place that is gone' : 'to the end') : `${s.place === 'in' ? 'to the end of' : s.place} ${by.part} ${quoted(cut(by.name, 40))}`}`;
+  if (!by) return say(s.beside ? 'Move {0} to a place that is gone' : 'Move {0} to the end', it);
+  const at = `${say(by.part)} ${quoted(cut(by.name, 40))}`;
+  return say(s.place === 'in' ? 'Move {0} to the end of {1}' : s.place === 'before' ? 'Move {0} before {1}' : 'Move {0} after {1}', it, at);
 }

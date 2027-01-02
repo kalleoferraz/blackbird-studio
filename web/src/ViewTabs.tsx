@@ -1,3 +1,4 @@
+import { sceneTitle, tr } from './i18n.ts';
 import { createPortal } from 'react-dom';
 import './tabs.css';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent } from 'react';
@@ -60,9 +61,9 @@ export function ViewTabs({ views, groups, style, visible, story, segments, docum
   const [drop, setDrop] = useState<{ group: number; before: string | null } | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const docs = documents.flatMap((g) => g.documents);
-  const titleOf = (t: ViewTab & { kind: 'doc' }) => docs.find((d) => d.id === t.docId)?.title ?? 'Document';
+  const titleOf = (t: ViewTab & { kind: 'doc' }) => docs.find((d) => d.id === t.docId)?.title ?? tr('Document');
   const addable = canAddScript(views);
-  const addTitle = addable ? 'Another view of the script' : 'Two views of the script are open';
+  const addTitle = addable ? tr('Another view of the script') : tr('Two views of the script are open');
   const split_ = groups.length > 1;
   const endDrag = () => { dragged.current = null; setDrop(null); };
   // A click on a name in the path of a view on screen drops down the list it is one of (chapters, the chapter's segments,
@@ -87,10 +88,10 @@ export function ViewTabs({ views, groups, style, visible, story, segments, docum
     if (!list || !t || !chapter) return [];
     // The current one is written as the end of the path is.
     const item = (label: string, current: boolean, onClick: () => void, disabled?: boolean): MenuItem => ({ label, color: current ? 'var(--primary)' : undefined, onClick, disabled });
-    if (list.level === 'chapter') return story.chapters.map((c) => item(c.title.trim() ? `${plainIndex(c.index)}. ${c.title.trim()}` : `Ch.${plainIndex(c.index)}`,
+    if (list.level === 'chapter') return story.chapters.map((c) => item(c.title.trim() ? `${plainIndex(c.index)}. ${c.title.trim()}` : tr('Ch.{0}', plainIndex(c.index)),
       c.id === chapter.id, () => onSegment(t, c.id === chapter.id ? t.segmentId! : c.segments[0]!.id), !c.segments.length));
-    if (list.level === 'segment') return chapter.segments.map((s) => item(s.title.trim() || `Seg.${s.position}`, s.id === t.segmentId, () => onSegment(t, s.id)));
-    return (segments[t.segmentId!]?.scenes ?? []).map((sc, i) => item(sc.label?.trim() || `Scene ${i + 1}`, i + 1 === (t.at?.scene ?? 1), () => onScene(t, sc.id)));
+    if (list.level === 'segment') return chapter.segments.map((s) => item(s.title.trim() || tr('Seg.{0}', s.position), s.id === t.segmentId, () => onSegment(t, s.id)));
+    return (segments[t.segmentId!]?.scenes ?? []).map((sc, i) => item(sceneTitle(sc.label, i + 1), i + 1 === (t.at?.scene ?? 1), () => onScene(t, sc.id)));
   };
   // Where a tab held over a group would land: before the tab whose left half it is on, or after it, or at the end.
   const target = (e: DragEvent, group: number) => {
@@ -109,10 +110,10 @@ export function ViewTabs({ views, groups, style, visible, story, segments, docum
   const splitMenu = () => {
     const real = groupsOf(views);
     const fits = real.length < (split?.room ?? 0);
-    const note = real.length >= MAX_GROUPS ? 'Three groups at most' : !fits ? 'Not enough room (a folded panel gives more)' : '';
+    const note = real.length >= MAX_GROUPS ? tr('Three groups at most') : !fits ? tr('Not enough room (a folded panel gives more)') : '';
     const close = () => setMenu(null);
     return <>
-      <div className="menu-label">Split View</div>
+      <div className="menu-label">{tr('Split View')}</div>
       {real.map((tabs, g) => (
         <Fragment key={g}>
           {g > 0 && <div className="menu-sep" />}
@@ -121,13 +122,13 @@ export function ViewTabs({ views, groups, style, visible, story, segments, docum
         </Fragment>))}
       {note && <div className="menu-label">{note}</div>}
       {real.length > 1 && <><div className="menu-sep" />
-        <button type="button" className="menu-item" onClick={() => { close(); split!.onJoin(); }}><span className="menu-check" />Join all</button></>}
+        <button type="button" className="menu-item" onClick={() => { close(); split!.onJoin(); }}><span className="menu-check" />{tr('Join all')}</button></>}
     </>;
   };
   const only = split ? onlyAction(views, split.room) : null;
-  const splitTitle = views.tabs.length < 2 ? 'Split: open a document or a second script view'
-    : only === 'join' ? 'Join all'
-    : groupsOf(views).length > groups.length ? 'Split (not enough room to show it: a folded panel gives more)' : 'Split';
+  const splitTitle = views.tabs.length < 2 ? tr('Split: open a document or a second script view')
+    : only === 'join' ? tr('Join all')
+    : groupsOf(views).length > groups.length ? tr('Split (not enough room to show it: a folded panel gives more)') : tr('Split');
 
   return (
     <div className={'viewtabs' + (split_ ? ' split' : '')} style={style} ref={bar}>
@@ -136,7 +137,7 @@ export function ViewTabs({ views, groups, style, visible, story, segments, docum
           onDragOver={(e) => { const to = target(e, g); if (to) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } if (to?.group !== drop?.group || to?.before !== drop?.before) setDrop(to); }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop(null); }}
           onDrop={(e) => { const to = target(e, g), id = dragged.current; endDrag(); if (to && id) { e.preventDefault(); onMove!(id, to.group, to.before); } }}>
-          <div className={'vt-list' + (drop?.group === g && drop.before === null ? ' drop-end' : '')} role="tablist" aria-label={split_ ? `Open views, group ${g + 1}` : 'Open views'}>
+          <div className={'vt-list' + (drop?.group === g && drop.before === null ? ' drop-end' : '')} role="tablist" aria-label={split_ ? tr('Open views, group {0}', g + 1) : tr('Open views')}>
             {tabs.map((t) => {
               const on = visible.has(t.id);
               const title = t.kind === 'doc' ? titleOf(t) : '';
@@ -152,10 +153,10 @@ export function ViewTabs({ views, groups, style, visible, story, segments, docum
                   }}>
                     {t.kind === 'script' ? <><QuillIcon />{mixed && <EditionFlag edition={editions.find((e) => e.id === t.editionId)} />}<ScriptLabel tab={t} on={on} store={storeOf(t)} story={story} onPath={fit} /></>
                       : <span className="vt-doc" title={title}>
-                        {dirty.has(t.docId) && <span className="vt-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes">●</span>}
+                        {dirty.has(t.docId) && <span className="vt-dirty" role="img" aria-label={tr('Unsaved changes')} title={tr('Unsaved changes')}>●</span>}
                         <PageIcon /><span className="vt-title">{title}</span></span>}
                   </button>
-                  {canClose(views, t) && <button type="button" className="vt-x" aria-label="Close" title="Close" onClick={() => onClose(t)}>×</button>}
+                  {canClose(views, t) && <button type="button" className="vt-x" aria-label={tr('Close')} title={tr('Close')} onClick={() => onClose(t)}>×</button>}
                 </div>);
             })}
           </div>
@@ -214,7 +215,7 @@ function SplitGroup({ tabs, cuts, name, onSplit }: { tabs: ViewTab[]; cuts: stri
       {tabs.map((t, i) => (
         <Fragment key={t.id}>
           {i > 0 && (cuts.includes(t.id)
-            ? <button type="button" className={'split-gap' + (hot === t.id ? ' hot' : '')} data-cut={t.id} aria-label={`Split between ${name(tabs[i - 1]!)} and ${name(t)}`}
+            ? <button type="button" className={'split-gap' + (hot === t.id ? ' hot' : '')} data-cut={t.id} aria-label={tr('Split between {0} and {1}', name(tabs[i - 1]!), name(t))}
               onFocus={() => setHot(t.id)} onBlur={() => setHot(null)} />
             : <div className="split-gap" />)}
           <div className="split-row"><span className="menu-check">{t.kind === 'doc' ? <PageIcon /> : <QuillIcon />}</span>{name(t)}</div>
@@ -231,7 +232,7 @@ function pathInfo(tab: ScriptTab, story: Story, segmentId = tab.segmentId, at = 
 /** A script view in a menu: its segment, and the scene it shows. */
 function scriptName(tab: ScriptTab, story: Story): string {
   const info = pathInfo(tab, story);
-  if (!info) return 'Script';
+  if (!info) return tr('Script');
   const full = scriptPathCandidates(info)[0]!;
   return (tab.at ? full.slice(-2) : full.slice(-2, -1)).join(' › ');
 }
@@ -248,7 +249,7 @@ function ScriptLabel({ tab, on, store, story, onPath }: { tab: ScriptTab; on: bo
   const info = pathInfo(tab, story, segmentId, at);
   // A path that changes out of sight needs another width.
   useLayoutEffect(() => { onPath(); }, [playing, onPath]);
-  if (!info) return <span className="vt-title">Script</span>;
+  if (!info) return <span className="vt-title">{tr('Script')}</span>;
   const full = scriptPathCandidates(info);
   // Without a scene the path ends at the segment.
   const candidates = at ? full : [full[0]!.slice(0, 2), ['…', full[0]![1]!], [full[0]![1]!]];

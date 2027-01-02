@@ -1,5 +1,6 @@
 // Right panel, Assistants (Bible, decision log 2026-12-25): the project's AI assistants, their settings for the owner, and
 // the private chat each person has with each of them.
+import { tr, trd, trx } from './i18n.ts';
 import { useCosts } from './costs.tsx';
 import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -84,11 +85,11 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
         onCopied={openCopy} />}
       {removing && <RemoveAssistant assistant={removing} onClose={() => setRemoving(null)} onRemoved={(v) => { setView(v); ai.reload(); }} onError={setError} />}
   </>;
-  const integrations = view && noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? 'None of your AI models can be used now.' : 'Assistants work with your own account at an AI provider.'} Set a key and choose the models in Integrations.</p><button type="button" className="primary" {...needsOnline(online)} onClick={onIntegrations}>Open Integrations</button></div>;
+  const integrations = view && noModels && <div className="ai-start"><p className="muted">{view.assistants.length ? tr('None of your AI models can be used now.') : tr('Assistants work with your own account at an AI provider.')}{' '}{tr('Set a key and choose the models in Integrations.')}</p><button type="button" className="primary" {...needsOnline(online)} onClick={onIntegrations}>{tr('Open Integrations')}</button></div>;
   // One of another edition: the script goes there too, since its links and suggestions are about that text.
   const openThread = (id: string) => { setAt({ kind: 'thread', id }); const other = ai.others.find((t) => t.id === id); if (other) ai.toEdition(other.editionId); }, problem = <Message text={error} onClose={() => setError('')} />;
-  const takeOver = view?.owner && !view.assistants.length && !!view.others?.length && <label className="ai-copy small muted">{ai.threads.length ? 'Take assistants over from another project' : 'Or take them over from another project'}
-        <select value="" {...needsOnline(online)} onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">Choose…</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>;
+  const takeOver = view?.owner && !view.assistants.length && !!view.others?.length && <label className="ai-copy small muted">{ai.threads.length ? tr('Take assistants over from another project') : tr('Or take them over from another project')}
+        <select value="" {...needsOnline(online)} onChange={(e) => { const from = e.target.value; if (from) void act(() => api('POST', `${url}/copy`, { fromProjectId: from })); }}><option value="">{tr('Choose…')}</option>{view.others.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>;
   if (view && (view.assistants.length || ai.threads.length || ai.others.length || ai.failed)) {
     return <><AllThreads key={listKey} listKey={listKey} projectId={projectId} assistants={view.assistants} notice={<>{problem}{integrations}{takeOver}</>} onOpen={openThread} onNew={(assistantIds) => setSeed({ about: '', assistantIds })}
       teamWanted={teamWanted} onTeamShown={() => setTeamWanted(false)} actions={{ canChat: (id) => !!keptOf(chatKey(id, projectId)), onChat: (id) => setAt({ kind: 'chat', id }), ...(view.owner && { owner: { onDuplicate: (a) => void duplicate(a), onSettings: setDialog, onRemove: setRemoving }, onPrompts: () => setDialog('prompts'), ...(costs && { onCosts: () => setDialog('usage') }), ...(!noModels && { onNew: () => setDialog('new') }) }) }} />{dialogs}</>;
@@ -99,11 +100,11 @@ export function AssistantsPanel({ projectId, meId, story, edition, onOpenPart, o
       {problem}
       <OfflineNote />
       {!view && !error && online && <Spinner />}
-      {view?.owner && <div className="ai-actions"><h3>Assistants</h3>
-        <RoundButton title="Prompts for all assistants" off={!online} onClick={() => setDialog('prompts')}><PromptsIcon /></RoundButton>
-        {costs && <RoundButton title="AI costs and monthly limit" off={!online} onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>}
-        {!noModels && <button type="button" className="primary" {...needsOnline(online)} onClick={() => setDialog('new')}>New assistant</button>}</div>}
-      {view && !noModels && <p className="muted">{view.owner ? 'No assistants yet. An assistant has a nickname, a model and what you tell it to be.' : 'This project has no assistants yet. Its owner sets them up.'}</p>}
+      {view?.owner && <div className="ai-actions"><h3>{tr('Assistants')}</h3>
+        <RoundButton title={tr('Prompts for all assistants')} off={!online} onClick={() => setDialog('prompts')}><PromptsIcon /></RoundButton>
+        {costs && <RoundButton title={tr('AI costs and monthly limit')} off={!online} onClick={() => setDialog('usage')}><CostsIcon /></RoundButton>}
+        {!noModels && <button type="button" className="primary" {...needsOnline(online)} onClick={() => setDialog('new')}>{tr('New assistant')}</button>}</div>}
+      {view && !noModels && <p className="muted">{view.owner ? tr('No assistants yet. An assistant has a nickname, a model and what you tell it to be.') : tr('This project has no assistants yet. Its owner sets them up.')}</p>}
       {integrations}
       {takeOver}
       {dialogs}
@@ -127,17 +128,17 @@ function PromptsDialog({ url, prompts, editionId, onClose, onSaved }: { url: str
   // Only the editions whose prompt was changed here, so that one written meanwhile elsewhere stays.
   const save = async () => { try { onSaved(await api('PUT', `${url}/prompts`, { general, project: own, editions: Object.fromEntries(editions.filter((e) => texts[e.id] !== e.prompt).map((e) => [e.id, texts[e.id]])) })); } catch (e) { setError(errorText(e)); } };
   return (
-    <Dialog title="Prompts for all assistants" wide onClose={onClose}>
+    <Dialog title={tr('Prompts for all assistants')} wide onClose={onClose}>
       <form className="ai-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <label>In all your projects<textarea rows={4} value={general} maxLength={15000} placeholder="How you like to work: tone, what to avoid…" onChange={(e) => setGeneral(e.target.value)} /></label>
-        <label>In this project<textarea rows={4} value={own} maxLength={15000} placeholder="What it is about, for whom, its style…" onChange={(e) => setOwn(e.target.value)} /></label>
-        {shown && <div className="ai-of-edition"><div className="ai-label">In this edition{editions.length === 1 && <span className="muted">: {nameOf(shown)}</span>}</div>
-          {editions.length > 1 && <div className="ai-chips" role="group" aria-label="Edition">{editions.map((e) => <button key={e.id} type="button" className={'ai-chip' + (e.id === at ? ' on' : '')} aria-pressed={e.id === at}
-            title={`${e.title}, ${e.languageLabel}${texts[e.id]?.trim() ? '' : ': no prompt yet'}`} onClick={() => setAt(e.id)}>{nameOf(e)}{texts[e.id]?.trim() && <span className="ai-written" role="img" aria-label="has a prompt" />}</button>)}</div>}
-          <textarea rows={4} value={texts[at] ?? ''} maxLength={15000} aria-label={`In the edition ${nameOf(shown)}`} placeholder="Its language and readers, words to use or avoid, how close to stay to the original…" onChange={(e) => setTexts({ ...texts, [at]: e.target.value })} /></div>}
-        <p className="muted small">Every assistant reads them in this order, before its own prompt; of the editions, only the one it works in. Only you see them.</p>
+        <label>{tr('In all your projects')}<textarea rows={4} value={general} maxLength={15000} placeholder={tr('How you like to work: tone, what to avoid…')} onChange={(e) => setGeneral(e.target.value)} /></label>
+        <label>{tr('In this project')}<textarea rows={4} value={own} maxLength={15000} placeholder={tr('What it is about, for whom, its style…')} onChange={(e) => setOwn(e.target.value)} /></label>
+        {shown && <div className="ai-of-edition"><div className="ai-label">{tr('In this edition')}{editions.length === 1 && <span className="muted">: {nameOf(shown)}</span>}</div>
+          {editions.length > 1 && <div className="ai-chips" role="group" aria-label={tr('Edition')}>{editions.map((e) => <button key={e.id} type="button" className={'ai-chip' + (e.id === at ? ' on' : '')} aria-pressed={e.id === at}
+            title={`${e.title}, ${e.languageLabel}${texts[e.id]?.trim() ? '' : tr(': no prompt yet')}`} onClick={() => setAt(e.id)}>{nameOf(e)}{texts[e.id]?.trim() && <span className="ai-written" role="img" aria-label={tr('has a prompt')} />}</button>)}</div>}
+          <textarea rows={4} value={texts[at] ?? ''} maxLength={15000} aria-label={tr('In the edition {0}', nameOf(shown))} placeholder={tr('Its language and readers, words to use or avoid, how close to stay to the original…')} onChange={(e) => setTexts({ ...texts, [at]: e.target.value })} /></div>}
+        <p className="muted small">{tr('Every assistant reads them in this order, before its own prompt; of the editions, only the one it works in. Only you see them.')}</p>
         <Message text={error} onClose={() => setError('')} />
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" {...needsOnline(online)}>Save</button></div>
+        <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button><button className="primary" {...needsOnline(online)}>{tr('Save')}</button></div>
       </form>
     </Dialog>);
 }
@@ -151,7 +152,7 @@ function copyName(name: string, taken: string[]): string {
 const copyOf = (a: Pick<AssistantView, 'nickname' | 'colour' | 'prompt'> & { model: { id: string } | null }, all: AssistantView[]) => ({ nickname: copyName(a.nickname, all.map((x) => x.nickname)), colour: a.colour, modelId: a.model?.id ?? '', prompt: a.prompt ?? '' });
 
 function RemoveAssistant({ assistant, onClose, onRemoved, onError }: { assistant: AssistantView; onClose: () => void; onRemoved: (v: Overview) => void; onError: (text: string) => void }) {
-  return <Confirm title="Remove assistant" danger confirmLabel="Remove" message={`Remove ${assistant.nickname}? Everyone's private chats with it are deleted. What it cost stays recorded.`}
+  return <Confirm title={tr('Remove assistant')} danger confirmLabel={tr('Remove')} message={tr("Remove {0}? Everyone's private chats with it are deleted. What it cost stays recorded.", assistant.nickname)}
     onConfirm={async () => { try { onRemoved(await api('DELETE', `/api/assistants/${assistant.id}`)); } catch (e) { onError(errorText(e)); } }} onClose={onClose} />;
 }
 
@@ -179,21 +180,21 @@ function AssistantDialog({ projectId, view, assistant, naming, onClose, onSaved,
     try { onCopied(await api('POST', `/api/projects/${projectId}/assistants`, body)); } catch (e) { setError(errorText(e)); }
   };
   return (
-    <Dialog title={assistant ? assistant.nickname : 'New assistant'} wide onClose={onClose}>
+    <Dialog title={assistant ? assistant.nickname : tr('New assistant')} wide onClose={onClose}>
       <form className="ai-form ai-edit" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="rate-fields">
-          <label>Nickname<input ref={nameInput} autoFocus={!assistant} required maxLength={60} value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>
-          <label>Model<select required value={modelId} onChange={(e) => setModelId(e.target.value)}>
-            {!known && <option value={modelId}>{assistant?.model ? `${assistant.model.name} (not available)` : 'Choose…'}</option>}
+          <label>{tr('Nickname')}<input ref={nameInput} autoFocus={!assistant} required maxLength={60} value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>
+          <label>{tr('Model')}<select required value={modelId} onChange={(e) => setModelId(e.target.value)}>
+            {!known && <option value={modelId}>{assistant?.model ? tr('{0} (not available)', assistant.model.name) : tr('Choose…')}</option>}
             {models.map((m) => <option key={m.id} value={m.id}>{m.name} · {llmProviderName(m.provider)}</option>)}</select></label>
         </div>
         <div className="ai-edit-body">
-        <div><div className="ai-label">Colour</div><ColourPicker value={colour} onChange={setColour} /></div>
-        <label>Its prompt<textarea rows={6} maxLength={15000} value={prompt} placeholder="Who it is and what it is good for. For example: a strict line editor who prefers the smallest change." onChange={(e) => setPrompt(e.target.value)} /></label>
+        <div><div className="ai-label">{tr('Colour')}</div><ColourPicker value={colour} onChange={setColour} /></div>
+        <label>{tr('Its prompt')}<textarea rows={6} maxLength={15000} value={prompt} placeholder={tr('Who it is and what it is good for. For example: a strict line editor who prefers the smallest change.')} onChange={(e) => setPrompt(e.target.value)} /></label>
         </div>
         <Message text={error} onClose={() => setError('')} />
-        <div className="row end">{assistant && <div className="row ai-remove"><button type="button" className="danger solid" {...needsOnline(online)} onClick={() => setRemoving(true)}>Remove</button><button type="button" {...needsOnline(online, !modelId)} onClick={() => void duplicate()}>Duplicate</button></div>}
-          <button type="button" onClick={onClose}>Cancel</button><button className="primary" {...needsOnline(online, !nickname.trim() || !modelId)}>Save</button></div>
+        <div className="row end">{assistant && <div className="row ai-remove"><button type="button" className="danger solid" {...needsOnline(online)} onClick={() => setRemoving(true)}>{tr('Remove')}</button><button type="button" {...needsOnline(online, !modelId)} onClick={() => void duplicate()}>{tr('Duplicate')}</button></div>}
+          <button type="button" onClick={onClose}>{tr('Cancel')}</button><button className="primary" {...needsOnline(online, !nickname.trim() || !modelId)}>{tr('Save')}</button></div>
       </form>
       {removing && <RemoveAssistant assistant={assistant!} onClose={() => setRemoving(false)} onRemoved={onSaved} onError={setError} />}
     </Dialog>);
@@ -265,52 +266,52 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
   return (
     <div className="ai-chat" style={{ '--c': assistant.colour } as CSSProperties}>
       <header>
-        <button type="button" className="linklike" aria-label="Back to the assistants" onClick={onBack}>←</button>
-        <Dot colour={assistant.colour} /><div className="ai-row-name"><b style={{ color: assistant.colour }}>{assistant.nickname}</b><span className="muted small">{assistant.model?.name ?? 'No model'} · only you read this chat</span></div>
-        {spent && <span className="muted small ai-num" title="What this chat cost so far">{spent}</span>}
-        <MenuButton className="more show" title="Chat" items={[{ label: 'Chat settings', disabled: !data || !online, onClick: () => setSettings(own ?? first()) }, { label: 'New topic', hint: 'stops reading what is above', disabled: !online || !!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic', onClick: () => void act(() => api('POST', `${url}/topic`, {})) }, { label: 'New thread from messages…', disabled: !online || !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
+        <button type="button" className="linklike" aria-label={tr('Back to the assistants')} onClick={onBack}>←</button>
+        <Dot colour={assistant.colour} /><div className="ai-row-name"><b style={{ color: assistant.colour }}>{assistant.nickname}</b><span className="muted small">{assistant.model?.name ?? tr('No model')}{' '}{tr('· only you read this chat')}</span></div>
+        {spent && <span className="muted small ai-num" title={tr('What this chat cost so far')}>{spent}</span>}
+        <MenuButton className="more show" title={tr('Chat')} items={[{ label: tr('Chat settings'), disabled: !data || !online, onClick: () => setSettings(own ?? first()) }, { label: tr('New topic'), hint: tr('stops reading what is above'), disabled: !online || !!writing || !data?.messages.length || data.messages.at(-1)!.kind === 'topic', onClick: () => void act(() => api('POST', `${url}/topic`, {})) }, { label: tr('New thread from messages…'), disabled: !online || !data?.messages.some((m) => m.kind !== 'topic'), onClick: () => setPicked([]) }]}>⋯</MenuButton>
       </header>
       <OfflineNote />
       <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
-        {data && !data.messages.length && !sending && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take a suggestion or messages to a thread.</p>}
+        {data && !data.messages.length && !sending && <p className="muted small ai-hint">{tr('Ask {0} anything about the project. Nothing in it can be changed from here: for that, take a suggestion or messages to a thread.', assistant.nickname)}</p>}
         {items.map((m) => {
-          if (m.event) return <ThreadEvent key={m.id} what="Thread" thread={m} />;
-          if (m.kind === 'topic') return <div key={m.id} className="ai-topic">New topic: {assistant.nickname} no longer reads what is above</div>;
+          if (m.event) return <ThreadEvent key={m.id} what={tr('Thread')} thread={m} />;
+          if (m.kind === 'topic') return <div key={m.id} className="ai-topic">{tr('New topic: {0} no longer reads what is above', assistant.nickname)}</div>;
           const stop = () => void api('POST', `/api/ai-messages/${m.id}/stop`, {}).catch((e) => setError(errorText(e)));
           if (silent(m)) return <Loading key={`${m.id}:loading`} name={assistant.nickname} colour={assistant.colour} onStop={picked || !online ? undefined : stop} />;
           const chosen = picked?.includes(m.id);
           const heart = !picked && canPraise(m) && <Heart m={m} onPraise={(on) => praise(m.id, on)} />;
           return (
             <article key={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
-              {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label="Take this message along" /></div>}
+              {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label={tr('Take this message along')} /></div>}
               {(m.text || (!picked && m.suggestions.length > 0)) && <div className={'ai-bubble' + (heart && !m.suggestions.length ? ' hearted' : '')}>{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />)}
-              {!picked && <Suggestions heart={heart} m={m} number={number} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: `${n} suggestion${n === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} />}
+              {!picked && <Suggestions heart={heart} m={m} number={number} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: (n === 1 ? tr('{0} suggestion of your private chat; the rest stays private', n) : tr('{0} suggestions of your private chat; the rest stays private', n)) }); }} />}
               {!picked && !m.suggestions.length && heart}</div>}
               {m.kind === 'assistant' && !picked && <Foot m={m} name={assistant.nickname} onStop={stop} onRetry={writing ? undefined : () => void act(() => api('POST', `/api/ai-messages/${m.id}/retry`, {}))} />}
             </article>);
         })}
         {sending && <><article className="ai-msg user mine"><div className="ai-bubble"><div className="ai-text said">{sending}</div></div></article><Loading name={assistant.nickname} colour={assistant.colour} /></>}
       </div>
-      {picked ? <PickedBar n={picked.length} onCancel={() => setPicked(null)} onStart={() => { const ids = data!.messages.filter((m) => picked.includes(m.id)).map((m) => m.id); setPicked(null); ai.start({ messageIds: ids, assistantIds: [assistant.id], about: `${ids.length} message${ids.length === 1 ? '' : 's'} of your private chat; the rest stays private` }); }} /> : (
+      {picked ? <PickedBar n={picked.length} onCancel={() => setPicked(null)} onStart={() => { const ids = data!.messages.filter((m) => picked.includes(m.id)).map((m) => m.id); setPicked(null); ai.start({ messageIds: ids, assistantIds: [assistant.id], about: (ids.length === 1 ? tr('{0} message of your private chat; the rest stays private', ids.length) : tr('{0} messages of your private chat; the rest stays private', ids.length)) }); }} /> : (
       <form className="ai-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Message text={error} onClose={() => setError('')} />
-        {assistant.problem ? <p className="ai-problem small">{assistant.problem}</p> : estimate?.tooLong ? <p className="ai-problem small">Too much to read for this model: choose less.</p> : null}
-        <textarea rows={3} maxLength={30000} value={sending ? '' : text} readOnly={!!sending} aria-label={`Message to ${assistant.nickname}`} placeholder={`Message to ${assistant.nickname}`} onChange={(e) => setText(e.target.value)}
+        {assistant.problem ? <p className="ai-problem small">{trd(assistant.problem)}</p> : estimate?.tooLong ? <p className="ai-problem small">{tr('Too much to read for this model: choose less.')}</p> : null}
+        <textarea rows={3} maxLength={30000} value={sending ? '' : text} readOnly={!!sending} aria-label={tr('Message to {0}', assistant.nickname)} placeholder={tr('Message to {0}', assistant.nickname)} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !mobile && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="ai-bar">
         <div className="ai-options small">
           {control}
-          <label title="Tells the assistant which cue you are at"><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> <span className="ai-cue-word"><span>Current </span>cue</span></label>
+          <label title={tr('Tells the assistant which cue you are at')}><input type="checkbox" checked={withCue} onChange={(e) => setWithCue(e.target.checked)} /> <span className="ai-cue-word">{trx('<0>Current </0>cue', <span />)}</span></label>
         </div>
         <div className="ai-send">
           <EstimateCoin each={estimate ? [estimate] : []} />
-          <button className="primary" {...needsOnline(online, !text.trim() || !!sending || !!writing || !!assistant.problem)}>Send</button>
+          <button className="primary" {...needsOnline(online, !text.trim() || !!sending || !!writing || !!assistant.problem)}>{tr('Send')}</button>
         </div>
         </div>
       </form>)}
-      {settings && <Dialog title="Chat settings" wide onClose={() => setSettings(null)}>
+      {settings && <Dialog title={tr('Chat settings')} wide onClose={() => setSettings(null)}>
         <form className="ai-form ai-edit" onSubmit={(e) => { e.preventDefault(); void api<{ reads: Choice }>('PATCH', url, { reads: settings }).then((r) => { setData((d) => d && { ...d, reads: r.reads }); setSettings(null); }, (x) => setError(errorText(x))); }}>
           <div className="ai-edit-body"><ContextPicker projectId={projectId} value={settings} onChange={setSettings} prices={pricesOf(models, [assistant])} own={0} /></div>
-          <div className="row end"><button type="button" onClick={() => setSettings(null)}>Cancel</button><button className="primary" {...needsOnline(online)}>Save</button></div></form></Dialog>}
+          <div className="row end"><button type="button" onClick={() => setSettings(null)}>{tr('Cancel')}</button><button className="primary" {...needsOnline(online)}>{tr('Save')}</button></div></form></Dialog>}
     </div>);
 }

@@ -1,3 +1,4 @@
+import { tr, trx, trd } from './i18n.ts';
 import { AssistantIcon, ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
 import { PanelTabs, type PanelTab } from './PanelTabs.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -115,28 +116,28 @@ export function CharacterEditor({ projectId, state, characters, readOnly, transl
   const colourChanged = !!current && current.colour.toLowerCase() !== colour.toLowerCase();
   if (askLanes) {
     return (
-      <Dialog title="Update lane colours?" onClose={() => setAskLanes(false)}>
-        <p>Change the colour of this character's lanes in all segments as well? Lanes you recoloured by hand will be reset too.</p>
-        <div className="row end"><button onClick={() => void save(false)}>Keep lane colours</button><button className="primary" onClick={() => void save(true)}>Update lanes</button></div>
+      <Dialog title={tr('Update lane colours?')} onClose={() => setAskLanes(false)}>
+        <p>{tr("Change the colour of this character's lanes in all segments as well? Lanes you recoloured by hand will be reset too.")}</p>
+        <div className="row end"><button onClick={() => void save(false)}>{tr('Keep lane colours')}</button><button className="primary" onClick={() => void save(true)}>{tr('Update lanes')}</button></div>
       </Dialog>);
   }
   const pictureButton = (
     <>
       <div className={'picture-wrap' + (editingNow ? ' editing' : '')}>
         <button type="button" className={'avatar xl picture-pick' + (current?.toTranslate ? ' xlate-face' : '')} style={{ borderColor: shownColour }} onClick={() => fileInput.current?.click()}
-          title={shownPicture ? 'Replace image' : 'Choose image'}>
+          title={shownPicture ? tr('Replace image') : tr('Choose image')}>
           {shownPicture ? <img src={shownPicture} alt="" />
             : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={shownName} colour={shownColour} /></>}
-          <span className="pick-overlay">{shownPicture ? 'Replace image' : 'Choose image'}</span>
+          <span className="pick-overlay">{shownPicture ? tr('Replace image') : tr('Choose image')}</span>
         </button>
-        {shownPicture && <button type="button" className="picture-remove" title="Remove picture" aria-label="Remove picture" onClick={() => void removePicture()}>×</button>}
+        {shownPicture && <button type="button" className="picture-remove" title={tr('Remove picture')} aria-label={tr('Remove picture')} onClick={() => void removePicture()}>×</button>}
       </div>
       <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void choosePicture(f); e.target.value = ''; }} />
     </>);
   return (
     <div className="panel-body char-editor">
-      {showBack && <button type="button" className="back-link" onClick={onClose}>← Characters</button>}
+      {showBack && <button type="button" className="back-link" onClick={onClose}>{tr('← Characters')}</button>}
       {!editingNow && current ? (
         <>
           <div className="char-view">
@@ -149,28 +150,28 @@ export function CharacterEditor({ projectId, state, characters, readOnly, transl
           <Message text={error} onClose={() => setError('')} />
           <div className="char-notes"><CharacterNoteIcons characterId={current.id} /></div>
           {(!readOnly || translateOnly) && <div className="row char-view-actions">
-            <button type="button" onClick={startEdit}>{translateOnly ? 'Translate' : 'Edit'}</button>
-            <button type="button" onClick={() => noteInfo.add({ kind: 'character', id: current.id }, `character “${current.name}”`)}>Add note</button>
+            <button type="button" onClick={startEdit}>{translateOnly ? tr('Translate') : tr('Edit')}</button>
+            <button type="button" onClick={() => noteInfo.add({ kind: 'character', id: current.id }, tr('character “{0}”', current.name))}>{tr('Add note')}</button>
           </div>}
         </>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); if (colourChanged) setAskLanes(true); else void save(); }}>
           {!translateOnly && <div className="picture-top">{pictureButton}</div>}
-          <label>Name<input autoFocus className={current?.toTranslate ? 'to-translate' : undefined} value={name} onChange={(e) => setName(e.target.value)} /></label>
-          {!translateOnly && <><label>Default colour</label>
+          <label>{tr('Name')}<input autoFocus className={current?.toTranslate ? 'to-translate' : undefined} value={name} onChange={(e) => setName(e.target.value)} /></label>
+          {!translateOnly && <><label>{tr('Default colour')}</label>
           <ColourPicker value={colour} onChange={setColour} /></>}
-          <label>Description (Markdown, optional)<textarea rows={4} className={current?.toTranslate ? 'to-translate' : undefined} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+          <label>{tr('Description (Markdown, optional)')}<textarea rows={4} className={current?.toTranslate ? 'to-translate' : undefined} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
           <Message text={error} onClose={() => setError('')} />
-          <div className="row end"><button type="button" onClick={cancelEdit}>Cancel</button><button className="primary" disabled={!name.trim()}>Save</button></div>
+          <div className="row end"><button type="button" onClick={cancelEdit}>{tr('Cancel')}</button><button className="primary" disabled={!name.trim()}>{tr('Save')}</button></div>
         </form>
       )}
       {current && <CharacterVoice projectId={projectId} character={current} readOnly={readOnly} onSaved={(c) => { setCurrent(c); setLibShow((n) => n + 1); onSaved(c); }} />}
       {current?.folder
-        ? <CharacterFiles folder={current.folder} title="Library files" showAlso={{ n: libShow, folder: '' }} libProps={{ projectId, readOnly, onError, onAssetChanged, notes, onOpenCue }} />
-        : <div className="card lib-card"><h2 className="card-head">Library files</h2><p className="muted small">Save the character first, then its library folder is here.</p></div>}
+        ? <CharacterFiles folder={current.folder} title={tr('Library files')} showAlso={{ n: libShow, folder: '' }} libProps={{ projectId, readOnly, onError, onAssetChanged, notes, onOpenCue }} />
+        : <div className="card lib-card"><h2 className="card-head">{tr('Library files')}</h2><p className="muted small">{tr('Save the character first, then its library folder is here.')}</p></div>}
       {current && !readOnly && canRemove && <div className="char-remove">
-        <button type="button" className="danger solid" disabled={current.isNarrator} title={current.isNarrator ? 'The Narrator cannot be removed' : undefined}
-          onClick={() => onRemove(current)}>Remove Character</button>
+        <button type="button" className="danger solid" disabled={current.isNarrator} title={current.isNarrator ? tr('The Narrator cannot be removed') : undefined}
+          onClick={() => onRemove(current)}>{tr('Remove Character')}</button>
       </div>}
     </div>
   );
@@ -236,18 +237,18 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   useEffect(() => { if (libFocus && !mobileTab) { setTab('library'); onFold?.(false); } }, [libFocus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (go && !mobileTab) { setTab(go.tab); onFold?.(false); } }, [go?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs: PanelTab<typeof tab>[] = [
-    ...(assists ? [{ id: 'assistants' as const, name: 'Assistants', icon: <AssistantIcon />, mark: ai.unread > 0 && <span className="ai-new-dot" title={`${ai.unread} thread${ai.unread === 1 ? '' : 's'} with something new`} /> }] : []),
-    { id: 'characters', name: 'Characters', icon: <PersonIcon /> }, { id: 'flagged', name: 'Flagged', icon: <FlagIcon /> }, { id: 'library', name: 'Library', icon: <FolderIcon /> }, { id: 'notes', name: 'Notes', icon: <NoteIcon /> }];
+    ...(assists ? [{ id: 'assistants' as const, name: tr('Assistants'), icon: <AssistantIcon />, mark: ai.unread > 0 && <span className="ai-new-dot" title={(ai.unread === 1 ? tr('{0} thread with something new', ai.unread) : tr('{0} threads with something new', ai.unread))} /> }] : []),
+    { id: 'characters', name: tr('Characters'), icon: <PersonIcon /> }, { id: 'flagged', name: tr('Flagged'), icon: <FlagIcon /> }, { id: 'library', name: tr('Library'), icon: <FolderIcon /> }, { id: 'notes', name: tr('Notes'), icon: <NoteIcon /> }];
   return (
     <aside className={'right' + (folded ? ' folded' : '') + (tab === 'assistants' || (tab === 'characters' && !(editor && editorOpen)) ? ' fills' : '')} data-tab={tab}>
       {folded && (
         <div className="panel-strip">
-          <button type="button" className="fold" aria-label="Expand the right panel" title="Expand" onClick={() => onFold?.(false)}><ChevronIcon /></button>
+          <button type="button" className="fold" aria-label={tr('Expand the right panel')} title={tr('Expand')} onClick={() => onFold?.(false)}><ChevronIcon /></button>
           {tabs.map(({ id, name, icon }) => (
             <button key={id} type="button" className={tab === id ? 'on' : ''} aria-label={name} title={name} onClick={() => { setTab(id); onFold?.(false); }}>{icon}</button>))}
         </div>)}
       <PanelTabs tabs={tabs} current={tab} onPick={(id) => { setTab(id); if (id === 'characters' && editor) onCloseEditor(); }}
-        before={onFold && <button type="button" className="fold" aria-label="Collapse the right panel" title="Collapse" onClick={() => onFold(true)}><ChevronIcon right /></button>} />
+        before={onFold && <button type="button" className="fold" aria-label={tr('Collapse the right panel')} title={tr('Collapse')} onClick={() => onFold(true)}><ChevronIcon right /></button>} />
       {tab === 'assistants' && !folded && <CastContext.Provider value={allCharacters}><AssistantsPanel projectId={projectId} meId={meId} story={story} edition={edition ?? null} onOpenPart={onOpenPart} onIntegrations={onIntegrations} /></CastContext.Provider>}
       {tab === 'flagged' && <FlaggedPanel editionId={edition?.id ?? null} characters={allCharacters} story={story} onOpenCue={(c) => onOpenCue(c as FileCue)} />}
       {tab === 'notes' && <NotesPanel projectId={projectId} meId={meId} readOnly={readOnly} notes={notes} story={story} focus={noteFocus}
@@ -260,18 +261,18 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
           onAssetChanged={onAssetChanged} notes={notes} onOpenCue={onOpenCue} />)}
       {tab === 'characters' && !(editor && editorOpen) && (
         <div className="char-pane"><div className="panel-body">
-          {onlyScene && !orderedCharacters.length && <p className="muted small">{sceneCast ? 'No character speaks in this scene.' : 'Put the playhead in a scene of the open segment.'}</p>}
+          {onlyScene && !orderedCharacters.length && <p className="muted small">{sceneCast ? tr('No character speaks in this scene.') : tr('Put the playhead in a scene of the open segment.')}</p>}
           <CharacterGrid order={orderedCharacters.map((c) => c.id).join()}>
             {orderedCharacters.map((c) => {
               const open = !readOnly || isMine(c.id) || translator;
               return (
-              <div key={c.id} data-slide={c.id} className={'char-card' + (open ? ' clickable' : '') + (voiceActor && !isMine(c.id) ? ' not-mine' : '')} title={open ? 'Edit character' : undefined}
+              <div key={c.id} data-slide={c.id} className={'char-card' + (open ? ' clickable' : '') + (voiceActor && !isMine(c.id) ? ' not-mine' : '')} title={open ? tr('Edit character') : undefined}
                 role={open ? 'button' : undefined} tabIndex={open ? 0 : undefined}
                 onClick={() => open && openDialog({ character: c })}
                 draggable={!readOnly}
                 onDragStart={(e) => { e.dataTransfer.setData(CHARACTER_DRAG, c.id); e.dataTransfer.effectAllowed = 'copy'; }}
                 onKeyDown={(e) => { if (open && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDialog({ character: c }); } }}>
-                <span className={'avatar tile' + (c.review === 'removed' ? ' removed-face' : c.toTranslate ? ' xlate-face' : '')} style={{ borderColor: c.colour }} title={c.review === 'removed' ? 'Removed in the source edition' : c.toTranslate ? 'Not translated in this edition yet' : undefined}>
+                <span className={'avatar tile' + (c.review === 'removed' ? ' removed-face' : c.toTranslate ? ' xlate-face' : '')} style={{ borderColor: c.colour }} title={c.review === 'removed' ? tr('Removed in the source edition') : c.toTranslate ? tr('Not translated in this edition yet') : undefined}>
                   {c.pictureAssetId ? <img src={assetUrl(c.pictureAssetId, true)} alt="" />
                     : <>{placeholder && <img className="placeholder-img" src={placeholder} alt="" />}<Initials name={c.name} colour={c.colour} /></>}
                 </span>
@@ -279,20 +280,20 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
                 <div className="char-notes"><CharacterNoteIcons characterId={c.id} /></div>
               </div>); })}
             {!readOnly && (
-              <div className="char-card clickable" data-slide="new" role="button" tabIndex={0} title="Add character" onClick={() => openDialog({})}
+              <div className="char-card clickable" data-slide="new" role="button" tabIndex={0} title={tr('Add character')} onClick={() => openDialog({})}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDialog({}); } }}>
                 <span className="avatar tile new"><span className="plus">+</span></span>
-                <div className="char-name">New Character</div>
+                <div className="char-name">{tr('New Character')}</div>
               </div>)}
           </CharacterGrid>
         </div>
         {/* Over the list, at the bottom of the panel: always at hand, however far the list is scrolled. */}
-        <label className="char-filter"><input type="checkbox" checked={onlyScene} onChange={(e) => setOnlyScene(e.target.checked)} /> Show only the ones present in current scene</label>
+        <label className="char-filter"><input type="checkbox" checked={onlyScene} onChange={(e) => setOnlyScene(e.target.checked)} />{' '}{tr('Show only the ones present in current scene')}</label>
         </div>)}
-      {remove && <Confirm title="Remove character" danger confirmLabel="Remove" message={`Remove ${remove.name}?${removeNotes ? ` Its ${removeNotes === 1 ? 'note is' : `${removeNotes} notes are`} deleted too.` : ''}`}
+      {remove && <Confirm title={tr('Remove character')} danger confirmLabel={tr('Remove')} message={tr('Remove {0}?{1}', remove.name, removeNotes ? (removeNotes === 1 ? ` ${tr('Its note is deleted too.')}` : ` ${tr('Its {0} notes are deleted too.', removeNotes)}`) : '')}
         onConfirm={async () => {
           try { await api('DELETE', `/api/characters/${remove.id}${editionParam(projectId)}`); onCharacters(); if (editor) onCloseEditor(); }
-          catch (e: any) { onError(e.code === 'in_use' ? `${remove.name} is still used: ${e.message}` : errorText(e)); }
+          catch (e: any) { onError(e.code === 'in_use' ? tr('{0} is still used: {1}', remove.name, trd(e.message)) : errorText(e)); }
         }} onClose={() => setRemove(null)} />}
     </aside>
   );
@@ -327,10 +328,10 @@ function LibrarySections({ edition, characters, placeholder, libProps, focus, on
   const edRoot = !edition || edition.isOriginal ? { path: 'Storyline', name: 'Storyline' } : { path: edition.folder ?? 'Editions', name: edition.title };
   return (
     <div className="panel-body library-sections">
-      {sect('edition', <>Edition{edition ? <span className="muted small"> · {edition.flag} {edition.languageLabel} - {edition.title}</span> : null}</>,
+      {sect('edition', <>{tr('Edition')}{edition ? <span className="muted small"> · {edition.flag} {edition.languageLabel} - {edition.title}</span> : null}</>,
         <LibraryPanel key={edRoot.path} root={edRoot} hideRoot {...libProps} />)}
-      {sect('project', 'Project', <LibraryPanel {...libProps} focus={focus} onFocused={onFocused} hideTop={['Storyline', 'Editions', 'Characters']} />)}
-      {sect('characters', 'Characters', characters.length === 0 ? <p className="muted small">No characters.</p> : characters.map((c) => (
+      {sect('project', tr('Project'), <LibraryPanel {...libProps} focus={focus} onFocused={onFocused} hideTop={['Storyline', 'Editions', tr('Characters')]} />)}
+      {sect('characters', tr('Characters'), characters.length === 0 ? <p className="muted small">{tr('No characters.')}</p> : characters.map((c) => (
         <details key={c.id} className="lib-character">
           <summary>
             {c.pictureAssetId ? <img className="lib-char-pic" src={assetUrl(c.pictureAssetId, true)} alt="" />
@@ -339,7 +340,7 @@ function LibrarySections({ edition, characters, placeholder, libProps, focus, on
           </summary>
           {c.folder && <CharacterFiles folder={c.folder} libProps={libProps} />}
         </details>)))}
-      {!libProps.readOnly && sect('trash', <><BinIcon />Trash{trash.list && trash.list.files.length > 0 && <span className="muted small count">{trash.list.files.length}</span>}</>,
+      {!libProps.readOnly && sect('trash', <><BinIcon />{tr('Trash')}{trash.list && trash.list.files.length > 0 && <span className="muted small count">{trash.list.files.length}</span>}</>,
         <TrashPanel projectId={libProps.projectId} trash={trash} onRestored={libProps.onAssetChanged} />)}
     </div>
   );
@@ -358,8 +359,8 @@ function CharacterFiles({ folder, libProps, title, showAlso }: { folder: string;
   return (
     <div className={title ? 'card lib-card char-files' : 'char-files'}>
       {title && <h2 className="card-head"><span>{title}</span></h2>}
-      <div className="char-files-group"><div className="muted small">Shared by every edition</div>{shared}</div>
-      <div className="char-files-group"><div className="muted small">Only in <span title={edition.languageLabel}>{edition.flag}</span> {edition.nickname ? <><strong>{edition.nickname}</strong> - </> : null}{edition.title}</div>
+      <div className="char-files-group"><div className="muted small">{tr('Shared by every edition')}</div>{shared}</div>
+      <div className="char-files-group"><div className="muted small">{trx('Only in {0} {1}{2}', <span title={edition.languageLabel}>{edition.flag}</span>, edition.nickname ? <><strong>{edition.nickname}</strong> - </> : null, edition.title)}</div>
         <LibraryPanel root={{ path: `${edition.folder}/Characters/${folder}`, name: folder }} hideRoot {...libProps} /></div>
     </div>
   );

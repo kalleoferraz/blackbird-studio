@@ -1,5 +1,6 @@
 // Whether the server can be reached. The browser's own flag says when there is no network at all; a request that
 // cannot reach the server says the same when the network is there but leads nowhere (a train's Wi-Fi without internet).
+import { tr } from '../i18n.ts';
 import { useSyncExternalStore } from 'react';
 
 let online = typeof navigator === 'undefined' ? true : navigator.onLine;
@@ -36,6 +37,6 @@ export async function probe(): Promise<boolean> {
 if (typeof window !== 'undefined') setInterval(() => { if (!online) void probe(); }, 20_000);
 
 /** The tooltip and hint of a control that needs the server. */
-export const NEEDS_ONLINE = 'Needs a connection to the server';
+export const NEEDS_ONLINE = tr('Needs a connection to the server');
 /** For a button that needs the server: off, with the reason, while there is no connection; otherwise off when `also`. */
 export const needsOnline = (online: boolean, also = false): { disabled: boolean; title?: string } => (online ? { disabled: also } : { disabled: true, title: NEEDS_ONLINE });

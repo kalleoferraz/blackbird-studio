@@ -1,3 +1,4 @@
+import { tr, trd } from './i18n.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useKeepInView } from './ui.tsx';
@@ -49,9 +50,9 @@ export function RefKey({ source, className, onGo }: {
     const found = documents.flatMap((g) => g.documents).find((d) => d.id === documentId);
     const missing = !!heading && !!found && !found.headings.some((h) => headingKey(h) === headingKey(heading));
     return (
-      <button type="button" className={'doc-key ' + cls} title={missing ? 'The document has no such heading any more' : 'Open the document'}
+      <button type="button" className={'doc-key ' + cls} title={missing ? tr('The document has no such heading any more') : tr('Open the document')}
         onClick={(e) => { e.stopPropagation(); onGo?.(); openDocument(documentId, heading ? { heading } : undefined); }}>
-        {refKey}{heading && <span className={'doc-heading' + (missing ? ' missing' : '')}> § {heading}{missing ? ' (not found)' : ''}</span>}
+        {refKey}{heading && <span className={'doc-heading' + (missing ? ' missing' : '')}> § {heading}{missing ? ` ${tr('(not found)')}` : ''}</span>}
       </button>);
   }
   return link ? <a className={cls} href={link} target="_blank" rel="noopener noreferrer" title={link} onClick={(e) => e.stopPropagation()}>{refKey || link}</a>
@@ -97,7 +98,7 @@ const LinkIcon = () => (
   </svg>
 );
 
-const TYPE_WORD: Record<NoteItem['type'], string> = { comment: 'Comment', task: 'Task', reference: 'Reference' };
+const TYPE_WORD: Record<NoteItem['type'], string> = { comment: tr('Comment'), task: tr('Task'), reference: tr('Reference') };
 
 /**
  * The note icons of one place (a cue in the script, a file in the Library): a chat balloon for comments, a checkbox for tasks
@@ -115,14 +116,14 @@ export function NoteIcons({ kind, id, onGo }: { kind: BadgeKind; id: string; onG
     const el = e.currentTarget;
     setPop(pop && pop.el === el ? null : { el, type });
   };
-  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const plural = (n: number, w: string) => tr(`{0} ${w}${n === 1 ? '' : 's'}`, n);
   return (
     <>
       {b.comments > 0 && <button type="button" className="notes-btn ind comment" title={plural(b.comments, 'comment')} aria-label={plural(b.comments, 'comment')} onClick={mk('comment')}><BubbleIcon /></button>}
       {b.openTasks + b.doneTasks > 0 && (
         <button type="button" className={'notes-btn ind task' + (b.openTasks > 0 ? ' open' : ' done')} onClick={mk('task')}
-          title={b.openTasks > 0 ? plural(b.openTasks, 'open task') : plural(b.doneTasks, 'task') + ', all done'}
-          aria-label={b.openTasks > 0 ? plural(b.openTasks, 'open task') : 'All tasks done'}><CheckIcon /></button>)}
+          title={b.openTasks > 0 ? plural(b.openTasks, 'open task') : plural(b.doneTasks, 'task') + tr(', all done')}
+          aria-label={b.openTasks > 0 ? plural(b.openTasks, 'open task') : tr('All tasks done')}><CheckIcon /></button>)}
       {b.references > 0 && <button type="button" className="notes-btn ind reference" title={plural(b.references, 'reference')} aria-label={plural(b.references, 'reference')} onClick={mk('reference')}><LinkIcon /></button>}
       {pop && <NotePopup anchor={pop.el} type={pop.type} notes={forTarget(kind, id).filter((n) => n.type === pop.type)} onClose={() => setPop(null)}
         onGo={() => { setPop(null); onGo(); }} />}
@@ -180,7 +181,7 @@ function NotePopup({ anchor, type, notes, onGo, onClose }: { anchor: HTMLElement
     try { for (const n of changed) await setDone(n.id, ticks[n.id]!); } finally { setBusy(false); onClose(); }
   };
   return createPortal(
-    <div ref={ref} className="note-pop" role="dialog" aria-label="Notes" style={{ left: pos?.left ?? -999, top: pos?.top ?? -999 }} onClick={(e) => e.stopPropagation()}>
+    <div ref={ref} className="note-pop" role="dialog" aria-label={tr('Notes')} style={{ left: pos?.left ?? -999, top: pos?.top ?? -999 }} onClick={(e) => e.stopPropagation()}>
       {shown.map((n) => {
         const done = n.id in ticks ? ticks[n.id]! : !!n.doneAt;
         return (
@@ -189,20 +190,20 @@ function NotePopup({ anchor, type, notes, onGo, onClose }: { anchor: HTMLElement
               {type === 'reference' ? (n.refKey || n.link) && <RefKey className="small" onGo={onClose} source={{ ...n, documentId: n.refDocumentId }} />
                 : n.author && <span className="muted small">{n.author.name}</span>}</div>
             <div className="note-line">
-              {isTask && <input type="checkbox" className="note-check" checked={done} disabled={readOnly || busy} aria-label="Done"
+              {isTask && <input type="checkbox" className="note-check" checked={done} disabled={readOnly || busy} aria-label={tr('Done##tasks')}
                 onChange={(e) => setTicks({ ...ticks, [n.id]: e.target.checked })} />}
-              <div className={'np-text' + (isTask && done ? ' done' : '')}>{(n.textMd || n.refText || '').replace(/\s+/g, ' ').trim() || (n.refDocumentId ? '' : n.refKey || n.link || '(no text)')}</div>
+              <div className={'np-text' + (isTask && done ? ' done' : '')}>{(n.authorKind === 'system' ? trd(n.textMd || n.refText || '') : n.textMd || n.refText || '').replace(/\s+/g, ' ').trim() || (n.refDocumentId ? '' : n.refKey || n.link || tr('(no text)'))}</div>
             </div>
             {type === 'reference' && n.author && <div className="np-author small">{n.author.name}</div>}
           </div>);
       })}
-      {notes.length > shown.length && <div className="muted small">+ {notes.length - shown.length} more</div>}
+      {notes.length > shown.length && <div className="muted small">{tr('+ {0} more', notes.length - shown.length)}</div>}
       <div className="np-actions">
-        <button type="button" onClick={onClose}>Close</button>
+        <button type="button" onClick={onClose}>{tr('Close')}</button>
         {isTask ? (<>
-          <button type="button" onClick={onGo}>Go to notes</button>
-          <button type="button" className="primary" disabled={busy || changed.length === 0} onClick={() => void save()}>Save</button>
-        </>) : <button type="button" className="primary" onClick={onGo}>Go to notes</button>}
+          <button type="button" onClick={onGo}>{tr('Go to notes')}</button>
+          <button type="button" className="primary" disabled={busy || changed.length === 0} onClick={() => void save()}>{tr('Save')}</button>
+        </>) : <button type="button" className="primary" onClick={onGo}>{tr('Go to notes')}</button>}
       </div>
     </div>, document.body);
 }

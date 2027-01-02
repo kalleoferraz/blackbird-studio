@@ -7,6 +7,7 @@ import { registerAuthRoutes } from './auth-routes.js';
 import { registerCharacterRoutes } from './characters.js';
 import { registerErrorHandler } from './http.js';
 import { registerIntegrationRoutes } from './integrations.js';
+import { registerLocaleRoutes } from './locales.js';
 import { registerLibraryRoutes } from './library.js';
 import { registerModelRoutes } from './models.js';
 import { registerAssistantRoutes } from './assistants.js';
@@ -43,6 +44,7 @@ export function buildApp(): FastifyInstance {
   registerAuthRoutes(app);
   registerAccountRoutes(app);
   registerAdminRoutes(app);
+  registerLocaleRoutes(app);
   registerModelRoutes(app);
   registerIntegrationRoutes(app);
   registerTransferRoutes(app);

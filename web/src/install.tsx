@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { useEffect, useState } from 'react';
 
 // Chrome fires beforeinstallprompt when the app can be installed (desktop and Android). We keep the event and
@@ -17,5 +18,5 @@ export function InstallButton() {
   useEffect(() => { const l = () => tick((n) => n + 1); listeners.add(l); return () => { listeners.delete(l); }; }, []);
   if (!deferred) return null;
   const install = async () => { const e = deferred; if (!e) return; await e.prompt(); await e.userChoice; deferred = null; notify(); };
-  return <button onClick={install}>Install app</button>;
+  return <button onClick={install}>{tr('Install app')}</button>;
 }

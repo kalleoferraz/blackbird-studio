@@ -2,6 +2,7 @@
 //
 // The playhead is a position inside the open segment: a scene and a time inside that scene (ms).
 // Four levels exist in the story (chapter > segment > scene > cue); the bar moves by cue, scene and segment.
+import { sceneTitle, tr } from './i18n.ts';
 import type { Cue, Lane, SegmentContent } from './types.ts';
 
 /** The lanes not heard: the muted ones and, while any lane is soloed, every lane not soloed (mute wins over solo). */
@@ -168,11 +169,11 @@ export interface PathInfo { chapterIndex: string; chapterTitle: string; segmentP
  * The end of the path matters most, so the beginning is compacted first ("2. O Feitiço" → "Ch.2"), then dropped ("…").
  */
 export function scriptPathCandidates(i: PathInfo): string[][] {
-  const chC = `Ch.${i.chapterIndex}`;
+  const chC = tr('Ch.{0}', i.chapterIndex);
   const ch = i.chapterTitle.trim() ? `${i.chapterIndex}. ${i.chapterTitle.trim()}` : chC;
-  const segC = `Seg.${i.segmentPosition}`;
+  const segC = tr('Seg.{0}', i.segmentPosition);
   const seg = i.segmentTitle.trim() || segC;
-  const sc = i.sceneLabel?.trim() || `Scene ${i.scene}`;
+  const sc = sceneTitle(i.sceneLabel, i.scene);
   return [[ch, seg, sc], [chC, seg, sc], [chC, segC, sc], ['…', segC, sc], [sc]];
 }
 

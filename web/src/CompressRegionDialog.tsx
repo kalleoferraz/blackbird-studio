@@ -1,11 +1,12 @@
 // Compress lanes to avoid clipping: for a region where the mix reaches the red zone, which lanes are lowered (each in proportion to its signal there).
+import { tr } from './i18n.ts';
 import { useState } from 'react';
 import { Dialog } from './ui.tsx';
 import type { Lane } from './types.ts';
 import { BIN_MS, toDb, type ClipRegion, type MixAnalysis } from './clip-regions.ts';
 
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${(ms / 1000 % 60).toFixed(1).padStart(4, '0')}`;
-const dbText = (db: number) => (Number.isFinite(db) ? `${db.toFixed(1)} dBFS` : '−∞');
+const dbText = (db: number) => (Number.isFinite(db) ? tr('{0} dBFS', db.toFixed(1)) : '−∞');
 
 export function CompressRegionDialog({ region, analysis, lanes, onClose, onApply }: {
   region: ClipRegion; analysis: MixAnalysis; lanes: Lane[]; onClose: () => void; onApply: (laneIds: string[]) => Promise<string | null>;
@@ -29,24 +30,23 @@ export function CompressRegionDialog({ region, analysis, lanes, onClose, onApply
     if (e) setError(e); else onClose();
   };
   return (
-    <Dialog title="Compress lanes to avoid clipping" onClose={onClose}>
-      <p className="muted small">The mix reaches the red zone (above −1 dBFS) from {clock(region.startMs)} to {clock(region.endMs)}. The lanes ticked below are lowered there, each in proportion
-        to its signal (the louder a lane is, the more it gives), until the mix stays under it. The lowering is added to the level automation of their takes.</p>
-      {rows.length === 0 ? <p className="muted">No lane has sound in this region.</p> : (
-        <div className="duck-lanes" role="group" aria-label="Lanes to compress">
+    <Dialog title={tr('Compress lanes to avoid clipping')} onClose={onClose}>
+      <p className="muted small">{tr('The mix reaches the red zone (above −1 dBFS) from {0} to {1}. The lanes ticked below are lowered there, each in proportion to its signal (the louder a lane is, the more it gives), until the mix stays under it. The lowering is added to the level automation of their takes.', clock(region.startMs), clock(region.endMs))}</p>
+      {rows.length === 0 ? <p className="muted">{tr('No lane has sound in this region.')}</p> : (
+        <div className="duck-lanes" role="group" aria-label={tr('Lanes to compress')}>
           {rows.map(({ lane, max, avg }) => (
             <label key={lane.id} className="duck-lane">
               <input type="checkbox" checked={picked.includes(lane.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, lane.id] : picked.filter((i) => i !== lane.id))} />
               <i style={{ background: lane.colour }} />{lane.title}
-              <span className="muted small"> · max {dbText(max)} · average {dbText(avg)}</span>
+              <span className="muted small">{' '}{tr('· max {0} · average {1}', dbText(max), dbText(avg))}</span>
             </label>
           ))}
         </div>
       )}
       {error && <p className="error small" role="alert">{error}</p>}
       <div className="row end">
-        <button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={busy || picked.length === 0} onClick={() => void apply()}>{busy ? 'Working…' : 'Automate Compression'}</button>
+        <button onClick={onClose}>{tr('Cancel')}</button>
+        <button className="primary" disabled={busy || picked.length === 0} onClick={() => void apply()}>{busy ? tr('Working…') : tr('Automate Compression')}</button>
       </div>
     </Dialog>
   );

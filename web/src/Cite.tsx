@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { useState } from 'react';
 import { api } from './api.ts';
 import type { ReferenceItem } from './types.ts';
@@ -32,21 +33,21 @@ export function CiteDialog({ projectId, initial, onClose, onDone }: {
     } catch (e) { setError(errorText(e)); setBusy(false); }
   };
   return (
-    <Dialog title={initial ? 'New source' : 'Cite a source'} onClose={onClose}>
+    <Dialog title={initial ? tr('New source') : tr('Cite a source')} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); if (ok) void submit(); }}>
-        <label>Key<input autoFocus={!initial} value={key} maxLength={24} readOnly={!!initial} autoComplete="off" placeholder="e.g. Smith20" onChange={(e) => setKey(e.target.value)} /></label>
+        <label>{tr('Key')}<input autoFocus={!initial} value={key} maxLength={24} readOnly={!!initial} autoComplete="off" placeholder={tr('e.g. Smith20')} onChange={(e) => setKey(e.target.value)} /></label>
         {matches.length > 0 && <ul className="cite-matches">
           {matches.map((r) => <li key={r.id}><button type="button" onClick={() => setKey(r.refKey)}><b>{r.refKey}</b><span className="muted">{r.link || r.textMd}</span></button></li>)}
         </ul>}
-        {!allowed && <p className="error small">A cited key cannot contain [ ] | or \\.</p>}
+        {!allowed && <p className="error small">{tr('A cited key cannot contain [ ] | or \\\\.')}</p>}
         {known ? <SourceSummary source={known} />
           : typed && allowed && <>
-            <p className="muted small">New source: give it a link, a description or both.</p>
-            <label>Link<input autoFocus={!!initial} value={link} placeholder="https://…" onChange={(e) => setLink(e.target.value)} /></label>
-            <label>Description (Markdown)<textarea rows={3} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} /></label>
+            <p className="muted small">{tr('New source: give it a link, a description or both.')}</p>
+            <label>{tr('Link')}<input autoFocus={!!initial} value={link} placeholder={tr('https://…')} onChange={(e) => setLink(e.target.value)} /></label>
+            <label>{tr('Description (Markdown)')}<textarea rows={3} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} /></label>
           </>}
         <Message text={error} onClose={() => setError('')} />
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!ok}>{initial ? 'Add source' : 'Insert'}</button></div>
+        <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button><button className="primary" disabled={!ok}>{initial ? tr('Add source') : tr('Insert')}</button></div>
       </form>
     </Dialog>
   );

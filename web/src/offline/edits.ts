@@ -2,6 +2,7 @@
 // rows their ids before sending, and knows how to apply the edit to the kept copy when the server cannot be reached.
 // The browser's result is an approximation (a new cue's timing and lane); the server's answer replaces it at sync.
 // Every other write needs a connection.
+import { tr } from '../i18n.ts';
 import type { Character, Cue, CueType, DocContent, DocGroup, Lane, ProjectCard, Scene, SegmentContent, Story, StoryChapter } from '../types.ts';
 import { editionParam } from '../edition.ts';
 import { estimateSpeechMs, MIN_CUE_MS } from '../../../src/shared/estimate.ts';
@@ -66,7 +67,7 @@ const sceneIn = (c: SegmentContent, id: string) => c.scenes.findIndex((s) => s.i
 /** Moves the cues from `from` on by `delta` (a cue inserted, longer or removed). */
 const ripple = (s: Scene, from: number, delta: number) => { for (const q of s.cues.slice(from)) q.startMs = Math.max(0, q.startMs + delta); };
 
-const LANE: Record<CueType, { title: string; colour: string }> = { speech: { title: 'Speech', colour: '#B5A89F' }, sfx: { title: 'SFX', colour: '#8C7F78' }, music: { title: 'Music', colour: '#CFC3B8' } };
+const LANE: Record<CueType, { title: string; colour: string }> = { speech: { title: tr('Speech'), colour: '#B5A89F' }, sfx: { title: tr('SFX'), colour: '#8C7F78' }, music: { title: tr('Music'), colour: '#CFC3B8' } };
 
 /** The lane a cue goes on: its character's, else one of its type, else a new one (the server makes the real one at sync). */
 async function laneFor(ctx: ApplyCtx, c: SegmentContent, type: CueType, characterId: string | null): Promise<string> {
@@ -89,7 +90,7 @@ const hasAudio = (q: Cue) => q.clips.length > 0;
 
 const SEGMENT_ROUTES: [string, RegExp, Route][] = [
   ['POST', new RegExp(`^/api/scenes/${ID}/cues$`), {
-    label: 'New cue', kept: (w) => [segUrl(w)],
+    label: tr('New cue'), kept: (w) => [segUrl(w)],
     targets: (_u, b) => [b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid() }),
     apply: (ctx, url, b) => onSegment(ctx, (c) => {
       const s = c.scenes[sceneIn(c, idOf(url, /^\/api\/scenes\/([^/]+)/))];
@@ -117,7 +118,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['PATCH', new RegExp(`^/api/cues/${ID}$`), {
-    label: 'Cue', kept: (w) => [segUrl(w)],
+    label: tr('Cue'), kept: (w) => [segUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/cues\/([^/]+)/)],
     apply: async (ctx, url, b) => {
       // Offline: the text, the type (lyrics too) and the character; anything else (length, mute, review flags) needs a connection.
@@ -155,7 +156,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     },
   }],
   ['DELETE', new RegExp(`^/api/cues/${ID}$`), {
-    label: 'Cue deleted', kept: (w) => [segUrl(w)],
+    label: tr('Cue deleted'), kept: (w) => [segUrl(w)],
     targets: () => [],
     apply: (ctx, url) => onSegment(ctx, (c) => {
       const f = cueIn(c, idOf(url, /^\/api\/cues\/([^/]+)/));
@@ -166,7 +167,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['POST', new RegExp(`^/api/cues/${ID}/move$`), {
-    label: 'Cue moved', kept: (w) => [segUrl(w)],
+    label: tr('Cue moved'), kept: (w) => [segUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/cues\/([^/]+)/)],
     apply: (ctx, url, b) => onSegment(ctx, (c) => {
       const f = cueIn(c, idOf(url, /^\/api\/cues\/([^/]+)/));
@@ -184,7 +185,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['POST', new RegExp(`^/api/cues/${ID}/split$`), {
-    label: 'Cue split', kept: (w) => [segUrl(w)],
+    label: tr('Cue split'), kept: (w) => [segUrl(w)],
     targets: (u, b) => [idOf(u, /^\/api\/cues\/([^/]+)/), b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid() }),
     apply: (ctx, url, b) => onSegment(ctx, (c) => {
       // Offline only at a point in the text of a cue with no audio.
@@ -203,7 +204,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['POST', new RegExp(`^/api/segments/${ID}/scenes$`), {
-    label: 'New scene', kept: (w) => [segUrl(w)],
+    label: tr('New scene'), kept: (w) => [segUrl(w)],
     targets: (_u, b) => [b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid() }),
     apply: (ctx, _url, b) => onSegment(ctx, (c) => {
       const by = b.beforeSceneId ?? b.afterSceneId;
@@ -216,7 +217,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['PATCH', new RegExp(`^/api/scenes/${ID}$`), {
-    label: 'Scene change', kept: (w) => [segUrl(w)],
+    label: tr('Scene change'), kept: (w) => [segUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/scenes\/([^/]+)/)],
     apply: (ctx, url, b) => onSegment(ctx, (c) => {
       const s = c.scenes[sceneIn(c, idOf(url, /^\/api\/scenes\/([^/]+)/))];
@@ -228,7 +229,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['POST', new RegExp(`^/api/scenes/${ID}/split$`), {
-    label: 'Scene split', kept: (w) => [segUrl(w)],
+    label: tr('Scene split'), kept: (w) => [segUrl(w)],
     targets: (_u, b) => [b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid() }),
     apply: (ctx, url, b) => onSegment(ctx, (c) => {
       const i = sceneIn(c, idOf(url, /^\/api\/scenes\/([^/]+)/));
@@ -244,7 +245,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['POST', new RegExp(`^/api/scenes/${ID}/merge-previous$`), {
-    label: 'Scenes merged', kept: (w) => [segUrl(w)],
+    label: tr('Scenes merged'), kept: (w) => [segUrl(w)],
     targets: () => [],
     apply: (ctx, url) => onSegment(ctx, (c) => {
       const i = sceneIn(c, idOf(url, /^\/api\/scenes\/([^/]+)/));
@@ -257,7 +258,7 @@ const SEGMENT_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['DELETE', new RegExp(`^/api/scenes/${ID}$`), {
-    label: 'Scene deleted', kept: (w) => [segUrl(w)],
+    label: tr('Scene deleted'), kept: (w) => [segUrl(w)],
     targets: () => [],
     apply: (ctx, url) => onSegment(ctx, (c) => {
       const i = sceneIn(c, idOf(url, /^\/api\/scenes\/([^/]+)/));
@@ -295,7 +296,7 @@ const segmentOf = (s: Story, id: string): [StoryChapter, number] | null => {
 
 const STORY_ROUTES: [string, RegExp, Route][] = [
   ['POST', new RegExp(`^/api/projects/${ID}/chapters$`), {
-    label: 'New chapter', kept: (w) => [storyUrl(w)],
+    label: tr('New chapter'), kept: (w) => [storyUrl(w)],
     targets: (_u, b) => [b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid() }),
     apply: (ctx, _url, b) => onStory(ctx, (s) => {
       const ch: StoryChapter = { id: b.id, position: 0, index: '', title: b.title, appendix: !!b.appendix, segments: [] };
@@ -305,7 +306,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['PATCH', new RegExp(`^/api/chapters/${ID}$`), {
-    label: 'Chapter', kept: (w) => [storyUrl(w)],
+    label: tr('Chapter'), kept: (w) => [storyUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/chapters\/([^/]+)/)],
     apply: (ctx, url, b) => onStory(ctx, (s) => {
       const c = chapterOf(s, idOf(url, /^\/api\/chapters\/([^/]+)/));
@@ -317,7 +318,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['POST', new RegExp(`^/api/chapters/${ID}/move$`), {
-    label: 'Chapter moved', kept: (w) => [storyUrl(w)],
+    label: tr('Chapter moved'), kept: (w) => [storyUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/chapters\/([^/]+)/)],
     apply: (ctx, url, b) => onStory(ctx, (s) => {
       const i = s.chapters.findIndex((c) => c.id === idOf(url, /^\/api\/chapters\/([^/]+)/));
@@ -330,7 +331,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['DELETE', new RegExp(`^/api/chapters/${ID}$`), {
-    label: 'Chapter deleted', kept: (w) => [storyUrl(w)],
+    label: tr('Chapter deleted'), kept: (w) => [storyUrl(w)],
     targets: () => [],
     apply: (ctx, url) => onStory(ctx, (s) => {
       const i = s.chapters.findIndex((c) => c.id === idOf(url, /^\/api\/chapters\/([^/]+)/));
@@ -340,7 +341,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['POST', new RegExp(`^/api/chapters/${ID}/segments$`), {
-    label: 'New segment', kept: (w) => [storyUrl(w)],
+    label: tr('New segment'), kept: (w) => [storyUrl(w)],
     targets: (_u, b) => [b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid(), sceneId: b.sceneId ?? newUlid() }),
     apply: async (ctx, url, b) => {
       const chapterId = idOf(url, /^\/api\/chapters\/([^/]+)/);
@@ -366,7 +367,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
     },
   }],
   ['PATCH', new RegExp(`^/api/segments/${ID}$`), {
-    label: 'Segment title', kept: (w) => [storyUrl(w)],
+    label: tr('Segment title'), kept: (w) => [storyUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/segments\/([^/]+)/)],
     apply: (ctx, url, b) => onStory(ctx, (s) => {
       const f = segmentOf(s, idOf(url, /^\/api\/segments\/([^/]+)/));
@@ -378,7 +379,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['POST', new RegExp(`^/api/segments/${ID}/move$`), {
-    label: 'Segment moved', kept: (w) => [storyUrl(w)],
+    label: tr('Segment moved'), kept: (w) => [storyUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/segments\/([^/]+)/)],
     apply: (ctx, url, b) => onStory(ctx, (s) => {
       const f = segmentOf(s, idOf(url, /^\/api\/segments\/([^/]+)/));
@@ -391,7 +392,7 @@ const STORY_ROUTES: [string, RegExp, Route][] = [
     }),
   }],
   ['DELETE', new RegExp(`^/api/segments/${ID}$`), {
-    label: 'Segment deleted', kept: (w) => [storyUrl(w)],
+    label: tr('Segment deleted'), kept: (w) => [storyUrl(w)],
     targets: () => [],
     apply: (ctx, url) => onStory(ctx, (s) => {
       const f = segmentOf(s, idOf(url, /^\/api\/segments\/([^/]+)/));
@@ -408,7 +409,7 @@ const docsUrl = (w: Where) => `/api/projects/${w.projectId}/documents`;
 
 const DOCUMENT_ROUTES: [string, RegExp, Route][] = [
   ['POST', new RegExp(`^/api/document-groups/${ID}/documents$`), {
-    label: 'New document', kept: (w) => [docsUrl(w)],
+    label: tr('New document'), kept: (w) => [docsUrl(w)],
     targets: (_u, b) => [b.id], ids: (b) => ({ ...b, id: b.id ?? newUlid() }),
     apply: async (ctx, url, b) => {
       const kept = await ctx.read<{ groups: DocGroup[] }>(docsUrl(ctx.where));
@@ -423,7 +424,7 @@ const DOCUMENT_ROUTES: [string, RegExp, Route][] = [
     },
   }],
   ['PATCH', new RegExp(`^/api/documents/${ID}$`), {
-    label: 'Document', kept: (w, u) => [`/api/documents/${idOf(u, /^\/api\/documents\/([^/]+)/)}`, docsUrl(w)],
+    label: tr('Document'), kept: (w, u) => [`/api/documents/${idOf(u, /^\/api\/documents\/([^/]+)/)}`, docsUrl(w)],
     targets: (u) => [idOf(u, /^\/api\/documents\/([^/]+)/)],
     apply: async (ctx, url, b) => {
       // Offline: the text and the title; moving it needs a connection.

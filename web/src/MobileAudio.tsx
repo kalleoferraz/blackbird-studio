@@ -1,4 +1,5 @@
 // On a phone there is no timeline: a cue's audio settings open in a panel above the player bar, the sliders on top, the volume envelope below.
+import { tr } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import type { SegmentContent } from './types.ts';
@@ -51,9 +52,9 @@ export function MobileAudioPanel({ content, edit, onEdit, onContent, onError, on
   };
   return (
     <div className="m-audio-panel">
-      <div className="ma-head"><b>Audio settings</b><button className="ma-done" onClick={onClose}>Done</button></div>
+      <div className="ma-head"><b>{tr('Audio settings')}</b><button className="ma-done" onClick={onClose}>{tr('Done')}</button></div>
       <AudioSliders clip={clip} run={(m, u, b) => void run(m, u, b)} env={kind} onEnv={(k) => onEdit({ cueId, kind: k })} />
-      <div className="ma-label">{ENVELOPE_NAME[kind]} envelope</div>
+      <div className="ma-label">{kind === 'level' ? tr('Level envelope') : kind === 'pitch' ? tr('Pitch envelope') : tr('Speed envelope')}</div>
       <div className="ma-env" ref={box} style={{ height: ENV_H }}>
         {peaks && <Wave peaks={peaks} offsetMs={clip.offsetMs} clipMs={clip.lengthMs} lengthMs={Math.max(1, cue.lengthMs)} width={w} height={ENV_H}
           colour={laneColour(content.lanes.find((l) => l.id === cue.laneId)?.colour ?? '#EDE4DC')} speed={clip.speed} speedPoints={clip.speedPoints} />}
@@ -62,7 +63,7 @@ export function MobileAudioPanel({ content, edit, onEdit, onContent, onError, on
           onSeek={(ms) => { const si = content.scenes.findIndex((s) => s.cues.some((c) => c.id === cueId)); if (si >= 0) store?.seek({ segmentId: content.segment.id, scene: si, ms: Math.round(cue.startMs + ms) }); }}
           onChange={(points) => void run('PATCH', `/api/clips/${clip.id}`, { [ENVELOPE_KEY[kind]]: points })} />
       </div>
-      <p className="muted small">Double-tap to add a point, drag a point to move it, double-tap a point to remove it. A tap moves the playhead.</p>
+      <p className="muted small">{tr('Double-tap to add a point, drag a point to move it, double-tap a point to remove it. A tap moves the playhead.')}</p>
     </div>
   );
 }

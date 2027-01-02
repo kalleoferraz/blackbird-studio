@@ -1,4 +1,5 @@
 // A scene's export: its text as Markdown, or its audio mixed down (as it plays) to a WAV or an MP3 file the user saves.
+import { tr } from './i18n.ts';
 import { SoundTouchNode } from '@soundtouchjs/audio-worklet';
 import processorUrl from '@soundtouchjs/audio-worklet/processor?url';
 import { createMp3Encoder } from 'wasm-media-encoders';
@@ -74,7 +75,7 @@ export async function renderScene(scene: Scene, groups?: { of: (c: Cue) => numbe
     let p = files.get(url);
     if (!p) {
       p = fetch(url, { credentials: 'same-origin' }).then((r) => {
-        if (!r.ok) throw new Error(`An audio file could not be loaded (${r.status}).`);
+        if (!r.ok) throw new Error(tr('An audio file could not be loaded ({0}).', r.status));
         return r.arrayBuffer();
       }).then((b) => ctx.decodeAudioData(b));
       files.set(url, p);
@@ -88,7 +89,7 @@ export async function renderScene(scene: Scene, groups?: { of: (c: Cue) => numbe
   });
   await Promise.all(takes.map(async ({ c, clip }) => {
     const buffer = await load(assetUrl(clip.assetId, clip.light));
-    onStep?.({ label: 'Loading the audio', done: (LOADED * ++loaded) / takes.length });
+    onStep?.({ label: tr('Loading the audio'), done: (LOADED * ++loaded) / takes.length });
     const lenS = Math.min(c.lengthMs, clip.lengthMs) / 1000, when = c.startMs / 1000;
     if (lenS <= 0 || when >= frames / RATE) return;
     const src = ctx.createBufferSource(), gain = ctx.createGain();
@@ -123,7 +124,7 @@ export async function renderScene(scene: Scene, groups?: { of: (c: Cue) => numbe
     src.stop(when + lenS);
   }));
   if (!onStep) return ctx.startRendering();
-  const mixed = () => onStep({ label: 'Mixing', done: LOADED + (MIXED - LOADED) * Math.min(1, (ctx.currentTime * RATE) / frames) });
+  const mixed = () => onStep({ label: tr('Mixing'), done: LOADED + (MIXED - LOADED) * Math.min(1, (ctx.currentTime * RATE) / frames) });
   mixed();
   const timer = setInterval(mixed, 150);
   try { return await ctx.startRendering(); } finally { clearInterval(timer); }
@@ -189,7 +190,7 @@ export const MIME: Record<AudioFormat, string> = { wav: 'audio/wav', mp3: 'audio
 /** Mixes a scene as it is heard (muted and solo lanes as in playback) and writes it to the file. */
 export async function addScene(file: AudioFile, format: AudioFormat, scene: Scene, lanes: readonly Lane[], onStep?: (s: ExportStep) => void): Promise<void> {
   const audio = await renderScene({ ...scene, cues: heardCues(scene.cues, lanes) }, undefined, onStep);
-  await file.add(audio, (share) => onStep?.({ label: `Writing the ${format.toUpperCase()} file`, done: MIXED + (1 - MIXED) * share }));
+  await file.add(audio, (share) => onStep?.({ label: tr('Writing the {0} file', format.toUpperCase()), done: MIXED + (1 - MIXED) * share }));
 }
 
 /** A cue's references for the export, `(REFKEY)` linking to the source's address where it has one. */

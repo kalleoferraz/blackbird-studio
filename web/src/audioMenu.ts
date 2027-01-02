@@ -1,10 +1,11 @@
 // The audio menu of a cue (its takes, record, choose audio, mute, remove audio): the same in the script and in the timeline.
+import { tr } from './i18n.ts';
 import { createElement } from 'react';
 import type { EnvelopeKind } from '../../src/shared/audio-settings.ts';
 import type { Cue } from './types.ts';
 import { AudioSliders } from './AudioSettings.tsx';
 import type { NavCtx } from './playback.ts';
-import type { MenuItem } from './ui.tsx';
+import { errorText, type MenuItem } from './ui.tsx';
 import { formatTakeTime } from './format.ts';
 import { EarlierTakes } from './EarlierTakes.tsx';
 import { TakeInfo, takeLabel } from './TakeInfo.tsx';
@@ -14,7 +15,7 @@ import { asUploadable } from './audioConvert.ts';
 import { setCueUpload } from './cueActivity.ts';
 
 /** Lyrics are only words for now: their audio menu does not open. */
-export const NO_LYRICS_AUDIO = 'Lyrics have no audio for now';
+export const NO_LYRICS_AUDIO = tr('Lyrics have no audio for now');
 
 export function audioMenuItems(cue: Cue, o: {
   nav: NavCtx | null;
@@ -38,29 +39,29 @@ export function audioMenuItems(cue: Cue, o: {
   if (cue.lyrics) return [{ heading: NO_LYRICS_AUDIO }];
   const chosen = cue.clips.find((k) => k.id === cue.clipId) ?? null;
   return [
-    ...(cue.clips.length ? [{ heading: 'Takes' }] : []),
+    ...(cue.clips.length ? [{ heading: tr('Takes') }] : []),
     ...cue.clips.map((k): MenuItem => ({ label: `${takeLabel(k.origin)} ${formatTakeTime(k.createdAt)}`, checked: k.id === cue.clipId, info: (close) => createElement(TakeInfo, { clip: k, chosen: k.id === cue.clipId, onDone: close,
         onUse: () => o.run('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: k.id }), onRemove: () => o.removeAudio(k.id) }),
       onClick: () => { if (k.id !== cue.clipId) o.run('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: k.id }); } })),
     ...(cue.clips.length ? ['sep' as const] : []),
-    { label: 'Record a take…', disabled: cue.type !== 'speech', onClick: () => o.nav?.record(cue.id) },
-    { label: 'Upload file…', onClick: () => pickAudioFile(async (picked) => {
+    { label: tr('Record a take…'), disabled: cue.type !== 'speech', onClick: () => o.nav?.record(cue.id) },
+    { label: tr('Upload file…'), onClick: () => pickAudioFile(async (picked) => {
       const done = await uploadToCue(cue.id, picked, o.run);
       if (done && cue.type === 'speech' && !cue.text.trim()) o.offerTranscribe?.();
     }) },
-    { label: 'Choose in Library…', onClick: o.chooseAudio },
+    { label: tr('Choose in Library…'), onClick: o.chooseAudio },
     // Editions: the takes of the linked cues in earlier editions, picked as pointers to the same files.
-    ...(cue.sourceId ? [{ label: 'From previous editions', sub: (close: () => void) => createElement(EarlierTakes, { cueId: cue.id, pick: (clipId) => { close(); o.run('POST', `/api/cues/${cue.id}/clips/from`, { clipId }); } }) } as MenuItem] : []),
+    ...(cue.sourceId ? [{ label: tr('From previous editions'), sub: (close: () => void) => createElement(EarlierTakes, { cueId: cue.id, pick: (clipId) => { close(); o.run('POST', `/api/cues/${cue.id}/clips/from`, { clipId }); } }) } as MenuItem] : []),
     ...(o.transcribe && chosen && cue.type === 'speech' && !cue.text.trim()
-      ? [{ label: 'Transcribe audio', disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : 'off', onClick: o.transcribe } as MenuItem] : []),
+      ? [{ label: tr('Transcribe audio'), disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : tr('off'), onClick: o.transcribe } as MenuItem] : []),
     // A sound effect opens its own dialog (prompt and settings, variations); speech and music have the Default / Custom / take submenu.
     ...(o.generate ? [cue.type === 'sfx'
-      ? { label: 'Generate audio…', disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : 'off', onClick: () => o.generate!('sfx') } as MenuItem
-      : { label: cue.type === 'speech' ? 'Generate speech…' : 'Generate audio…', sub: (close: () => void) => createElement(GenerateSub, { cue, enabled: !!o.voice?.enabled, reason: o.voice?.reason, onPick: o.generate!, close }) } as MenuItem] : []),
+      ? { label: tr('Generate audio…'), disabled: !o.voice?.enabled, hint: o.voice?.enabled ? undefined : tr('off'), onClick: () => o.generate!('sfx') } as MenuItem
+      : { label: cue.type === 'speech' ? tr('Generate speech…') : tr('Generate audio…'), sub: (close: () => void) => createElement(GenerateSub, { cue, enabled: !!o.voice?.enabled, reason: o.voice?.reason, onPick: o.generate!, close }) } as MenuItem] : []),
     'sep',
-    { label: 'Audio settings', disabled: !chosen, ...(o.panel ? { onClick: () => o.panel?.() } : { sub: (close) => chosen ? createElement(AudioSliders, { clip: chosen, run: o.run, onEnv: o.edit ? (k) => { close(); o.edit?.(k); } : undefined }) : null }) },
-    { label: cue.muted ? 'Unmute audio' : 'Mute audio', disabled: !chosen, onClick: () => o.run('PATCH', `/api/cues/${cue.id}`, { muted: !cue.muted }) },
-    { label: 'Remove audio', danger: true, disabled: !chosen, onClick: () => { if (chosen) o.removeAudio(); } },
+    { label: tr('Audio settings'), disabled: !chosen, ...(o.panel ? { onClick: () => o.panel?.() } : { sub: (close) => chosen ? createElement(AudioSliders, { clip: chosen, run: o.run, onEnv: o.edit ? (k) => { close(); o.edit?.(k); } : undefined }) : null }) },
+    { label: cue.muted ? tr('Unmute audio') : tr('Mute audio'), disabled: !chosen, onClick: () => o.run('PATCH', `/api/cues/${cue.id}`, { muted: !cue.muted }) },
+    { label: tr('Remove audio'), danger: true, disabled: !chosen, onClick: () => { if (chosen) o.removeAudio(); } },
   ];
 }
 
@@ -72,7 +73,7 @@ export async function uploadToCue(cueId: string, picked: File, run: (method: 'PO
   setCueUpload(cueId, 0);
   try {
     let f: File;
-    try { f = await asUploadable(picked); } catch (e) { window.alert(`${picked.name}: ${(e as Error).message}`); return null; }
+    try { f = await asUploadable(picked); } catch (e) { window.alert(`${picked.name}: ${errorText(e)}`); return null; }
     return await run('POST', `/api/cues/${cueId}/upload?name=${encodeURIComponent(f.name)}`, f, (p) => setCueUpload(cueId, p));
   } finally { setCueUpload(cueId, null); }
 }

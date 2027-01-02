@@ -1,3 +1,4 @@
+import { tr, trd } from './i18n.ts';
 import { Spinner } from './Spinner.tsx';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, api, assetUrl, uploadFile } from './api.ts';
@@ -17,11 +18,11 @@ import './documents.css';
 const DocEditor = lazy(() => import('./DocEditor.tsx'));
 
 const TOOLS: ([Format, string, string] | 'link' | 'file' | 'doc' | 'cite' | 'color' | 'sep')[] = [
-  ['bold', 'B', 'Bold'], ['italic', 'I', 'Italic'], ['strike', 'S', 'Strikethrough'], 'color', 'sep',
-  ['text', '¶', 'Plain paragraph'], ['h1', 'H1', 'Heading 1'], ['h2', 'H2', 'Heading 2'], ['h3', 'H3', 'Heading 3'], 'sep',
-  ['bullets', '•', 'Bulleted list'], ['numbers', '1.', 'Numbered list'], ['outdent', '⇤', 'Outdent list item'], ['indent', '⇥', 'Indent list item'],
-  ['quote', '❝', 'Quote'], ['table', '▦', 'Table'], ['divider', '―', 'Divider'], 'sep',
-  'link', 'doc', 'file', 'cite', 'sep', ['undo', '↶', 'Undo'], ['redo', '↷', 'Redo'],
+  ['bold', 'B', tr('Bold')], ['italic', 'I', tr('Italic')], ['strike', 'S', tr('Strikethrough')], 'color', 'sep',
+  ['text', '¶', tr('Plain paragraph')], ['h1', 'H1', tr('Heading 1')], ['h2', 'H2', tr('Heading 2')], ['h3', 'H3', tr('Heading 3')], 'sep',
+  ['bullets', '•', tr('Bulleted list')], ['numbers', '1.', tr('Numbered list')], ['outdent', '⇤', tr('Outdent list item')], ['indent', '⇥', tr('Indent list item')],
+  ['quote', '❝', tr('Quote')], ['table', '▦', tr('Table')], ['divider', '―', tr('Divider')], 'sep',
+  'link', 'doc', 'file', 'cite', 'sep', ['undo', '↶', tr('Undo')], ['redo', '↷', tr('Redo')],
 ];
 
 const icon = (path: string) => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
@@ -92,7 +93,7 @@ export function DocumentView({ viewId, projectId, docId, active, hotkeys, style,
   const save = async (revision = doc?.revision) => {
     if (!doc || readOnly || busy) return;
     const textMd = draftRef.current;
-    setBusy('Saving…'); setError('');
+    setBusy(tr('Saving…')); setError('');
     try {
       const d = await saveEdit<DocContent>('PATCH', `/api/documents/${docId}`, { textMd, revision }, { projectId, docId });
       setDoc(d); setConflict(false); onSaved();
@@ -233,7 +234,7 @@ export function DocumentView({ viewId, projectId, docId, active, hotkeys, style,
   const addFiles = async (files: File[]) => {
     if (readOnly) return;
     for (const picked of files) {
-      setBusy(`${needsConversion(picked) ? 'Converting' : 'Uploading'} ${picked.name}…`); setError('');
+      setBusy(`${needsConversion(picked) ? tr('Converting') : tr('Uploading')} ${picked.name}…`); setError('');
       try {
         const f = await asUploadable(picked);
         const a = await uploadFile<{ id: string; path: string; kind: string }>('POST', `/api/documents/${docId}/files?name=${encodeURIComponent(f.name)}`, f);
@@ -259,7 +260,7 @@ export function DocumentView({ viewId, projectId, docId, active, hotkeys, style,
     else window.open(href, '_blank', 'noopener');
   };
 
-  if (!doc) return <main data-view-id={viewId} className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>{error ? <p className="muted">This document could not be loaded.</p> : <Spinner size="page" />}<Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
+  if (!doc) return <main data-view-id={viewId} className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>{error ? <p className="muted">{tr('This document could not be loaded.')}</p> : <Spinner size="page" />}<Message text={loadSeen ? '' : error} onClose={() => setLoadSeen(true)} /></main>;
 
   return (
     <main data-view-id={viewId} className={'center-col doc-view' + (active ? '' : ' off')} style={style} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
@@ -269,28 +270,28 @@ export function DocumentView({ viewId, projectId, docId, active, hotkeys, style,
         {readOnly ? <h1 className="segment-title">{title}</h1> : <TitleField key={title} value={title} onSave={(v) => void rename(v)} />}
           <span className="muted small" role="status">{busy}</span>
           <div className="doc-mode" role="tablist">
-            {(['formatted', 'markdown'] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} aria-label={m === 'formatted' ? 'Formatted' : 'Markdown'} title={m === 'formatted' ? 'Formatted' : 'Markdown'} className={mode === m ? 'on' : ''} onClick={() => { setPopup(null); setSource(null); setMode(m); }}>{MODE_ICONS[m]}</button>)}
+            {(['formatted', 'markdown'] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} aria-label={m === 'formatted' ? tr('Formatted') : tr('Markdown')} title={m === 'formatted' ? tr('Formatted') : tr('Markdown')} className={mode === m ? 'on' : ''} onClick={() => { setPopup(null); setSource(null); setMode(m); }}>{MODE_ICONS[m]}</button>)}
           </div>
-          {!readOnly && <DropdownButton className="primary" disabled={!dirty || !!busy} onClick={() => void save()} title={autoSave ? 'Saves by itself every 30 seconds (Ctrl/Cmd+S saves now)' : 'Save (Ctrl/Cmd+S)'}
-            label={dirty ? 'Save' : 'Saved'} menuTitle="Save options"
-            items={[{ label: 'Save manually', checked: !autoSave, onClick: () => setAutoSave(false) }, { label: 'Save automatically', checked: autoSave, hint: 'every 30 s', onClick: () => setAutoSave(true) }]} />}
+          {!readOnly && <DropdownButton className="primary" disabled={!dirty || !!busy} onClick={() => void save()} title={autoSave ? tr('Saves by itself every 30 seconds (Ctrl/Cmd+S saves now)') : tr('Save (Ctrl/Cmd+S)')}
+            label={dirty ? tr('Save') : tr('Saved')} menuTitle={tr('Save options')}
+            items={[{ label: tr('Save manually'), checked: !autoSave, onClick: () => setAutoSave(false) }, { label: tr('Save automatically'), checked: autoSave, hint: tr('every 30 s'), onClick: () => setAutoSave(true) }]} />}
         </div>
-        {outline.length > 0 && <nav className="doc-outline" aria-label="Contents"><OutlineItems outline={outline} onPick={jump} /></nav>}
+        {outline.length > 0 && <nav className="doc-outline" aria-label={tr('Contents')}><OutlineItems outline={outline} onPick={jump} /></nav>}
         <div className="doc-bar">
         {conflict && <div className="doc-conflict">
-          <span>This document was changed elsewhere since you opened it.</span>
-          <button onClick={() => void fetchDoc()}>Load that version (discard mine)</button>
-          <button onClick={() => void overwrite()}>Save mine over it</button>
+          <span>{tr('This document was changed elsewhere since you opened it.')}</span>
+          <button onClick={() => void fetchDoc()}>{tr('Load that version (discard mine)')}</button>
+          <button onClick={() => void overwrite()}>{tr('Save mine over it')}</button>
         </div>}
         <Message text={error} onClose={() => setError('')} />
         {!readOnly && <div className="doc-tools" role="toolbar">
           {TOOLS.map((t, i) => {
             if (t === 'sep') return <span key={i} className="sep" />;
             if (t === 'color') return mode === 'markdown' ? null : <ColorButton key={t} onPick={(c) => editor.current?.color(c)} />;
-            if (t === 'link') return <button key={t} title="Link" onClick={openLinkDialog}>🔗</button>;
-            if (t === 'doc') return <button key={t} title="Link to a document" onClick={() => setDialog({ kind: 'doc', text: mode === 'formatted' ? editor.current?.selection().text ?? '' : draft.slice(area.current?.selectionStart ?? 0, area.current?.selectionEnd ?? 0) })}>📄</button>;
-            if (t === 'cite') return <button key={t} className="t-cite" title="Cite a source" onMouseDown={(e) => e.preventDefault()} onClick={() => setCiting({})}>Cite</button>;
-            if (t === 'file') return <button key={t} title="Attach a file (image, sound, …)" onClick={() => picker.current?.click()}>📎</button>;
+            if (t === 'link') return <button key={t} title={tr('Link')} onClick={openLinkDialog}>🔗</button>;
+            if (t === 'doc') return <button key={t} title={tr('Link to a document')} onClick={() => setDialog({ kind: 'doc', text: mode === 'formatted' ? editor.current?.selection().text ?? '' : draft.slice(area.current?.selectionStart ?? 0, area.current?.selectionEnd ?? 0) })}>📄</button>;
+            if (t === 'cite') return <button key={t} className="t-cite" title={tr('Cite a source')} onMouseDown={(e) => e.preventDefault()} onClick={() => setCiting({})}>{tr('Cite')}</button>;
+            if (t === 'file') return <button key={t} title={tr('Attach a file (image, sound, …)')} onClick={() => picker.current?.click()}>📎</button>;
             if (mode === 'markdown' && t[0] !== 'divider') return null; // the other tools format the formatted view
             return <button key={t[0]} className={'t-' + t[0]} title={t[2]} aria-label={t[2]} onMouseDown={(e) => e.preventDefault()} onClick={() => (mode === 'markdown' ? insertRule() : editor.current?.run(t[0]))}>{t[1]}</button>;
           })}
@@ -319,24 +320,24 @@ export function DocumentView({ viewId, projectId, docId, active, hotkeys, style,
             ? <Suspense fallback={<Spinner />}>
               <DocEditor key={load} projectId={projectId} initial={draft} readOnly={readOnly} onChange={setDraft} handle={editor} />
             </Suspense>
-            : <textarea ref={area} className="doc-markdown" value={draft} readOnly={readOnly} spellCheck onChange={(e) => setDraft(e.target.value)} aria-label="Markdown" />}
+            : <textarea ref={area} className="doc-markdown" value={draft} readOnly={readOnly} spellCheck onChange={(e) => setDraft(e.target.value)} aria-label={tr('Markdown')} />}
         </div>
-        <CitedBy docId={docId} notes={notes} story={story} onAddNote={() => ({ kind: 'document' as const, id: docId, label: `document “${title}”` })} />
+        <CitedBy docId={docId} notes={notes} story={story} onAddNote={() => ({ kind: 'document' as const, id: docId, label: tr('document “{0}”', title) })} />
         </div>
         </div>
       </div>
       {popup && <div className="doc-linkpop" style={{ left: Math.min(popup.x, window.innerWidth - 280), top: popup.y + 12 }}>
-        <span className="muted small">{popup.href.startsWith('#') ? 'Document' + (popup.href.includes('?h=') ? ` § ${decodeHeading(popup.href.split('?h=')[1]!)}` : '') : popup.href.startsWith('/api/') ? 'Library file' : popup.href}</span>
-        <button className="primary" onClick={() => open(popup.href)}>Open</button>
-        <button onClick={() => setPopup(null)} aria-label="Close">✕</button>
+        <span className="muted small">{popup.href.startsWith('#') ? tr('Document') + (popup.href.includes('?h=') ? ` § ${decodeHeading(popup.href.split('?h=')[1]!)}` : '') : popup.href.startsWith('/api/') ? tr('Library file') : popup.href}</span>
+        <button className="primary" onClick={() => open(popup.href)}>{tr('Open')}</button>
+        <button onClick={() => setPopup(null)} aria-label={tr('Close')}>✕</button>
       </div>}
       {source && (() => {
         const found = references.find((r) => !r.documentId && foldKey(r.refKey) === foldKey(source.key));
         return <div className="doc-linkpop cite-pop" style={{ left: Math.max(8, Math.min(source.x, window.innerWidth - 330)), top: source.y + 14 }}>
-          {found ? <SourceSummary source={found} /> : <div className="cite-source"><b>{source.key}</b><div className="muted small">No source has this key yet.</div></div>}
-          {found?.link && <button className="primary" onClick={() => { setSource(null); window.open(found.link!, '_blank', 'noopener'); }}>Open</button>}
-          {!found && !readOnly && <button className="primary" onClick={() => { setCiting({ initial: source.key }); setSource(null); }}>Add source</button>}
-          <button onClick={() => setSource(null)} aria-label="Close">✕</button>
+          {found ? <SourceSummary source={found} /> : <div className="cite-source"><b>{source.key}</b><div className="muted small">{tr('No source has this key yet.')}</div></div>}
+          {found?.link && <button className="primary" onClick={() => { setSource(null); window.open(found.link!, '_blank', 'noopener'); }}>{tr('Open')}</button>}
+          {!found && !readOnly && <button className="primary" onClick={() => { setCiting({ initial: source.key }); setSource(null); }}>{tr('Add source')}</button>}
+          <button onClick={() => setSource(null)} aria-label={tr('Close')}>✕</button>
         </div>;
       })()}
       {citing && <CiteDialog projectId={projectId} initial={citing.initial} onClose={() => setCiting(null)} onDone={(key, created) => {
@@ -350,18 +351,18 @@ export function DocumentView({ viewId, projectId, docId, active, hotkeys, style,
         const all = groups.flatMap((g) => g.documents);
         const target = all.find((d) => d.id === dialog.target);
         const linkTo = (d: (typeof all)[number], heading?: string) => { setDialog(null); addLink(documentTarget(d.id, heading), dialog.text || (heading ? `${d.title} § ${heading}` : d.title)); };
-        return <Dialog title={target ? `Link to “${target.title}”` : 'Link to a document'} onClose={() => setDialog(null)}>
+        return <Dialog title={target ? tr('Link to “{0}”', target.title) : tr('Link to a document')} onClose={() => setDialog(null)}>
           <div className="doc-picker">
             {target ? <>
-              <button className="menu-item" onClick={() => linkTo(target)}>Whole document</button>
+              <button className="menu-item" onClick={() => linkTo(target)}>{tr('Whole document')}</button>
               {target.headings.map((h) => <button key={h} className="menu-item" onClick={() => linkTo(target, h)}>§ {h}</button>)}
             </> : <>
               {groups.filter((g) => g.documents.some((d) => d.id !== docId)).map((g) => <div key={g.id}><div className="menu-label">{g.name}</div>
                 {g.documents.filter((d) => d.id !== docId).map((d) => <button key={d.id} className="menu-item" onClick={() => (d.headings.length ? setDialog({ ...dialog, target: d.id }) : linkTo(d))}>{d.title}</button>)}</div>)}
-              {!groups.some((g) => g.documents.some((d) => d.id !== docId)) && <p className="muted">There is no other document yet.</p>}
+              {!groups.some((g) => g.documents.some((d) => d.id !== docId)) && <p className="muted">{tr('There is no other document yet.')}</p>}
             </>}
           </div>
-          <div className="row end">{target && <button onClick={() => setDialog({ ...dialog, target: undefined })}>Back</button>}<button onClick={() => setDialog(null)}>Cancel</button></div>
+          <div className="row end">{target && <button onClick={() => setDialog({ ...dialog, target: undefined })}>{tr('Back')}</button>}<button onClick={() => setDialog(null)}>{tr('Cancel')}</button></div>
         </Dialog>;
       })()}
     </main>
@@ -440,10 +441,10 @@ function FloatingOutline({ outline, active, onPick }: { outline: OutlineEntry[];
   return (
     <div className="doc-index" ref={box} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setOpen((o) => o || 'hover'); }}
       onPointerLeave={(e) => { if (e.pointerType === 'mouse') setOpen((o) => (o === 'hover' ? false : o)); }}>
-      <button type="button" className="doc-index-mark" title="Contents" aria-label="Contents" aria-expanded={!!open} onClick={() => setOpen((o) => (o === 'click' ? false : 'click'))}>
+      <button type="button" className="doc-index-mark" title={tr('Contents')} aria-label={tr('Contents')} aria-expanded={!!open} onClick={() => setOpen((o) => (o === 'click' ? false : 'click'))}>
         {icon('M3 6h14M7 12h14M11 18h10')}
       </button>
-      {open && <nav className="doc-index-menu" aria-label="Contents"><OutlineItems outline={outline} onPick={(i) => { setOpen(false); onPick(i); }} /></nav>}
+      {open && <nav className="doc-index-menu" aria-label={tr('Contents')}><OutlineItems outline={outline} onPick={(i) => { setOpen(false); onPick(i); }} /></nav>}
     </div>
   );
 }
@@ -463,10 +464,10 @@ function ColorButton({ onPick }: { onPick: (color: string | null) => void }) {
   // mousedown is held back so that the text stays selected
   return (
     <span className="doc-color" ref={box} onMouseDown={(e) => e.preventDefault()}>
-      <button type="button" className="t-color" title="Font color" aria-label="Font color" aria-expanded={open} onClick={() => setOpen(!open)}>A</button>
+      <button type="button" className="t-color" title={tr('Font color')} aria-label={tr('Font color')} aria-expanded={open} onClick={() => setOpen(!open)}>A</button>
       {open && <span className="doc-swatches" role="menu">
-        {FONT_COLORS.map((c) => <button type="button" role="menuitem" key={c} className="swatch" data-color={c} title={c[0]!.toUpperCase() + c.slice(1)} aria-label={c} onClick={() => pick(c)} />)}
-        <button type="button" role="menuitem" className="swatch none" title="Default color" aria-label="Default color" onClick={() => pick(null)}>✕</button>
+        {FONT_COLORS.map((c) => <button type="button" role="menuitem" key={c} className="swatch" data-color={c} title={trd(c[0]!.toUpperCase() + c.slice(1))} aria-label={trd(c[0]!.toUpperCase() + c.slice(1))} onClick={() => pick(c)} />)}
+        <button type="button" role="menuitem" className="swatch none" title={tr('Default color')} aria-label={tr('Default color')} onClick={() => pick(null)}>✕</button>
       </span>}
     </span>
   );
@@ -474,7 +475,7 @@ function ColorButton({ onPick }: { onPick: (color: string | null) => void }) {
 
 function TitleField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
-  return <input className="inline segment-title" aria-label="Title" value={v} maxLength={200} onChange={(e) => setV(e.target.value)}
+  return <input className="inline segment-title" aria-label={tr('Title')} value={v} maxLength={200} onChange={(e) => setV(e.target.value)}
     onBlur={() => (v.trim() ? onSave(v) : setV(value))} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
 }
 
@@ -486,12 +487,12 @@ function LinkDialog({ href, text, selected, onClose, onDone }: { href: string; t
   const full = !value || /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`;
   const ok = !full ? !!href : safeLink(full);
   return (
-    <Dialog title="Link" onClose={onClose}>
+    <Dialog title={tr('Link')} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); if (ok) onDone(full, words.trim()); }}>
-        <label>Address<input autoFocus value={address} placeholder="https://…" onChange={(e) => setAddress(e.target.value)} /></label>
-        {!selected && <label>Text (optional)<input value={words} onChange={(e) => setWords(e.target.value)} /></label>}
-        {href && <p className="muted small">Leave the address empty to remove the link.</p>}
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!ok}>{!value && href ? 'Remove link' : 'Add link'}</button></div>
+        <label>{tr('Address')}<input autoFocus value={address} placeholder={tr('https://…')} onChange={(e) => setAddress(e.target.value)} /></label>
+        {!selected && <label>{tr('Text (optional)')}<input value={words} onChange={(e) => setWords(e.target.value)} /></label>}
+        {href && <p className="muted small">{tr('Leave the address empty to remove the link.')}</p>}
+        <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button><button className="primary" disabled={!ok}>{!value && href ? tr('Remove link') : tr('Add link')}</button></div>
       </form>
     </Dialog>
   );
@@ -504,19 +505,19 @@ function CitedBy({ docId, notes, story, onAddNote }: { docId: string; notes: Not
   const own = notes.filter((n) => n.target?.kind === 'document' && n.target.id === docId && !n.rootNoteId).length;
   const where = (n: NoteItem) => {
     const p = n.place, kind = n.target?.kind;
-    if (!kind) return 'Media project';
-    if (kind === 'asset' || kind === 'character' || kind === 'document') return `${kind === 'asset' ? 'File' : kind === 'character' ? 'Character' : 'Document'} ${p.label ?? ''}`;
+    if (!kind) return tr('Media project');
+    if (kind === 'asset' || kind === 'character' || kind === 'document') return `${kind === 'asset' ? tr('File') : kind === 'character' ? tr('Character') : tr('Document')} ${p.label ?? ''}`;
     const chapter = story.chapters.find((c) => c.id === p.chapterId);
-    return [chapter && `${plainIndex(chapter.index)} ${chapter.title}`, chapter?.segments.find((s) => s.id === p.segmentId)?.title, p.sceneNo !== null && `Scene ${p.sceneNo}`, kind === 'cue' && p.label && `“${p.label.slice(0, 60)}”`].filter(Boolean).join(' › ');
+    return [chapter && `${plainIndex(chapter.index)} ${chapter.title}`, chapter?.segments.find((s) => s.id === p.segmentId)?.title, p.sceneNo !== null && tr('Scene {0}', p.sceneNo), kind === 'cue' && p.label && `“${p.label.slice(0, 60)}”`].filter(Boolean).join(' › ');
   };
   return (
     <section className="doc-cited">
       <div className="row">
-        {own > 0 && <button className="linklike small" onClick={() => show({ documentId: docId })}>{own} note{own === 1 ? '' : 's'} on this document</button>}
-        {!readOnly && <button className="linklike small" onClick={() => { const t = onAddNote(); add({ kind: t.kind, id: t.id }, t.label); }}>Add note…</button>}
+        {own > 0 && <button className="linklike small" onClick={() => show({ documentId: docId })}>{(own === 1 ? tr('{0} note on this document', own) : tr('{0} notes on this document', own))}</button>}
+        {!readOnly && <button className="linklike small" onClick={() => { const t = onAddNote(); add({ kind: t.kind, id: t.id }, t.label); }}>{tr('Add note…')}</button>}
       </div>
       {here.length > 0 && <>
-        <h2>Cited by</h2>
+        <h2>{tr('Cited by')}</h2>
         {here.map((r) => {
           const uses = notes.filter((n) => n.referenceId === r.id && !n.deleted);
           return (
@@ -527,7 +528,7 @@ function CitedBy({ docId, notes, story, onAddNote }: { docId: string; notes: Not
                 <button className="linklike small" onClick={() => show({ ...n.place })}>{where(n)}</button>
                 {n.heading && <div className="muted small">§ {n.heading}</div>}
                 {n.textMd && <div className="note-text small">{n.textMd}</div>}</li>)}</ul>
-                : <div className="muted small">No note cites it yet.</div>}
+                : <div className="muted small">{tr('No note cites it yet.')}</div>}
             </div>);
         })}
       </>}

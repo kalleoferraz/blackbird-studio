@@ -1,8 +1,9 @@
 import { createRoot } from 'react-dom/client';
-import { App } from './App.tsx';
+import { loadLocale } from './i18n.ts';
 import './styles.css';
 
-createRoot(document.getElementById('root')!).render(<App />);
+// The language first: the app's files name their texts as they load.
+void loadLocale().then(() => import('./App.tsx')).then(({ App }) => createRoot(document.getElementById('root')!).render(<App />));
 
 // Service worker: lets Chrome install the app (desktop and Android). Skipped in the dev server.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

@@ -1,3 +1,4 @@
+import { tr, trx, trd } from './i18n.ts';
 import { useEffect, useState } from 'react';
 import { api } from './api.ts';
 import { LIBRARY_CHANGED } from './Library.tsx';
@@ -23,21 +24,21 @@ export function RemoveAudioDialog({ cue, onContent, onError, onClose }: {
     try {
       const r = await api<SegmentContent & { assetDeleted?: boolean; assetKept?: string[] }>('DELETE', `/api/clips/${clip.id}${fromLibrary ? '?deleteAsset=1' : ''}`);
       onContent(r);
-      onError(fromLibrary && r.assetKept ? `Removed from the cue. The file stays in the library because it is still used by ${r.assetKept.join(', ')}.` : '');
+      onError(fromLibrary && r.assetKept ? tr('Removed from the cue. The file stays in the library because it is still used by {0}.', r.assetKept.map(trd).join(', ')) : '');
       if (fromLibrary) window.dispatchEvent(new Event(LIBRARY_CHANGED));
     } catch (e) { onError(errorText(e)); }
     onClose();
   };
   return (
-    <Dialog title="Remove take" onClose={onClose}>
-      <p>Remove <strong>{clip.name}</strong> from this cue?{kept ? '' : ' You can also move its file from the library to the Trash.'}</p>
+    <Dialog title={tr('Remove take')} onClose={onClose}>
+      <p>{trx('Remove {0} from this cue?', <strong>{clip.name}</strong>)}{kept ? '' : ` ${tr('You can also move its file from the library to the Trash.')}`}</p>
       {kept && <p className="muted small">{elsewhere!.pointer
-        ? 'This take uses a file of an earlier edition, so the file stays in the library: the take can only be removed from this cue.'
-        : `The file stays in the library because other editions use it (${elsewhere!.editions.join(', ')}): the take can only be removed from this cue.`}</p>}
+        ? tr('This take uses a file of an earlier edition, so the file stays in the library: the take can only be removed from this cue.')
+        : tr('The file stays in the library because other editions use it ({0}): the take can only be removed from this cue.', elsewhere!.editions.join(', '))}</p>}
       <div className="row end">
-        <button disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="danger solid" disabled={busy || kept} title={kept ? 'Other editions use this file' : undefined} onClick={() => void go(true)}>Move file to Trash</button>
-        <button className="primary" autoFocus disabled={busy} onClick={() => void go(false)}>Remove only from cue</button>
+        <button disabled={busy} onClick={onClose}>{tr('Cancel')}</button>
+        <button className="danger solid" disabled={busy || kept} title={kept ? tr('Other editions use this file') : undefined} onClick={() => void go(true)}>{tr('Move file to Trash')}</button>
+        <button className="primary" autoFocus disabled={busy} onClick={() => void go(false)}>{tr('Remove only from cue')}</button>
       </div>
     </Dialog>
   );

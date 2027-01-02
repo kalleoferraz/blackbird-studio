@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { keep, keptOffline, readKept } from './offline/cache.ts';
 import { holdUpdates } from './updates.ts';
 import { reportReach } from './offline/status.ts';
@@ -13,7 +14,7 @@ let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) { onUnauthorized = fn; }
 
 /** Thrown when the server cannot be reached (no network, or the network leads nowhere). */
-export const offlineError = (what = 'This needs a connection to the server.') => new ApiError(0, 'offline', what, null);
+export const offlineError = (what = tr('This needs a connection to the server.')) => new ApiError(0, 'offline', what, null);
 
 /** Set by the outbox: whether an edit still waits on a kept address (its kept copy, which has the edit, answers then). */
 let keptFirst: (url: string) => boolean = () => false;
@@ -46,7 +47,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
   try { data = await res.json(); } catch { /* no body */ }
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/login')) onUnauthorized();
-    throw new ApiError(res.status, data?.error ?? 'error', data?.message ?? data?.error ?? `Error ${res.status}`, data);
+    throw new ApiError(res.status, data?.error ?? 'error', data?.message ?? data?.error ?? tr('Error {0}', res.status), data);
   }
   if (kept) void keep(url, data);
   if (method !== 'GET') noteSteps(res.headers.get(UNDO_HEADER), headers?.[GROUP_HEADER]);
@@ -56,7 +57,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
 async function fromKept<T>(url: string): Promise<T> {
   reportReach(false);
   const k = await readKept<T>(url);
-  if (!k) throw offlineError('This is not available offline: open it once while online, or make the project available offline.');
+  if (!k) throw offlineError(tr('This is not available offline: open it once while online, or make the project available offline.'));
   return k.data;
 }
 
@@ -69,14 +70,14 @@ export function uploadFile<T = any>(method: 'PUT' | 'POST', url: string, file: F
     x.withCredentials = true;
     x.setRequestHeader('content-type', 'application/octet-stream');
     if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total); };
-    x.onerror = () => { reportReach(false); reject(new ApiError(0, 'network', 'The upload could not reach the server.', null)); };
+    x.onerror = () => { reportReach(false); reject(new ApiError(0, 'network', tr('The upload could not reach the server.'), null)); };
     x.onload = () => {
       reportReach(true);
       let data: any = null;
       try { data = JSON.parse(x.responseText); } catch { /* no body */ }
       if (x.status >= 200 && x.status < 300) { onProgress?.(1); noteSteps(x.getResponseHeader(UNDO_HEADER)); resolve(data as T); return; }
       if (x.status === 401) onUnauthorized();
-      reject(new ApiError(x.status, data?.error ?? 'error', data?.message ?? data?.error ?? `Error ${x.status}`, data));
+      reject(new ApiError(x.status, data?.error ?? 'error', data?.message ?? data?.error ?? tr('Error {0}', x.status), data));
     };
     x.send(file);
   });
@@ -93,7 +94,7 @@ export async function downloadAs(url: string, fallbackName: string): Promise<voi
     if (res.status === 401) onUnauthorized();
     let data: any = null;
     try { data = await res.json(); } catch { /* no body */ }
-    throw new ApiError(res.status, data?.error ?? 'error', data?.message ?? data?.error ?? `Error ${res.status}`, data);
+    throw new ApiError(res.status, data?.error ?? 'error', data?.message ?? data?.error ?? tr('Error {0}', res.status), data);
   }
   const header = res.headers.get('content-disposition') ?? '';
   const star = /filename\*=UTF-8''([^;]+)/i.exec(header);

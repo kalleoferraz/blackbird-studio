@@ -1,5 +1,6 @@
 // Undo and redo, right of the cloud in the script's header. Each button has an arrow that opens the list of its steps,
 // the newest on top: pointing at one marks it and all above it, and a click undoes (or redoes) them together.
+import { tr, trd } from '../i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, api } from '../api.ts';
@@ -9,7 +10,10 @@ import { historyOf, moved, setHistory, stepsFor, useHistory, without, type Entry
 type Dir = 'undo' | 'redo';
 export interface Undone { segmentIds: string[]; files: boolean; last: Entry }
 
-const WORD = { undo: 'Undo', redo: 'Redo' };
+/** Chapter › segment › scene; a scene without a title is named by its number. */
+// Titles stay as written; only the numbered scenes are the app's own words.
+const whereText = (where: string) => where.split(' › ').map((w) => /^Scene \d+$/.test(w) ? trd(w) : w).join(' › ');
+const WORD = { undo: tr('Undo'), redo: tr('Redo') };
 const Icon = ({ dir }: { dir: Dir }) => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {dir === 'undo' ? <path d="M8.5 5 4 9.5 8.5 14M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3" /> : <path d="M15.5 5 20 9.5 15.5 14M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3" />}
@@ -40,7 +44,7 @@ export function UndoButtons({ projectId, editionId, blocked, onDone, onError }: 
       const step = e instanceof ApiError ? (e.body?.step as string | undefined) : undefined;
       const line = step ? lines.find((l) => l.steps.includes(step)) : undefined;
       if (step) setHistory(projectId, editionId, without(historyOf(projectId, editionId), step));
-      onError(line ? `“${line.text}”: ${errorText(e)} It was taken off the list${n > 1 ? ', and nothing else was changed' : ''}.` : errorText(e));
+      onError(line ? tr('“{0}”: {1} It was taken off the list{2}.', trd(line.text), errorText(e), n > 1 ? tr(', and nothing else was changed') : '') : errorText(e));
     } finally { working.current = false; setBusy(false); }
   };
   const goRef = useRef(go); goRef.current = go;
@@ -66,8 +70,8 @@ export function UndoButtons({ projectId, editionId, blocked, onDone, onError }: 
     const keys = mac ? (dir === 'undo' ? '⌘Z' : '⇧⌘Z') : dir === 'undo' ? 'Ctrl+Z' : 'Ctrl+Shift+Z';
     return (
       <span className="undo-btn" key={dir}>
-        <button type="button" disabled={off} aria-label={last ? `${WORD[dir]}: ${last.text}` : WORD[dir]} title={last && blocked ? blocked : last ? `${WORD[dir]}: ${last.text} (${keys})` : `Nothing to ${dir}`} onClick={() => void go(dir)}><Icon dir={dir} /></button>
-        <button type="button" className="undo-arrow" disabled={off} aria-label={`${WORD[dir]} several steps`} title={`${WORD[dir]} several steps`} aria-haspopup="menu" aria-expanded={open?.dir === dir}
+        <button type="button" disabled={off} aria-label={last ? `${WORD[dir]}: ${trd(last.text)}` : WORD[dir]} title={last && blocked ? blocked : last ? `${WORD[dir]}: ${trd(last.text)} (${keys})` : (dir === 'undo' ? tr('Nothing to undo') : tr('Nothing to redo'))} onClick={() => void go(dir)}><Icon dir={dir} /></button>
+        <button type="button" className="undo-arrow" disabled={off} aria-label={(dir === 'undo' ? tr('Undo several steps') : tr('Redo several steps'))} title={(dir === 'undo' ? tr('Undo several steps') : tr('Redo several steps'))} aria-haspopup="menu" aria-expanded={open?.dir === dir}
           onClick={(e) => setOpen(open?.dir === dir ? null : { dir, anchor: e.currentTarget.parentElement! })}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg>
         </button>
@@ -109,16 +113,16 @@ function StepList({ dir, anchor, lines, onPick, onClose }: { dir: Dir; anchor: H
   // A finger cannot point without touching: a tap marks the steps, and the button below applies them.
   const touch = useRef(false);
   return createPortal(
-    <div className="undo-list" ref={box} role="menu" tabIndex={-1} aria-label={`Steps to ${dir}`} style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }} onKeyDown={key}>
+    <div className="undo-list" ref={box} role="menu" tabIndex={-1} aria-label={(dir === 'undo' ? tr('Steps to undo') : tr('Steps to redo'))} style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }} onKeyDown={key}>
       <div className="undo-lines">
         {lines.map((l, i) => (
-          <button key={l.steps[0]} type="button" role="menuitem" tabIndex={-1} className={i < n ? 'on' : ''} title={l.where ? `${l.text}\n${l.where}` : l.text}
+          <button key={l.steps[0]} type="button" role="menuitem" tabIndex={-1} className={i < n ? 'on' : ''} title={l.where ? `${trd(l.text)}\n${whereText(l.where)}` : trd(l.text)}
             onPointerDown={(e) => { touch.current = e.pointerType === 'touch'; }}
             onPointerEnter={(e) => { if (e.pointerType !== 'touch') setN(i + 1); }}
             onClick={() => { if (touch.current) setN(i + 1); else onPick(i + 1); }}>
-            <span className="undo-text">{l.text}</span>{l.where && <span className="undo-where">{l.where}</span>}
+            <span className="undo-text">{trd(l.text)}</span>{l.where && <span className="undo-where">{whereText(l.where)}</span>}
           </button>))}
       </div>
-      <button type="button" className="undo-foot" tabIndex={-1} onClick={() => onPick(n)}>{WORD[dir]} {n} step{n === 1 ? '' : 's'}</button>
+      <button type="button" className="undo-foot" tabIndex={-1} onClick={() => onPick(n)}>{dir === 'undo' ? <>{(n === 1 ? tr('Undo {0} step', n) : tr('Undo {0} steps', n))}</> : <>{(n === 1 ? tr('Redo {0} step', n) : tr('Redo {0} steps', n))}</>}</button>
     </div>, document.body);
 }

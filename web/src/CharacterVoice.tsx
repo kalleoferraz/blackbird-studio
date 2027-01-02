@@ -1,5 +1,6 @@
 // A character's voice (Bible, decision log 2026-11-20): choose one (this project, the account, the public library),
 // clone one from the Voice Samples folder, and the "Voice Settings": directions as text plus sliders.
+import { numberLocale, tr, trd, trx } from './i18n.ts';
 import { useCosts } from './costs.tsx';
 import { Spinner } from './Spinner.tsx';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -38,7 +39,7 @@ function useSamplePlayer(projectId: string, characterId: string) {
       const res = await fetch(`/api/projects/${projectId}/voices/sample`, {
         method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ voiceId, text, characterId }),
       });
-      if (!res.ok) { let m = `Error ${res.status}`; try { const j = await res.json(); m = j.message ?? j.error ?? m; } catch { /* not JSON */ } throw new Error(m); }
+      if (!res.ok) { let m = tr('Error {0}', res.status); try { const j = await res.json(); m = j.message ?? j.error ?? m; } catch { /* not JSON */ } throw new Error(m); }
       url.current = URL.createObjectURL(await res.blob());
       const a = new Audio(url.current);
       a.onended = () => setPlaying(null);
@@ -64,7 +65,7 @@ function useSampleText() {
   return { text, setText, found };
 }
 
-const SOURCE_LABEL = { account: 'from the account', public: 'from the public library', clone: 'cloned', designed: 'designed' } as const;
+const SOURCE_LABEL = { account: tr('from the account'), public: tr('from the public library'), clone: 'cloned', designed: 'designed' } as const;
 
 const HEAD_ICON = {
   // A list with a play mark: choose from the existing voices.
@@ -126,7 +127,7 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
     try {
       const c = await api<SegmentContent>('POST', `/api/pending-takes/${p.id}/keep`, { choose });
       sink?.(c);
-      setNote(choose ? 'The take is saved and chosen for the cue.' : 'The take is saved as an alternative of the cue.');
+      setNote(choose ? tr('The take is saved and chosen for the cue.') : tr('The take is saved as an alternative of the cue.'));
     } catch (e) { setError(errorText(e)); }
   };
   const drop = async () => {
@@ -155,39 +156,39 @@ export function CharacterVoice({ projectId, character, readOnly, onSaved }: {
   return (
     <section className="card voice-card">
       <h2 className="card-head">
-        <span>Voice</span>
+        <span>{tr('Voice')}</span>
         {!readOnly && <span className="head-actions">
-          <button type="button" title={v ? 'Change voice' : 'Choose voice'} aria-label={v ? 'Change voice' : 'Choose voice'} disabled={!canEdit || busy} onClick={() => setPicker(true)}>{HEAD_ICON.choose}</button>
-          <button type="button" title="Create voice from a description" aria-label="Create voice" disabled={!canEdit || busy} onClick={() => setDesign(true)}>{HEAD_ICON.create}</button>
-          <button type="button" title="Clone voice from recordings" aria-label="Clone voice" disabled={!canEdit || busy || !character.folder} onClick={() => setClone(true)}>{HEAD_ICON.clone}</button>
+          <button type="button" title={v ? tr('Change voice') : tr('Choose voice')} aria-label={v ? tr('Change voice') : tr('Choose voice')} disabled={!canEdit || busy} onClick={() => setPicker(true)}>{HEAD_ICON.choose}</button>
+          <button type="button" title={tr('Create voice from a description')} aria-label={tr('Create voice')} disabled={!canEdit || busy} onClick={() => setDesign(true)}>{HEAD_ICON.create}</button>
+          <button type="button" title={tr('Clone voice from recordings')} aria-label={tr('Clone voice')} disabled={!canEdit || busy || !character.folder} onClick={() => setClone(true)}>{HEAD_ICON.clone}</button>
         </span>}
       </h2>
-      {status && off && <p className="muted small">Voice options are off: {status.reason}</p>}
+      {status && off && <p className="muted small">{tr('Voice options are off: {0}', trd(status.reason ?? ''))}</p>}
       <div className="voice-current">
-        {v ? <><b>{v.name}</b> <span className="muted small">{v.source ? SOURCE_LABEL[v.source] : ''}</span></> : <span className="muted">No voice chosen.</span>}
+        {v ? <><b>{v.name}</b> <span className="muted small">{v.source ? SOURCE_LABEL[v.source] : ''}</span></> : <span className="muted">{tr('No voice chosen.')}</span>}
       </div>
       <EditionVoice projectId={projectId} character={character} readOnly={readOnly || !canEdit} onChosen={(voice) => onSaved({ ...character, voice })} />
       {!readOnly && v && <div className="row voice-actions">
-        {(v.source === 'clone' || v.source === 'designed') && <button type="button" disabled={!canEdit || busy} onClick={() => setManage(true)}>Manage voice…</button>}
-        <button type="button" disabled={!canEdit || busy} onClick={() => void run(() => api<Character>('DELETE', `/api/characters/${character.id}/voice`))}>Remove voice</button>
+        {(v.source === 'clone' || v.source === 'designed') && <button type="button" disabled={!canEdit || busy} onClick={() => setManage(true)}>{tr('Manage voice…')}</button>}
+        <button type="button" disabled={!canEdit || busy} onClick={() => void run(() => api<Character>('DELETE', `/api/characters/${character.id}/voice`))}>{tr('Remove voice')}</button>
       </div>}
-      <label>Voice Settings (directions)
-        <textarea rows={2} placeholder="for example: calm, warm, slightly tired" value={direction} disabled={readOnly} onChange={(e) => changing(setDirection)(e.target.value)} />
-        <span className="muted small">Added to every take generated for this character as audio tags, such as [calm] [warm].</span></label>
+      <label>{tr('Voice Settings (directions)')}
+        <textarea rows={2} placeholder={tr('for example: calm, warm, slightly tired')} value={direction} disabled={readOnly} onChange={(e) => changing(setDirection)(e.target.value)} />
+        <span className="muted small">{tr('Added to every take generated for this character as audio tags, such as [calm] [warm].')}</span></label>
       <VoiceSliders value={settings} disabled={readOnly} onChange={changing(setSettings)} />
       {!readOnly && <div className="row voice-foot">
         <button type="button" className="voice-ic voice-try" disabled={!canEdit || !v || (!cueId && !pending) || trying}
-          title={!v ? 'Choose a voice first' : playing ? 'Stop' : pending ? 'Play the take again' : cueId ? 'Play the selected cue in this voice with these settings (uses credits)' : 'Select a cue in the script'}
-          aria-label="Play the selected cue in this voice" onClick={() => void tryIt()}>
+          title={!v ? tr('Choose a voice first') : playing ? tr('Stop') : pending ? tr('Play the take again') : cueId ? tr('Play the selected cue in this voice with these settings (uses credits)') : tr('Select a cue in the script')}
+          aria-label={tr('Play the selected cue in this voice')} onClick={() => void tryIt()}>
           {trying ? <span className="ic-wait">…</span> : playing ? ICON.stop : ICON.sample}</button>
         <button type="button" className="voice-ic voice-try" disabled={!canEdit || !v || !!pending || trying}
-          title={v ? 'Generate speeches with this voice…' : 'Choose a voice first'} aria-label="Generate speeches with this voice" onClick={() => setRegen(true)}>{ICON.regenerate}</button>
+          title={v ? tr('Generate speeches with this voice…') : tr('Choose a voice first')} aria-label={tr('Generate speeches with this voice')} onClick={() => setRegen(true)}>{ICON.regenerate}</button>
         {pending && <>
-          <button type="button" className="voice-ic keep-yes" title="Save this take for the cue" aria-label="Save the take" onClick={() => void keep(true)}>{ICON.check}</button>
-          <button type="button" className="voice-ic keep-no" title="Ignore this take" aria-label="Ignore the take" onClick={() => void drop()}>{ICON.exclude}</button>
+          <button type="button" className="voice-ic keep-yes" title={tr('Save this take for the cue')} aria-label={tr('Save the take')} onClick={() => void keep(true)}>{ICON.check}</button>
+          <button type="button" className="voice-ic keep-no" title={tr('Ignore this take')} aria-label={tr('Ignore the take')} onClick={() => void drop()}>{ICON.exclude}</button>
         </>}
         <span className="grow" />
-        <button type="button" className="primary" disabled={busy || !changed} onClick={() => void saveSettings()}>Save settings</button>
+        <button type="button" className="primary" disabled={busy || !changed} onClick={() => void saveSettings()}>{tr('Save settings')}</button>
       </div>}
       {note && <p className="muted small">{note}</p>}
       <Message text={error} onClose={() => setError('')} />
@@ -209,10 +210,10 @@ function clean(s: VoiceSettings): VoiceSettings | null {
 }
 
 const SLIDERS = [
-  { k: 'stability', label: 'Stability', min: 0, max: 1, step: 0.05, def: 0.5, hint: 'lower: a wider emotional range; higher: steadier' },
-  { k: 'similarity', label: 'Similarity', min: 0, max: 1, step: 0.05, def: 0.75, hint: 'how closely it keeps to the original voice' },
-  { k: 'style', label: 'Style', min: 0, max: 1, step: 0.05, def: 0, hint: 'exaggerates the style; above 0 may be slower' },
-  { k: 'speed', label: 'Speed', min: 0.7, max: 1.2, step: 0.01, def: 1, hint: '1 is normal speed' },
+  { k: 'stability', label: tr('Stability'), min: 0, max: 1, step: 0.05, def: 0.5, hint: tr('lower: a wider emotional range; higher: steadier') },
+  { k: 'similarity', label: tr('Similarity'), min: 0, max: 1, step: 0.05, def: 0.75, hint: tr('how closely it keeps to the original voice') },
+  { k: 'style', label: tr('Style'), min: 0, max: 1, step: 0.05, def: 0, hint: tr('exaggerates the style; above 0 may be slower') },
+  { k: 'speed', label: tr('Speed'), min: 0.7, max: 1.2, step: 0.01, def: 1, hint: tr('1 is normal speed') },
 ] as const;
 
 /** Sliders for the voice settings; a setting left unset keeps the voice's own value (shown as "voice default"). */
@@ -226,12 +227,12 @@ export function VoiceSliders({ value, disabled, onChange }: { value: VoiceSettin
             <span>{s.label}</span>
             <Slider min={s.min} max={s.max} step={s.step} value={cur ?? s.def} disabled={disabled}
               onChange={(e) => onChange({ ...value, [s.k]: Number(e.target.value) })} />
-            <span className="vs-val">{typeof cur === 'number' ? cur.toFixed(2) : <span className="muted small">voice default</span>}</span>
-            <button type="button" className="vs-reset" disabled={disabled || typeof cur !== 'number'} title="Use the voice's own value" onClick={() => onChange({ ...value, [s.k]: null })}>↺</button>
+            <span className="vs-val">{typeof cur === 'number' ? cur.toFixed(2) : <span className="muted small">{tr('voice default')}</span>}</span>
+            <button type="button" className="vs-reset" disabled={disabled || typeof cur !== 'number'} title={tr("Use the voice's own value")} onClick={() => onChange({ ...value, [s.k]: null })}>↺</button>
           </div>);
       })}
       <label className="vs-check"><input type="checkbox" disabled={disabled} checked={value.speakerBoost ?? true}
-        onChange={(e) => onChange({ ...value, speakerBoost: e.target.checked })} /> Speaker boost <span className="muted small">(closer to the original speaker, a little slower)</span></label>
+        onChange={(e) => onChange({ ...value, speakerBoost: e.target.checked })} />{' '}{trx('Speaker boost <0>(closer to the original speaker, a little slower)</0>', <span className="muted small" />)}</label>
     </div>);
 }
 
@@ -301,10 +302,10 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
       let got: VoiceRow[] = [], next: typeof more = null;
       if (tab === 'excluded') {
         const r = await api<{ voices: { voiceId: string; source: 'account' | 'public'; name: string; info: string | null; publicOwnerId: string | null; previewUrl: string | null }[] }>('GET', `/api/projects/${projectId}/voices/excluded`);
-        got = r.voices.map((x) => ({ voiceId: x.voiceId, name: x.name, previewUrl: x.previewUrl, info: [x.source === 'public' ? 'public library' : 'account', x.info].filter(Boolean).join(' · '), source: x.source, publicOwnerId: x.publicOwnerId ?? undefined }));
+        got = r.voices.map((x) => ({ voiceId: x.voiceId, name: x.name, previewUrl: x.previewUrl, info: [x.source === 'public' ? tr('public library') : 'account', x.info].filter(Boolean).join(' · '), source: x.source, publicOwnerId: x.publicOwnerId ?? undefined }));
       } else if (tab === 'project') {
         const r = await api<{ voices: { voiceId: string; name: string; previewUrl: string | null; category: string | null; source: string | null; missing: boolean; characters: string[] }[] }>('GET', `/api/projects/${projectId}/voices/project`);
-        got = r.voices.map((x) => ({ voiceId: x.voiceId, name: x.name, previewUrl: x.previewUrl, info: x.characters.join(', '), note: x.missing ? 'No longer in the ElevenLabs account' : undefined }));
+        got = r.voices.map((x) => ({ voiceId: x.voiceId, name: x.name, previewUrl: x.previewUrl, info: x.characters.join(', '), note: x.missing ? tr('No longer in the ElevenLabs account') : undefined }));
       } else if (tab === 'account') {
         const r = await api<{ projectLanguage: string | null; voices: { voiceId: string; name: string; previewUrl: string | null; category: string | null; labels: Record<string, string> }[]; nextPageToken: string | null }>('GET', `/api/projects/${projectId}/voices/account?${q}`);
         setProjectLanguage(r.projectLanguage);
@@ -317,9 +318,9 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
         setProjectLanguage(r.projectLanguage);
         got = r.voices.map((x) => ({ voiceId: x.voiceId, publicOwnerId: x.publicOwnerId, name: x.name, previewUrl: x.previewUrl,
           info: [x.featured ? '★ featured' : '', x.locale ?? x.language, x.gender, x.age?.replace(/_/g, ' '), x.accent, x.descriptive, x.useCase?.replace(/_/g, ' '), x.category?.replace(/_/g, ' '),
-            x.clonedByCount ? `cloned ${x.clonedByCount.toLocaleString()}×` : ''].filter(Boolean).join(' · '),
+            x.clonedByCount ? tr('cloned {0}×', x.clonedByCount.toLocaleString(numberLocale())) : ''].filter(Boolean).join(' · '),
           added: !!x.isAddedByUser,
-          note: x.freeUsersAllowed === false ? 'not open to free plans' : undefined }));
+          note: x.freeUsersAllowed === false ? tr('not open to free plans') : undefined }));
         next = r.hasMore ? { page: r.nextPage } : null;
       }
       setRows((old) => (append ? [...old, ...got] : got)); setMore(next);
@@ -336,7 +337,7 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
     return () => clearTimeout(t);
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setRows([]); setMore(null); void load(false); }, [tab, langPick, filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const langName = (c: string | null) => VOICE_LANGUAGES.find((l) => l.code === c)?.name ?? c ?? '';
+  const langName = (c: string | null) => trd(VOICE_LANGUAGES.find((l) => l.code === c)?.name ?? c ?? '');
   const langOptions = projectLanguage && !VOICE_LANGUAGES.some((l) => l.code === projectLanguage) ? [{ code: projectLanguage, name: projectLanguage }, ...VOICE_LANGUAGES] : VOICE_LANGUAGES;
 
   const play = (r: VoiceRow) => {
@@ -381,66 +382,66 @@ function VoicePicker({ projectId, character, onClose, onSaved, onCharacterChange
     setBusy(false);
   };
   return (
-    <Dialog title={`Voice for ${character.name}`} wide onClose={onClose}>
+    <Dialog title={tr('Voice for {0}', character.name)} wide onClose={onClose}>
       <div className="row voice-tabs">
         {(['project', 'account', 'public', 'excluded'] as const).map((t) => (
           <button key={t} type="button" className={tab === t ? 'primary' : ''} onClick={() => setTab(t)}>
-            {t === 'project' ? 'This project' : t === 'account' ? 'Account' : t === 'public' ? 'Public library' : 'Excluded'}</button>))}
+            {t === 'project' ? tr('This project') : t === 'account' ? tr('Account') : t === 'public' ? tr('Public library') : tr('Excluded')}</button>))}
       </div>
       {(tab === 'account' || tab === 'public') && <form className="voice-search" onSubmit={(e) => { e.preventDefault(); void load(false); }}>
         <div className="vs-field">
-          <input placeholder="Search by name, accent, description…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <button type="submit" className="vs-go" disabled={loading} title="Search" aria-label="Search">
+          <input placeholder={tr('Search by name, accent, description…')} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <button type="submit" className="vs-go" disabled={loading} title={tr('Search')} aria-label={tr('Search')}>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></svg>
           </button>
         </div>
         <div className="vs-filters">
-        <select value={langPick} title="Voice language" onChange={(e) => setLangPick(e.target.value)}>
-          <option value="all">All languages</option>
-          <option value="">{projectLanguage ? `${langName(projectLanguage)} (project)` : 'Project language'}</option>
-          {projectLanguage !== 'en' && <option value="en">English</option>}
-          {langOptions.filter((l) => l.code !== projectLanguage && l.code !== 'en').map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+        <select value={langPick} title={tr('Voice language')} onChange={(e) => setLangPick(e.target.value)}>
+          <option value="all">{tr('All languages')}</option>
+          <option value="">{projectLanguage ? tr('{0} (project)', langName(projectLanguage)) : tr('Project language')}</option>
+          {projectLanguage !== 'en' && <option value="en">{tr('English')}</option>}
+          {langOptions.filter((l) => l.code !== projectLanguage && l.code !== 'en').map((l) => <option key={l.code} value={l.code}>{trd(l.name)}</option>)}
         </select>
         <VoiceFilterBar defs={tab === 'account' ? ACCOUNT_FILTERS : PUBLIC_FILTERS} value={filters}
           onChange={(v) => setFilterSets({ ...filterSets, [tab]: v })} />
         </div>
       </form>}
       <div className="sample-bar">
-        <input value={sampleText.text} maxLength={200} onChange={(e) => sampleText.setText(e.target.value)} aria-label="Sample text"
-          placeholder="Sample text: select a cue in the script, or type a line"
-          title={`Spoken by a voice's new-sample icon, in the project's language with ${character.name}'s directions${costs ? `: about ${sampleCredits(sampleText.text, model)} credits per voice, free to hear again` : ''}`} />
+        <input value={sampleText.text} maxLength={200} onChange={(e) => sampleText.setText(e.target.value)} aria-label={tr('Sample text')}
+          placeholder={tr('Sample text: select a cue in the script, or type a line')}
+          title={tr("Spoken by a voice's new-sample icon, in the project's language with {0}'s directions{1}", character.name, costs ? tr(': about {0} credits per voice, free to hear again', sampleCredits(sampleText.text, model)) : '')} />
       </div>
       <Message text={sample.error} onClose={sample.clearError} />
       <ul className="voice-list fill">
         {rows.map((r) => (
           <li key={r.publicOwnerId ? r.publicOwnerId + '/' + r.voiceId : r.voiceId} className={r.voiceId === character.voice?.id ? 'current' : ''}>
-            <button type="button" className="voice-play" disabled={!r.previewUrl} title={r.previewUrl ? 'Listen to the preview (free)' : 'No preview'} aria-label="Preview" onClick={() => play(r)}>{playing === r.voiceId ? ICON.stop : svg(<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />)}</button>
+            <button type="button" className="voice-play" disabled={!r.previewUrl} title={r.previewUrl ? tr('Listen to the preview (free)') : tr('No preview')} aria-label={tr('Preview')} onClick={() => play(r)}>{playing === r.voiceId ? ICON.stop : svg(<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />)}</button>
             <div className="grow"><b>{r.name}</b><div className="muted small">{r.info}{r.note ? <> · <span className="voice-note">{r.note}</span></> : null}</div></div>
             <div className="voice-acts">
             {tab === 'excluded'
-              ? <IconButton title="Include again in this project's searches" onClick={() => void include(r)} disabled={busy}>{ICON.include}</IconButton>
+              ? <IconButton title={tr("Include again in this project's searches")} onClick={() => void include(r)} disabled={busy}>{ICON.include}</IconButton>
               : <>
-              <IconButton title={sample.playing === r.voiceId ? 'Stop the sample' : `New sample: this voice speaks the sample text${costs ? ` (about ${sampleCredits(sampleText.text, model)} credits)` : ''}`}
+              <IconButton title={sample.playing === r.voiceId ? tr('Stop the sample') : tr('New sample: this voice speaks the sample text{0}', costs ? ` ${tr('(about {0} credits)', sampleCredits(sampleText.text, model))}` : '')}
                 disabled={!sampleText.text.trim() || (sample.loading !== null && sample.loading !== r.voiceId)}
                 onClick={() => { audio.current?.pause(); setPlaying(null); void sample.play(r.voiceId, r.voiceId, sampleText.text.trim()); }}>
                 {sample.playing === r.voiceId ? ICON.stop : sample.loading === r.voiceId ? <span className="ic-wait">…</span> : ICON.sample}</IconButton>
-              {tab === 'public' && <IconButton title={added.has(r.voiceId) || r.added ? 'Already in the ElevenLabs account' : 'Add to the ElevenLabs account (without using it)'}
+              {tab === 'public' && <IconButton title={added.has(r.voiceId) || r.added ? tr('Already in the ElevenLabs account') : tr('Add to the ElevenLabs account (without using it)')}
                 disabled={busy || added.has(r.voiceId) || !!r.added} onClick={() => void addToAccount(r)}>{added.has(r.voiceId) || r.added ? ICON.check : ICON.plus}</IconButton>}
-              {r.cloned && <IconButton title="Manage this voice (cloned or designed)" disabled={busy} onClick={() => setManaging(r)}>{ICON.manage}</IconButton>}
+              {r.cloned && <IconButton title={tr('Manage this voice (cloned or designed)')} disabled={busy} onClick={() => setManaging(r)}>{ICON.manage}</IconButton>}
               <IconButton className={r.voiceId === character.voice?.id ? 'in-use' : ''} disabled={busy || r.voiceId === character.voice?.id}
-                title={r.voiceId === character.voice?.id ? `${character.name}'s voice` : tab === 'public' ? `Use for ${character.name} (adds it to the ElevenLabs account)` : `Use for ${character.name}`}
+                title={r.voiceId === character.voice?.id ? tr("{0}'s voice", character.name) : tab === 'public' ? tr('Use for {0} (adds it to the ElevenLabs account)', character.name) : tr('Use for {0}', character.name)}
                 onClick={() => void use(r)}>{ICON.use}</IconButton>
               </>}
             </div>
-            {(tab === 'account' || tab === 'public') && <button type="button" className="voice-x" disabled={busy} title="Exclude from this project's searches (see the Excluded tab)" aria-label={`Exclude ${r.name}`}
+            {(tab === 'account' || tab === 'public') && <button type="button" className="voice-x" disabled={busy} title={tr("Exclude from this project's searches (see the Excluded tab)")} aria-label={tr('Exclude {0}', r.name)}
               onClick={() => void exclude(r)}>{ICON.exclude}</button>}
           </li>))}
       </ul>
-      {!loading && !rows.length && !error && <p className="muted">{tab === 'project' ? 'No character of this project has a voice yet.' : tab === 'excluded' ? 'No voice is excluded in this project.' : 'No voices found.'}</p>}
+      {!loading && !rows.length && !error && <p className="muted">{tab === 'project' ? tr('No character of this project has a voice yet.') : tab === 'excluded' ? tr('No voice is excluded in this project.') : tr('No voices found.')}</p>}
       {loading && <Spinner />}
-      {more && !loading && <button type="button" onClick={() => void load(true)}>Load more</button>}
+      {more && !loading && <button type="button" onClick={() => void load(true)}>{tr('Load more')}</button>}
       <Message text={error} onClose={() => setError('')} />
-      <div className="row end"><button type="button" onClick={onClose}>Close</button></div>
+      <div className="row end"><button type="button" onClick={onClose}>{tr('Close')}</button></div>
       {managing && <ManageClone projectId={projectId} voiceId={managing.voiceId} character={character} onClose={() => { setManaging(null); void load(false); }}
         onChanged={(ch) => { if (managing.voiceId === character.voice?.id) onCharacterChanged(ch === 'removed' ? { ...character, voice: null } : { ...character, voice: { ...character.voice!, name: ch.name } }); }} />}
     </Dialog>);
@@ -487,7 +488,7 @@ function CloneDialog({ projectId, character, onClose, onSaved, addTo, onAdded }:
         if (e instanceof ApiError && e.code === 'already_in_library' && e.body?.assetId) {
           setPicked((p) => new Set(p).add(e.body.assetId));
           setExtra((x) => [...x, { id: e.body.assetId, name: f.name, path: e.body.path, kind: 'audio', status: 'ready', durationMs: null } as LibFile]);
-          setError(`${f.name} is already in the library at ${e.body.path}; that file is used.`);
+          setError(tr('{0} is already in the library at {1}; that file is used.', f.name, e.body.path));
         } else setError(`${picked.name}: ${errorText(e)}`);
       }
     }
@@ -509,29 +510,29 @@ function CloneDialog({ projectId, character, onClose, onSaved, addTo, onAdded }:
     setBusy(false);
   };
   return (
-    <Dialog title={addTo ? `Add samples to ${addTo.name}` : `Clone a voice for ${character.name}`} wide onClose={onClose}>
-      <p className="muted small">Choose clean recordings of one speaker, without music, reverb or noise: each at least 5 seconds, 1 to 2 minutes in all. Files uploaded here are kept in {folder}.</p>
+    <Dialog title={addTo ? tr('Add samples to {0}', addTo.name) : tr('Clone a voice for {0}', character.name)} wide onClose={onClose}>
+      <p className="muted small">{tr('Choose clean recordings of one speaker, without music, reverb or noise: each at least 5 seconds, 1 to 2 minutes in all. Files uploaded here are kept in {0}.', folder)}</p>
       <ul className="voice-list fill">
         {all.map((f) => (
           <li key={f.id}>
             <input type="checkbox" checked={picked.has(f.id)} disabled={f.status !== 'ready'} onChange={() => toggle(f.id)} />
-            <div className="grow">{f.name}<div className="muted small">{f.status === 'ready' ? secs(f.durationMs) : f.status === 'failed' ? 'could not be processed' : 'processing…'}{f.path && !f.path.startsWith(folder) ? ` · ${f.path}` : ''}</div></div>
+            <div className="grow">{f.name}<div className="muted small">{f.status === 'ready' ? secs(f.durationMs) : f.status === 'failed' ? tr('could not be processed') : tr('processing…')}{f.path && !f.path.startsWith(folder) ? ` · ${f.path}` : ''}</div></div>
           </li>))}
       </ul>
-      {!all.length && <p className="muted">No samples in {folder} yet.</p>}
+      {!all.length && <p className="muted">{tr('No samples in {0} yet.', folder)}</p>}
       <div className="row">
-        <button type="button" disabled={busy || recording} onClick={() => input.current?.click()}>Upload samples…</button>
-        <button type="button" disabled={busy || recording} onClick={() => setRecording(true)}>Record a sample…</button>
-        <span className="muted small">Chosen: {chosen.length} file{chosen.length === 1 ? '' : 's'}, {secs(total)}</span>
+        <button type="button" disabled={busy || recording} onClick={() => input.current?.click()}>{tr('Upload samples…')}</button>
+        <button type="button" disabled={busy || recording} onClick={() => setRecording(true)}>{tr('Record a sample…')}</button>
+        <span className="muted small">{(chosen.length === 1 ? tr('Chosen: {0} file, {1}', chosen.length, secs(total)) : tr('Chosen: {0} files, {1}', chosen.length, secs(total)))}</span>
       </div>
       {recording && <SampleRecorder characterName={character.name} onCancel={() => setRecording(false)}
         onSave={async (f) => { setRecording(false); await upload([f]); }} />}
       <input ref={input} type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.aif,.aiff,.caf,.webm" multiple hidden onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); e.target.value = ''; }} />
-      <label className="vs-check"><input type="checkbox" checked={noise} onChange={(e) => setNoise(e.target.checked)} /> Remove background noise <span className="muted small">(may lower quality on clean samples)</span></label>
-      <label className="vs-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> I have the right and the consent of the speaker to clone this voice.</label>
+      <label className="vs-check"><input type="checkbox" checked={noise} onChange={(e) => setNoise(e.target.checked)} />{' '}{trx('Remove background noise <0>(may lower quality on clean samples)</0>', <span className="muted small" />)}</label>
+      <label className="vs-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />{' '}{tr('I have the right and the consent of the speaker to clone this voice.')}</label>
       <Message text={error} onClose={() => setError('')} />
-      <div className="row end"><button type="button" onClick={onClose}>Cancel</button>
-        <button type="button" className="primary" disabled={busy || !consent || !ready || (!addTo && total < 10_000)} onClick={() => void go()}>{busy ? 'Working…' : addTo ? 'Add samples' : 'Clone voice'}</button></div>
+      <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button>
+        <button type="button" className="primary" disabled={busy || !consent || !ready || (!addTo && total < 10_000)} onClick={() => void go()}>{busy ? tr('Working…') : addTo ? tr('Add samples') : tr('Clone voice')}</button></div>
     </Dialog>);
 }
 
@@ -578,26 +579,26 @@ function SampleRecorder({ characterName, onSave, onCancel }: { characterName: st
   const short = !!take && take.durationMs < 5000;
   return (
     <div className="sample-rec">
-      <p className="muted small">Read a passage in the character's voice, close to the microphone, in a quiet room. Keep the tone even; 1 to 2 minutes in all is best, and each sample needs at least 5 seconds.</p>
+      <p className="muted small">{tr("Read a passage in the character's voice, close to the microphone, in a quiet room. Keep the tone even; 1 to 2 minutes in all is best, and each sample needs at least 5 seconds.")}</p>
       {state !== 'done' ? (
         <div className="row">
           {state === 'recording'
-            ? <button type="button" className="danger solid" onClick={() => void stop()}>■ Stop</button>
-            : <button type="button" className="primary" disabled={state === 'opening'} onClick={() => void start()}>● Record</button>}
+            ? <button type="button" className="danger solid" onClick={() => void stop()}>{tr('■ Stop')}</button>
+            : <button type="button" className="primary" disabled={state === 'opening'} onClick={() => void start()}>{tr('● Record')}</button>}
           <span className={state === 'recording' ? 'rec-clock on' : 'rec-clock'}>{clock(elapsed)}</span>
           <span className="grow" />
-          <button type="button" disabled={state === 'recording'} onClick={onCancel}>Cancel</button>
+          <button type="button" disabled={state === 'recording'} onClick={onCancel}>{tr('Cancel')}</button>
         </div>
       ) : (
         <>
           {url && <audio controls src={url} className="sample-audio" />}
-          <label>File name<input value={name} onChange={(e) => setName(e.target.value)} /></label>
-          {short && <p className="error">This sample is shorter than 5 seconds; record a longer one.</p>}
+          <label>{tr('File name')}<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+          {short && <p className="error">{tr('This sample is shorter than 5 seconds; record a longer one.')}</p>}
           <div className="row end">
-            <button type="button" onClick={onCancel}>Discard</button>
-            <button type="button" onClick={again}>Record again</button>
+            <button type="button" onClick={onCancel}>{tr('Discard')}</button>
+            <button type="button" onClick={again}>{tr('Record again')}</button>
             <button type="button" className="primary" disabled={short || !name.trim() || !blob}
-              onClick={() => { if (blob) void onSave(new File([blob], `${name.trim().replace(/\.wav$/i, '')}.wav`, { type: 'audio/wav' })); }}>Save to Voice Samples</button>
+              onClick={() => { if (blob) void onSave(new File([blob], `${name.trim().replace(/\.wav$/i, '')}.wav`, { type: 'audio/wav' })); }}>{tr('Save to Voice Samples')}</button>
           </div>
         </>
       )}
@@ -634,41 +635,41 @@ function ManageClone({ projectId, voiceId, character, onClose, onChanged }: {
     onChanged({ name: r.name }); await load();
   });
   const changed = !!d && (name.trim() !== d.name || (description.trim() || null) !== (d.description || null));
-  const users = d ? [...d.usedBy.map((u) => `${u.name} (${u.project})`), ...(d.usedElsewhere ? [`${d.usedElsewhere} character${d.usedElsewhere === 1 ? '' : 's'} in projects you are not a member of`] : [])] : [];
+  const users = d ? [...d.usedBy.map((u) => `${u.name} (${u.project})`), ...(d.usedElsewhere ? [(d.usedElsewhere === 1 ? tr('{0} character in projects you are not a member of', d.usedElsewhere) : tr('{0} characters in projects you are not a member of', d.usedElsewhere))] : [])] : [];
   return (
-    <Dialog title={d?.category === 'generated' ? 'Manage designed voice' : 'Manage cloned voice'} wide onClose={() => { if (!busy) onClose(); }}>
+    <Dialog title={d?.category === 'generated' ? tr('Manage designed voice') : tr('Manage cloned voice')} wide onClose={() => { if (!busy) onClose(); }}>
       {!d && !error && <Spinner />}
       {d && <>
-        <label>Name in the ElevenLabs account<input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></label>
-        <label>Description<textarea rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-        <div className="row end"><button type="button" className="primary" disabled={busy || !changed || !name.trim()} onClick={() => void save()}>Save</button></div>
+        <label>{tr('Name in the ElevenLabs account')}<input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></label>
+        <label>{tr('Description')}<textarea rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+        <div className="row end"><button type="button" className="primary" disabled={busy || !changed || !name.trim()} onClick={() => void save()}>{tr('Save')}</button></div>
         {d.category !== 'generated' && <>
-        <h3 className="voice-sub">Samples</h3>
+        <h3 className="voice-sub">{tr('Samples')}</h3>
         <ul className="voice-list fill">
           {d.samples.map((x) => (
             <li key={x.sampleId}>
               <div className="grow">{x.fileName || x.sampleId}<div className="muted small">{x.durationSecs ? `${x.durationSecs.toFixed(1)} s` : ''}</div></div>
               <audio controls preload="none" src={`${base}/samples/${x.sampleId}/audio`} className="sample-mini" />
-              <button type="button" disabled={busy || d.samples.length <= 1} title={d.samples.length <= 1 ? 'A clone needs at least one sample' : 'Remove this sample'} onClick={() => setAskSample(x.sampleId)}>Remove</button>
+              <button type="button" disabled={busy || d.samples.length <= 1} title={d.samples.length <= 1 ? tr('A clone needs at least one sample') : tr('Remove this sample')} onClick={() => setAskSample(x.sampleId)}>{tr('Remove')}</button>
             </li>))}
         </ul>
-        {!d.samples.length && <p className="muted small">ElevenLabs lists no samples for this voice.</p>}
-        <div className="row"><button type="button" disabled={busy || !character.folder} onClick={() => setAdding(true)}>Add samples…</button></div>
+        {!d.samples.length && <p className="muted small">{tr('ElevenLabs lists no samples for this voice.')}</p>}
+        <div className="row"><button type="button" disabled={busy || !character.folder} onClick={() => setAdding(true)}>{tr('Add samples…')}</button></div>
         </>}
-        <h3 className="voice-sub">Used by</h3>
-        <p className="muted small">{users.length ? users.join(', ') : 'No character uses this voice.'}</p>
+        <h3 className="voice-sub">{tr('Used by')}</h3>
+        <p className="muted small">{users.length ? users.join(', ') : tr('No character uses this voice.')}</p>
       </>}
       <Message text={error} onClose={() => { if (d) setError(''); else onClose(); }} />
       <div className="row end">
-        {d && <button type="button" className="danger" disabled={busy} onClick={() => setAskRemove(true)}>Remove voice…</button>}
+        {d && <button type="button" className="danger" disabled={busy} onClick={() => setAskRemove(true)}>{tr('Remove voice…')}</button>}
         <span className="grow" />
-        <button type="button" disabled={busy} onClick={onClose}>Close</button>
+        <button type="button" disabled={busy} onClick={onClose}>{tr('Close')}</button>
       </div>
       {adding && d && <CloneDialog projectId={projectId} character={character} addTo={{ voiceId, name: d.name }} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void load(); }} />}
-      {askSample && <Confirm title="Remove sample" danger confirmLabel="Remove" message="Remove this sample from the cloned voice in ElevenLabs? The file in the library stays."
+      {askSample && <Confirm title={tr('Remove sample')} danger confirmLabel={tr('Remove')} message={tr('Remove this sample from the cloned voice in ElevenLabs? The file in the library stays.')}
         onConfirm={async () => { const id = askSample; setAskSample(null); await run(async () => { await api('DELETE', `${base}/samples/${id}`); await load(); }); }} onClose={() => setAskSample(null)} />}
-      {askRemove && d && <Confirm title="Remove cloned voice" danger confirmLabel="Remove voice"
-        message={`Remove "${d.name}" from the ElevenLabs account? This cannot be undone.${users.length ? ` These characters lose their voice: ${users.join(', ')}.` : ''} Takes already generated stay, and the sample files in the library stay.`}
+      {askRemove && d && <Confirm title={tr('Remove cloned voice')} danger confirmLabel={tr('Remove voice')}
+        message={tr('Remove "{0}" from the ElevenLabs account? This cannot be undone.{1} Takes already generated stay, and the sample files in the library stay.', d.name, users.length ? ` ${tr('These characters lose their voice: {0}.', users.join(', '))}` : '')}
         onConfirm={async () => { setAskRemove(false); await run(async () => { await api('DELETE', base); onChanged('removed'); onClose(); }); }} onClose={() => setAskRemove(false)} />}
     </Dialog>);
 }
@@ -731,57 +732,57 @@ function DesignDialog({ projectId, character, onClose, onSaved }: { projectId: s
     catch (e) { setError(errorText(e)); setBusy(''); }
   };
   return (
-    <Dialog title={`Create a voice for ${character.name}`} wide onClose={() => { if (!busy) onClose(); }}>
-      <label>Description of the voice <span className="muted small">({description.length}/1000)</span>
-        <textarea rows={3} maxLength={1000} value={description} disabled={!!busy} placeholder="For example: a warm, slightly hoarse Brazilian man in his sixties, calm and kind, speaking slowly"
+    <Dialog title={tr('Create a voice for {0}', character.name)} wide onClose={() => { if (!busy) onClose(); }}>
+      <label>{trx('Description of the voice {0}', <span className="muted small">({description.length}/1000)</span>)}
+        <textarea rows={3} maxLength={1000} value={description} disabled={!!busy} placeholder={tr('For example: a warm, slightly hoarse Brazilian man in his sixties, calm and kind, speaking slowly')}
           onChange={(e) => setDescription(e.target.value)} /></label>
       <div className="design-grid">
-        <label>Model<select value={model} disabled={!!busy} onChange={(e) => setModel(e.target.value as typeof model)}>
-          <option value="eleven_multilingual_ttv_v2">Voice design v2 (multilingual)</option><option value="eleven_ttv_v3">Voice design v3 (reference audio)</option></select></label>
-        <label>Seed <span className="muted small">(optional: same seed, same voice)</span><input type="number" min={0} max={4294967295} value={seed} disabled={!!busy} onChange={(e) => setSeed(e.target.value)} /></label>
+        <label>{tr('Model')}<select value={model} disabled={!!busy} onChange={(e) => setModel(e.target.value as typeof model)}>
+          <option value="eleven_multilingual_ttv_v2">{tr('Voice design v2 (multilingual)')}</option><option value="eleven_ttv_v3">{tr('Voice design v3 (reference audio)')}</option></select></label>
+        <label>{trx('Seed <0>(optional: same seed, same voice)</0>', <span className="muted small" />)}<input type="number" min={0} max={4294967295} value={seed} disabled={!!busy} onChange={(e) => setSeed(e.target.value)} /></label>
       </div>
-      <div className="vs-row design-slider" title="From -1 (quietest) to 1 (loudest); 0 is about -24 LUFS">
-        <span>Loudness</span><Slider min={-1} max={1} step={0.05} value={loudness} disabled={!!busy} onChange={(e) => setLoudness(Number(e.target.value))} /><span className="vs-val">{loudness.toFixed(2)}</span>
+      <div className="vs-row design-slider" title={tr('From -1 (quietest) to 1 (loudest); 0 is about -24 LUFS')}>
+        <span>{tr('Loudness')}</span><Slider min={-1} max={1} step={0.05} value={loudness} disabled={!!busy} onChange={(e) => setLoudness(Number(e.target.value))} /><span className="vs-val">{loudness.toFixed(2)}</span>
       </div>
-      <div className="vs-row design-slider" title="Higher follows the description more strictly but can sound robotic; detailed descriptions work better lower">
-        <span>Guidance</span><Slider min={0} max={10} step={0.5} value={guidance} disabled={!!busy} onChange={(e) => setGuidance(Number(e.target.value))} /><span className="vs-val">{guidance.toFixed(1)}</span>
+      <div className="vs-row design-slider" title={tr('Higher follows the description more strictly but can sound robotic; detailed descriptions work better lower')}>
+        <span>{tr('Guidance')}</span><Slider min={0} max={10} step={0.5} value={guidance} disabled={!!busy} onChange={(e) => setGuidance(Number(e.target.value))} /><span className="vs-val">{guidance.toFixed(1)}</span>
       </div>
-      <label className="vs-check"><input type="checkbox" checked={enhance} disabled={!!busy} onChange={(e) => setEnhance(e.target.checked)} /> Let ElevenLabs expand the description with more detail</label>
+      <label className="vs-check"><input type="checkbox" checked={enhance} disabled={!!busy} onChange={(e) => setEnhance(e.target.checked)} />{' '}{tr('Let ElevenLabs expand the description with more detail')}</label>
       {model === 'eleven_ttv_v3' && (files.length
         ? <>
-          <label>Reference recording <span className="muted small">(optional, from {character.name}'s library)</span><select value={refId} disabled={!!busy} onChange={(e) => setRefId(e.target.value)}>
-            <option value="">None</option>{files.map((f) => <option key={f.id} value={f.id}>{f.path.replace(`Characters/${character.folder}/`, '')}</option>)}</select></label>
-          {refId && <div className="vs-row design-slider" title="0: mostly the recording; 1: mostly the description">
-            <span>Prompt strength</span><Slider min={0} max={1} step={0.05} value={strength} disabled={!!busy} onChange={(e) => setStrength(Number(e.target.value))} /><span className="vs-val">{strength.toFixed(2)}</span>
+          <label>{trx('Reference recording {0}', <span className="muted small">{tr("(optional, from {0}'s library)", character.name)}</span>)}<select value={refId} disabled={!!busy} onChange={(e) => setRefId(e.target.value)}>
+            <option value="">{tr('None')}</option>{files.map((f) => <option key={f.id} value={f.id}>{f.path.replace(`Characters/${character.folder}/`, '')}</option>)}</select></label>
+          {refId && <div className="vs-row design-slider" title={tr('0: mostly the recording; 1: mostly the description')}>
+            <span>{tr('Prompt strength')}</span><Slider min={0} max={1} step={0.05} value={strength} disabled={!!busy} onChange={(e) => setStrength(Number(e.target.value))} /><span className="vs-val">{strength.toFixed(2)}</span>
           </div>}
         </>
-        : <p className="muted small">No audio in {character.name}'s library yet to use as a reference.</p>)}
-      <label className="vs-check"><input type="checkbox" checked={ownText} disabled={!!busy} onChange={(e) => setOwnText(e.target.checked)} /> Use my own sample text <span className="muted small">(otherwise one is written to fit the description)</span></label>
-      {ownText && <label>Sample text <span className={'small ' + (textOk ? 'muted' : 'error')}>({text.trim().length}; 100 to 1000 characters)</span>
+        : <p className="muted small">{tr("No audio in {0}'s library yet to use as a reference.", character.name)}</p>)}
+      <label className="vs-check"><input type="checkbox" checked={ownText} disabled={!!busy} onChange={(e) => setOwnText(e.target.checked)} />{' '}{trx('Use my own sample text <0>(otherwise one is written to fit the description)</0>', <span className="muted small" />)}</label>
+      {ownText && <label>{trx('Sample text {0}', <span className={'small ' + (textOk ? 'muted' : 'error')}>{tr('({0}; 100 to 1000 characters)', text.trim().length)}</span>)}
         <textarea rows={3} maxLength={1000} value={text} disabled={!!busy} onChange={(e) => setText(e.target.value)} /></label>}
       <div className="row">
-        <span className="muted small grow">Each creation makes a few alternatives and uses credits.</span>
-        <button type="button" className="primary" disabled={!!busy || !description.trim() || !textOk} onClick={() => void create()}>{busy === 'gen' ? 'Creating…' : list.length ? 'Create more' : 'Create'}</button>
+        <span className="muted small grow">{tr('Each creation makes a few alternatives and uses credits.')}</span>
+        <button type="button" className="primary" disabled={!!busy || !description.trim() || !textOk} onClick={() => void create()}>{busy === 'gen' ? tr('Creating…') : list.length ? tr('Create more') : tr('Create')}</button>
       </div>
       {list.length > 0 && <>
-        <h3 className="voice-sub">Alternatives <span className="muted small">(kept for 30 minutes; choose one to be {character.name}'s voice, or none)</span></h3>
+        <h3 className="voice-sub">{trx('Alternatives {0}', <span className="muted small">{tr("(kept for 30 minutes; choose one to be {0}'s voice, or none)", character.name)}</span>)}</h3>
         <ul className="voice-list" ref={listRef}>
           {list.map((p) => (
             <li key={p.generatedVoiceId}>
-              <input type="radio" name="design-chosen" checked={chosen === p.generatedVoiceId} disabled={!!busy} onChange={() => setChosen(p.generatedVoiceId)} aria-label={`Alternative ${p.n}`} />
+              <input type="radio" name="design-chosen" checked={chosen === p.generatedVoiceId} disabled={!!busy} onChange={() => setChosen(p.generatedVoiceId)} aria-label={tr('Alternative {0}', p.n)} />
               <span className="sfx-n">{p.n}</span>
               <audio controls preload="auto" src={`/api/voice-previews/${p.generatedVoiceId}`} className="sample-audio grow"
                 onPlay={(e) => { playOnly(e.currentTarget); setPlayed((s) => new Set(s).add(p.generatedVoiceId)); }} />
               <span className="muted small">{[p.language, p.durationSecs ? `${p.durationSecs.toFixed(1)} s` : ''].filter(Boolean).join(' · ')}</span>
-              <button type="button" className="voice-x" disabled={!!busy} title="Remove from the list" aria-label={`Remove alternative ${p.n}`}
+              <button type="button" className="voice-x" disabled={!!busy} title={tr('Remove from the list')} aria-label={tr('Remove alternative {0}', p.n)}
                 onClick={() => remove(p.generatedVoiceId)}>{ICON.exclude}</button>
             </li>))}
         </ul>
       </>}
       <Message text={error} onClose={() => setError('')} />
       <div className="row end">
-        <button type="button" disabled={!!busy} onClick={onClose}>{list.length ? 'None, close' : 'Close'}</button>
-        <button type="button" className="primary" disabled={!!busy || !chosen} onClick={() => void save()}>{busy === 'save' ? 'Saving…' : `Use for ${character.name}`}</button>
+        <button type="button" disabled={!!busy} onClick={onClose}>{list.length ? tr('None, close') : tr('Close')}</button>
+        <button type="button" className="primary" disabled={!!busy || !chosen} onClick={() => void save()}>{busy === 'save' ? tr('Saving…') : tr('Use for {0}', character.name)}</button>
       </div>
     </Dialog>);
 }
@@ -809,9 +810,9 @@ function EditionVoice({ projectId, character, readOnly, onChosen }: {
     } catch (e) { setError(errorText(e)); }
   };
   return (
-    <label className="edition-voice">Voice in this edition
+    <label className="edition-voice">{tr('Voice in this edition')}
       <select value={list.chosen ?? ''} disabled={readOnly} onChange={(e) => void choose(e.target.value)}>
-        <option value="">No voice</option>
+        <option value="">{tr('No voice')}</option>
         {list.voices.map((x) => <option key={x.voiceId} value={x.voiceId}>{x.voiceName ?? x.voiceId}</option>)}
       </select>
       {error && <span className="error small">{error}</span>}

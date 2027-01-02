@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { useRef, useState } from 'react';
 import { api } from './api.ts';
 import { WAITING, save, useOutbox } from './offline/outbox.ts';
@@ -35,32 +36,32 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
     if (r?.created) onOpen(r.created);
   };
   const ask = (r: Removal) => { setWithFiles(false); setRemoval(r); };
-  const consequences = 'Notes written on it are deleted; sources that point to it stay, without the document.';
+  const consequences = tr('Notes written on it are deleted; sources that point to it stay, without the document.');
 
   const groupMenu = (g: DocGroup, i: number): MenuItem[] => [
-    { label: 'New document', onClick: () => { expand(g.id); setEditing(`new:${g.id}`); } },
-    { label: 'Rename', onClick: () => setEditing(g.id) },
+    { label: tr('New document'), onClick: () => { expand(g.id); setEditing(`new:${g.id}`); } },
+    { label: tr('Rename'), onClick: () => setEditing(g.id) },
     'sep',
-    { label: 'Move up', disabled: i === 0, onClick: () => patchGroup(g.id, { position: i }) },
-    { label: 'Move down', disabled: i === groups.length - 1, onClick: () => patchGroup(g.id, { position: i + 2 }) },
+    { label: tr('Move up'), disabled: i === 0, onClick: () => patchGroup(g.id, { position: i }) },
+    { label: tr('Move down'), disabled: i === groups.length - 1, onClick: () => patchGroup(g.id, { position: i + 2 }) },
     'sep',
-    { label: 'Delete', danger: true, onClick: () => {
+    { label: tr('Delete'), danger: true, onClick: () => {
       const n = g.documents.length;
       if (!n) { void run(() => api('DELETE', `/api/document-groups/${g.id}`)); return; }
-      ask({ title: 'Delete group', url: `/api/document-groups/${g.id}?contents=1`, ids: g.documents.map((d) => d.id), offerFiles: true,
-        message: `Delete “${g.name}” with ${n} document${n === 1 ? '' : 's'}? This cannot be undone. Notes written on them are deleted; sources that point to them stay, without the document.` });
+      ask({ title: tr('Delete group'), url: `/api/document-groups/${g.id}?contents=1`, ids: g.documents.map((d) => d.id), offerFiles: true,
+        message: (n === 1 ? tr('Delete “{0}” with {1} document? This cannot be undone. Notes written on them are deleted; sources that point to them stay, without the document.', g.name, n) : tr('Delete “{0}” with {1} documents? This cannot be undone. Notes written on them are deleted; sources that point to them stay, without the document.', g.name, n)) });
     } },
   ];
   const docMenu = (g: DocGroup, d: Doc, i: number): MenuItem[] => [
-    { label: 'Rename', onClick: () => setEditing(d.id) },
-    { label: 'Add note…', onClick: () => notes.add({ kind: 'document', id: d.id }, `document “${d.title}”`) },
-    { label: 'Move up', disabled: i === 0, onClick: () => patchDoc(d.id, { position: i }) },
-    { label: 'Move down', disabled: i === g.documents.length - 1, onClick: () => patchDoc(d.id, { position: i + 2 }) },
-    ...(groups.length > 1 ? [{ label: 'Move to group', sub: (close: () => void) => <>{groups.filter((x) => x.id !== g.id).map((x) => (
+    { label: tr('Rename'), onClick: () => setEditing(d.id) },
+    { label: tr('Add note…'), onClick: () => notes.add({ kind: 'document', id: d.id }, tr('document “{0}”', d.title)) },
+    { label: tr('Move up'), disabled: i === 0, onClick: () => patchDoc(d.id, { position: i }) },
+    { label: tr('Move down'), disabled: i === g.documents.length - 1, onClick: () => patchDoc(d.id, { position: i + 2 }) },
+    ...(groups.length > 1 ? [{ label: tr('Move to group'), sub: (close: () => void) => <>{groups.filter((x) => x.id !== g.id).map((x) => (
       <button key={x.id} className="menu-item" onClick={() => { close(); patchDoc(d.id, { groupId: x.id }); }}><span className="menu-check" />{x.name}</button>))}</> }] : []),
     'sep',
-    { label: 'Delete', danger: true, onClick: () => ask({ title: 'Delete document', url: `/api/documents/${d.id}?`, ids: [d.id], offerFiles: true,
-      message: `Delete “${d.title}”? This cannot be undone. ${consequences}` }) },
+    { label: tr('Delete'), danger: true, onClick: () => ask({ title: tr('Delete document'), url: `/api/documents/${d.id}?`, ids: [d.id], offerFiles: true,
+      message: tr('Delete “{0}”? This cannot be undone. {1}', d.title, consequences) }) },
   ];
 
   const { source, target, mark } = useDragOrder((d, id, side) => {
@@ -87,7 +88,7 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
                 <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
               {editing === g.id ? <NameInput value={g.name} max={80} onDone={(v) => { setEditing(null); if (v && v !== g.name) patchGroup(g.id, { name: v }); }} />
                 : <span className="title" onDoubleClick={() => !readOnly && setEditing(g.id)}>{g.name}</span>}
-              {!readOnly && <MenuButton className="more" items={groupMenu(g, gi)} title="Group options">⋯</MenuButton>}
+              {!readOnly && <MenuButton className="more" items={groupMenu(g, gi)} title={tr('Group options')}>⋯</MenuButton>}
             </div>
             {open && g.documents.map((d, i) => (
               <div key={d.id} className={'index-child' + mark(d.id)} {...target('child', d.id)}>
@@ -95,22 +96,22 @@ export function DocumentsIndex({ projectId, groups, currentId, dirty, readOnly, 
                 {...source('child', d.id, !readOnly && editing !== d.id)}
                 onClick={() => { if (editing !== d.id) onOpen(d.id); }}>
                 <span className={'doc-bullet' + (dirty.has(d.id) ? ' unsaved' : '')}
-                  {...(dirty.has(d.id) ? { role: 'img', 'aria-label': 'Unsaved changes', title: 'Unsaved changes' } : { 'aria-hidden': true })} />
+                  {...(dirty.has(d.id) ? { role: 'img', 'aria-label': tr('Unsaved changes'), title: tr('Unsaved changes') } : { 'aria-hidden': true })} />
                 {editing === d.id ? <NameInput value={d.title} max={200} onDone={(v) => { setEditing(null); if (v && v !== d.title) patchDoc(d.id, { title: v }); }} />
                   : <span className="title" title={d.title} onDoubleClick={() => !readOnly && setEditing(d.id)}>{d.title}</span>}
-                {!readOnly && <MenuButton className="more" items={docMenu(g, d, i)} title="Document options">⋯</MenuButton>}
+                {!readOnly && <MenuButton className="more" items={docMenu(g, d, i)} title={tr('Document options')}>⋯</MenuButton>}
               </div>
               </div>))}
             {open && editing === `new:${g.id}` && <div className="row-item segment-row"><NameInput value="" max={200} onDone={(v) => { setEditing(null); if (v) void create(g.id, v); }} /></div>}
-            {open && !readOnly && editing !== `new:${g.id}` && <button className="add-document" onClick={() => setEditing(`new:${g.id}`)}>+ New document</button>}
+            {open && !readOnly && editing !== `new:${g.id}` && <button className="add-document" onClick={() => setEditing(`new:${g.id}`)}>{tr('+ New document')}</button>}
           </div>);
       })}
-      {groups.length === 0 && <p className="muted small note-empty">No groups yet.</p>}
+      {groups.length === 0 && <p className="muted small note-empty">{tr('No groups yet.')}</p>}
       {!readOnly && (editing === 'new-group' ? (
         <div className="row-item"><NameInput value="" max={80} onDone={(v) => { setEditing(null); if (v) void run(() => api('POST', `/api/projects/${projectId}/document-groups`, { name: v })); }} /></div>
-      ) : <button className="add-chapter" title="Add group" onClick={() => setEditing('new-group')}><PlusIcon /></button>)}
-      {removal && <Confirm title={removal.title} message={removal.message} confirmLabel="Delete" danger onClose={() => setRemoval(null)}
-        extra={removal.offerFiles ? <label className="check"><input type="checkbox" checked={withFiles} onChange={(e) => setWithFiles(e.target.checked)} /> Also move uploaded files that nothing else uses to the Trash</label> : undefined}
+      ) : <button className="add-chapter" title={tr('Add group')} onClick={() => setEditing('new-group')}><PlusIcon /></button>)}
+      {removal && <Confirm title={removal.title} message={removal.message} confirmLabel={tr('Delete')} danger onClose={() => setRemoval(null)}
+        extra={removal.offerFiles ? <label className="check"><input type="checkbox" checked={withFiles} onChange={(e) => setWithFiles(e.target.checked)} />{' '}{tr('Also move uploaded files that nothing else uses to the Trash')}</label> : undefined}
         onConfirm={async () => {
           const r = removal;
           const done = await run(() => api('DELETE', `${r.url}${withFiles ? '&files=1' : ''}`));
@@ -124,7 +125,7 @@ function NameInput({ value, max, onDone }: { value: string; max: number; onDone:
   const [v, setV] = useState(value);
   const done = useRef(false);
   const finish = (keep: boolean) => { if (done.current) return; done.current = true; onDone(keep ? v.trim() : ''); };
-  return <input className="title-input" autoFocus value={v} maxLength={max} placeholder="Name" onChange={(e) => setV(e.target.value)} onFocus={(e) => e.target.select()}
+  return <input className="title-input" autoFocus value={v} maxLength={max} placeholder={tr('Name')} onChange={(e) => setV(e.target.value)} onFocus={(e) => e.target.select()}
     onClick={(e) => e.stopPropagation()} onBlur={() => finish(true)}
     onKeyDown={(e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); }} />;
 }

@@ -1,3 +1,4 @@
+import { sceneTitle, tr, trd } from './i18n.ts';
 import { PersonFace } from './PersonFace.tsx';
 import { NoteThread } from './Threads.tsx';
 import './notes.css';
@@ -10,14 +11,14 @@ import { documentKey, documentTarget, headingKey } from '../../src/shared/docume
 import { Confirm, Dialog, MenuButton, errorText, useLocalState, Message } from './ui.tsx';
 
 const TYPES: NoteType[] = ['comment', 'task', 'reference'];
-const TYPE_LABEL: Record<NoteType, string> = { comment: 'Comments', task: 'Tasks', reference: 'References' };
-const TYPE_ONE: Record<NoteType, string> = { comment: 'Comment', task: 'Task', reference: 'Reference' };
+const TYPE_LABEL: Record<NoteType, string> = { comment: tr('Comments'), task: tr('Tasks'), reference: tr('References') };
+const TYPE_ONE: Record<NoteType, string> = { comment: tr('Comment'), task: tr('Task'), reference: tr('Reference') };
 
 /** The choices behind the arrow of a type's filter. */
 type TaskShow = 'all' | 'done' | 'todo';
 type RefShow = 'all' | 'internal' | 'external';
-const TASK_SHOW: [TaskShow, string][] = [['all', 'All'], ['done', 'Done'], ['todo', 'To Do']];
-const REF_SHOW: [RefShow, string][] = [['all', 'All'], ['internal', 'Internal'], ['external', 'External']];
+const TASK_SHOW: [TaskShow, string][] = [['all', tr('All')], ['done', tr('Done##tasks')], ['todo', tr('To Do')]];
+const REF_SHOW: [RefShow, string][] = [['all', tr('All')], ['internal', tr('Internal')], ['external', tr('External')]];
 
 type Target = { kind: NoteTargetKind; id: string } | null;
 const keyOf = (t: Target) => (t ? `${t.kind}:${t.id}` : 'project');
@@ -31,7 +32,10 @@ interface TNode { key: string; target: Target; title: string; sort: number; thre
 type Cited = { id: string; source: ReferenceItem } | { id: string; link: { documentId: string; heading: string | null; refKey: string } };
 
 const authorName = (n: NoteItem, meId: string) =>
-  n.authorKind === 'system' ? 'System' : n.authorKind === 'llm' ? 'Assistant' : !n.author ? 'Deleted user' : n.author.id === meId ? 'You' : n.author.name;
+  n.authorKind === 'system' ? tr('System') : n.authorKind === 'llm' ? tr('Assistant') : !n.author ? tr('Deleted user') : n.author.id === meId ? tr('You') : n.author.name;
+
+/** What the app itself wrote is shown in the reader's language. */
+const noteText = (n: NoteItem) => (n.authorKind === 'system' ? trd(n.textMd || n.refText || '') : n.textMd || n.refText);
 
 interface Ctx {
   projectId: string; meId: string; readOnly: boolean;
@@ -142,13 +146,13 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
       const seg = map.get(`segment:${segmentId}`);
       if (!seg) return null;
       const existed = map.has(`scene:${sceneId}`);
-      const sn = make({ kind: 'scene', id: sceneId }, label || `Scene ${no ?? ''}`.trim(), no ?? 0);
+      const sn = make({ kind: 'scene', id: sceneId }, no === null ? label || tr('Scene {0}', '').trim() : sceneTitle(label, no), no ?? 0);
       if (!existed) seg.kids.push(sn);
       return sn;
     };
     const ensureCue = (sn: TNode, cueId: string, label: string | null, start: number | null) => {
       const existed = map.has(`cue:${cueId}`);
-      const cn = make({ kind: 'cue', id: cueId }, label ? `“${label}”` : 'Cue', start ?? 0);
+      const cn = make({ kind: 'cue', id: cueId }, label ? `“${label}”` : tr('Cue'), start ?? 0);
       if (!existed) sn.kids.push(cn);
       return cn;
     };
@@ -158,15 +162,15 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
       const p = t.root.place, tg = t.root.target;
       if (!tg) { projectThreads.push(t); continue; }
       if (tg.kind === 'asset') {
-        const an = assets.get(tg.id) ?? make({ kind: 'asset', id: tg.id }, p.label ?? 'File', 0);
+        const an = assets.get(tg.id) ?? make({ kind: 'asset', id: tg.id }, p.label ?? tr('File'), 0);
         assets.set(tg.id, an); an.threads.push(t); continue;
       }
       if (tg.kind === 'character') {
-        const cn = people.get(tg.id) ?? make({ kind: 'character', id: tg.id }, p.label ?? 'Character', 0);
+        const cn = people.get(tg.id) ?? make({ kind: 'character', id: tg.id }, p.label ?? tr('Character'), 0);
         people.set(tg.id, cn); cn.threads.push(t); continue;
       }
       if (tg.kind === 'document') {
-        const dn = papers.get(tg.id) ?? make({ kind: 'document', id: tg.id }, p.label ?? 'Document', 0);
+        const dn = papers.get(tg.id) ?? make({ kind: 'document', id: tg.id }, p.label ?? tr('Document'), 0);
         papers.set(tg.id, dn); dn.threads.push(t); continue;
       }
       let node: TNode | null | undefined;
@@ -241,63 +245,63 @@ export function NotesPanel({ projectId, meId, readOnly, notes, story, focus, req
             return (
               <span key={t} className="nf-split">
                 {chip}
-                <MenuButton className={cls + ' nf-arrow'} title={`${TYPE_LABEL[t]} shown: ${menu.find((m) => m.checked)?.label}`} items={menu}>
+                <MenuButton className={cls + ' nf-arrow'} title={tr('{0} shown: {1}', TYPE_LABEL[t], menu.find((m) => m.checked)?.label)} items={menu}>
                   <svg viewBox="0 0 10 6" width="9" height="6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
                 </MenuButton>
               </span>);
           })}
         </div>
-        <input type="search" placeholder="Search notes…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input type="search" placeholder={tr('Search notes…')} value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
       <div className="notes-body">
         <div className="note-group">
           <div className="note-node-row group" data-note-node="project">
-            <button className="caret" onClick={() => toggle('project')} aria-label="Toggle" aria-expanded={projectOpen}>{projectOpen ? '▾' : '▸'}</button>
-            <button className="note-title" onClick={() => toggle('project')}>Media project</button>
+            <button className="caret" onClick={() => toggle('project')} aria-label={tr('Toggle')} aria-expanded={projectOpen}>{projectOpen ? '▾' : '▸'}</button>
+            <button className="note-title" onClick={() => toggle('project')}>{tr('Media project')}</button>
             {projectTotal > 0 && <span className="note-count">{projectTotal}</span>}
           </div>
           {projectOpen && <div className="note-node-body">
             {project.map((t) => <ThreadView key={t.root.id} thread={t} ctx={ctx} />)}
-            {projectTotal === 0 && <p className="muted small note-empty">No notes on the media project.</p>}
+            {projectTotal === 0 && <p className="muted small note-empty">{tr('No notes on the media project.')}</p>}
           </div>}
           <div className={'note-node-row group' + (onScript && !scriptOpen ? ' here' : '')} data-note-node="script">
-            <button className="caret" onClick={() => toggle('script')} aria-label="Toggle" aria-expanded={scriptOpen}>{scriptOpen ? '▾' : '▸'}</button>
-            <button className="note-title" onClick={() => toggle('script')}>Script</button>
+            <button className="caret" onClick={() => toggle('script')} aria-label={tr('Toggle')} aria-expanded={scriptOpen}>{scriptOpen ? '▾' : '▸'}</button>
+            <button className="note-title" onClick={() => toggle('script')}>{tr('Script')}</button>
             {scriptTotal > 0 && <span className="note-count">{scriptTotal}</span>}
           </div>
           {scriptOpen && <div className="note-node-body">
             {script.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
-            {script.length === 0 && <p className="muted small note-empty">No notes in the script.</p>}
+            {script.length === 0 && <p className="muted small note-empty">{tr('No notes in the script.')}</p>}
           </div>}
           <div className={'note-node-row group' + (onDocument && !documentsOpen ? ' here' : '')} data-note-node="documents">
-            <button className="caret" onClick={() => toggle('documents')} aria-label="Toggle" aria-expanded={documentsOpen}>{documentsOpen ? '▾' : '▸'}</button>
-            <button className="note-title" onClick={() => toggle('documents')}>Documents</button>
+            <button className="caret" onClick={() => toggle('documents')} aria-label={tr('Toggle')} aria-expanded={documentsOpen}>{documentsOpen ? '▾' : '▸'}</button>
+            <button className="note-title" onClick={() => toggle('documents')}>{tr('Documents')}</button>
             {documentsTotal > 0 && <span className="note-count">{documentsTotal}</span>}
           </div>
           {documentsOpen && <div className="note-node-body">
             {documents.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
-            {documents.length === 0 && <p className="muted small note-empty">Nothing on documents yet.</p>}
+            {documents.length === 0 && <p className="muted small note-empty">{tr('Nothing on documents yet.')}</p>}
           </div>}
           <div className="note-node-row group" data-note-node="characters">
-            <button className="caret" onClick={() => toggle('characters')} aria-label="Toggle" aria-expanded={charactersOpen}>{charactersOpen ? '▾' : '▸'}</button>
-            <button className="note-title" onClick={() => toggle('characters')}>Characters</button>
+            <button className="caret" onClick={() => toggle('characters')} aria-label={tr('Toggle')} aria-expanded={charactersOpen}>{charactersOpen ? '▾' : '▸'}</button>
+            <button className="note-title" onClick={() => toggle('characters')}>{tr('Characters')}</button>
             {charactersTotal > 0 && <span className="note-count">{charactersTotal}</span>}
           </div>
           {charactersOpen && <div className="note-node-body">
             {characters.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
-            {characters.length === 0 && <p className="muted small note-empty">No notes on characters.</p>}
+            {characters.length === 0 && <p className="muted small note-empty">{tr('No notes on characters.')}</p>}
           </div>}
           <div className="note-node-row group" data-note-node="library">
-            <button className="caret" onClick={() => toggle('library')} aria-label="Toggle" aria-expanded={libraryOpen}>{libraryOpen ? '▾' : '▸'}</button>
-            <button className="note-title" onClick={() => toggle('library')}>Library files</button>
+            <button className="caret" onClick={() => toggle('library')} aria-label={tr('Toggle')} aria-expanded={libraryOpen}>{libraryOpen ? '▾' : '▸'}</button>
+            <button className="note-title" onClick={() => toggle('library')}>{tr('Library files')}</button>
             {libraryTotal > 0 && <span className="note-count">{libraryTotal}</span>}
           </div>
           {libraryOpen && <div className="note-node-body">
             {library.map((n) => <NodeView key={n.key} node={n} depth={0} ctx={ctx} />)}
-            {library.length === 0 && <p className="muted small note-empty">No notes on files.</p>}
+            {library.length === 0 && <p className="muted small note-empty">{tr('No notes on files.')}</p>}
           </div>}
         </div>
-        {nothing && filtering && <p className="muted small note-empty">No notes match.</p>}
+        {nothing && filtering && <p className="muted small note-empty">{tr('No notes match.')}</p>}
       </div>
     </div>
   );
@@ -315,7 +319,7 @@ function NodeView({ node, depth, ctx }: { node: TNode; depth: number; ctx: Ctx }
   return (
     <div className={'note-node' + (node.onPath ? ' on-path' : '') + (here ? ' here' : '')}>
       <div className="note-node-row" style={{ paddingLeft: depth * 12 }} data-note-node={end.key} data-note-above={above.join(' ') || undefined}>
-        <button className="caret" onClick={flip} aria-label="Toggle" aria-expanded={isOpen}>{isOpen ? '▾' : '▸'}</button>
+        <button className="caret" onClick={flip} aria-label={tr('Toggle')} aria-expanded={isOpen}>{isOpen ? '▾' : '▸'}</button>
         <button className="note-title" onClick={flip}>
           {chain.map((n, i) => <Fragment key={n.key}>{i > 0 && <span className="sep" aria-hidden="true"> ▸ </span>}{n.title}</Fragment>)}
         </button>
@@ -337,8 +341,8 @@ function CitedItem({ item, documentId }: { item: Cited; documentId: string }) {
   const spot = 'source' in item ? { cite: item.source.refKey } : { link: item.id };
   return (
     <div className="note-thread reference">
-      <div className="note-meta small"><span className="note-tag reference">Citation</span><span className="grow" />
-        <button type="button" className="linklike small" onClick={() => openDocument(documentId, spot)}>Show in text</button></div>
+      <div className="note-meta small"><span className="note-tag reference">{tr('Citation')}</span><span className="grow" />
+        <button type="button" className="linklike small" onClick={() => openDocument(documentId, spot)}>{tr('Show in text')}</button></div>
       <div className="note-ref">
         {'source' in item ? <><b className="ref-key">{item.source.refKey}</b>
           {item.source.link && <a href={item.source.link} target="_blank" rel="noopener noreferrer">{item.source.link}</a>}</>
@@ -357,8 +361,8 @@ function ThreadView({ thread, ctx }: { thread: Thread; ctx: Ctx }) {
     <div className={'note-thread ' + root.type}>
       <NoteBody note={root} ctx={ctx} root />
       {replies.length > 0 && <div className="note-replies">{replies.map((r) => <NoteBody key={r.id} note={r} ctx={ctx} />)}</div>}
-      {!ctx.readOnly && !replying && <button className="linklike small" onClick={() => setReplying(true)}>Reply</button>}
-      {!replying && !root.deleted && <NoteThread noteId={root.id} about={`this ${root.type === 'reference' ? 'reference' : root.type}${replies.length ? ' and its replies' : ''}`} />}
+      {!ctx.readOnly && !replying && <button className="linklike small" onClick={() => setReplying(true)}>{tr('Reply')}</button>}
+      {!replying && !root.deleted && <NoteThread noteId={root.id} about={tr(`this ${root.type}${replies.length ? ' and its replies' : ''}`)} />}
       {replying && <Composer projectId={ctx.projectId} onChanged={ctx.changed} target={null} replyTo={root.id} onDone={() => setReplying(false)} />}
     </div>
   );
@@ -368,7 +372,7 @@ function NoteBody({ note, ctx, root }: { note: NoteItem; ctx: Ctx; root?: boolea
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mine = note.authorKind === 'user' && note.author?.id === ctx.meId;
-  if (note.deleted) return <div className="note deleted muted small">This note was deleted.</div>;
+  if (note.deleted) return <div className="note deleted muted small">{tr('This note was deleted.')}</div>;
   const check = async (done: boolean) => {
     try { await api('POST', `/api/notes/${note.id}/done`, { done }); ctx.changed(); } catch (e) { ctx.onError(errorText(e)); }
   };
@@ -381,11 +385,11 @@ function NoteBody({ note, ctx, root }: { note: NoteItem; ctx: Ctx; root?: boolea
       <div className="note-meta small">
         {root && <span className={'note-tag ' + note.type}>{TYPE_ONE[note.type]}</span>}
         {note.author && <PersonFace name={note.author.name} pictureId={note.author.pictureId} />}<span className="note-author">{authorName(note, ctx.meId)}</span>
-        <span className="muted">{ago(note.createdAt)}{note.editedAt ? ' · edited' : ''}</span>
+        <span className="muted">{ago(note.createdAt)}{note.editedAt ? ` ${tr('· edited')}` : ''}</span>
         <span className="grow" />
-        {mine && !ctx.readOnly && <MenuButton className="more show" title="Note" items={[
-          { label: 'Edit', onClick: () => setEditing(true) },
-          { label: 'Delete', danger: true, onClick: () => setConfirmDelete(true) },
+        {mine && !ctx.readOnly && <MenuButton className="more show" title={tr('Note')} items={[
+          { label: tr('Edit'), onClick: () => setEditing(true) },
+          { label: tr('Delete'), danger: true, onClick: () => setConfirmDelete(true) },
         ]}>⋯</MenuButton>}
       </div>
       {note.type === 'reference' && root && (
@@ -397,12 +401,12 @@ function NoteBody({ note, ctx, root }: { note: NoteItem; ctx: Ctx; root?: boolea
       <div className="note-line">
         {note.type === 'task' && root && (
           <input type="checkbox" className="note-check" checked={!!note.doneAt} disabled={ctx.readOnly}
-            onChange={(e) => void check(e.target.checked)} aria-label="Done" />)}
-        {(note.textMd || note.refText) && <div className={'note-text' + (note.doneAt ? ' done' : '')}>{note.textMd || note.refText}</div>}
+            onChange={(e) => void check(e.target.checked)} aria-label={tr('Done##tasks')} />)}
+        {(note.textMd || note.refText) && <div className={'note-text' + (note.doneAt ? ' done' : '')}>{noteText(note)}</div>}
       </div>
-      {note.doneAt && note.doneBy && <div className="muted small">Done by {note.doneBy.id === ctx.meId ? 'you' : note.doneBy.name} · {ago(note.doneAt)}</div>}
-      {confirmDelete && <Confirm title="Delete note" danger confirmLabel="Delete"
-        message="Delete this note? If it has replies, they stay and this note shows as deleted." onConfirm={remove} onClose={() => setConfirmDelete(false)} />}
+      {note.doneAt && note.doneBy && <div className="muted small">{tr('Done by {0} · {1}', note.doneBy.id === ctx.meId ? tr('you') : note.doneBy.name, ago(note.doneAt))}</div>}
+      {confirmDelete && <Confirm title={tr('Delete note')} danger confirmLabel={tr('Delete')}
+        message={tr('Delete this note? If it has replies, they stay and this note shows as deleted.')} onConfirm={remove} onClose={() => setConfirmDelete(false)} />}
     </div>
   );
 }
@@ -470,13 +474,13 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
           {TYPES.map((t) => <button type="button" key={t} className={'nf ' + t + (type === t ? ' on' : '')} onClick={() => setType(t)}>{TYPE_ONE[t]}</button>)}
         </div>)}
       {isRef && (
-        <div className="row compact" role="radiogroup" aria-label="Kind of reference">
-          {([false, true] as const).map((v) => <button type="button" key={String(v)} role="radio" aria-checked={internal === v} className={'nf reference' + (internal === v ? ' on' : '')} onClick={() => setInternal(v)}>{v ? 'Document' : 'External'}</button>)}
+        <div className="row compact" role="radiogroup" aria-label={tr('Kind of reference')}>
+          {([false, true] as const).map((v) => <button type="button" key={String(v)} role="radio" aria-checked={internal === v} className={'nf reference' + (internal === v ? ' on' : '')} onClick={() => setInternal(v)}>{v ? tr('Document') : tr('External')}</button>)}
         </div>)}
       {isRef && !internal && (
         <div className="row compact">
           <div className="ref-key-field">
-            <input className="ref-key-input" placeholder="Key (e.g. Smith20)" maxLength={24} value={refKey} autoComplete="off" onChange={(e) => typeKey(e.target.value)}
+            <input className="ref-key-input" placeholder={tr('Key (e.g. Smith20)')} maxLength={24} value={refKey} autoComplete="off" onChange={(e) => typeKey(e.target.value)}
               onFocus={() => setSuggest(true)} onBlur={() => setSuggest(false)} onKeyDown={(e) => { if (e.key === 'Escape') setSuggest(false); }} />
             {suggest && matches.length > 0 && !(matches.length === 1 && matches[0]!.refKey === refKey && link === (matches[0]!.link ?? '')) && (
               <ul className="ref-suggest" role="listbox">
@@ -485,28 +489,28 @@ function Composer({ projectId, onChanged, target, initialType, replyTo, editing,
                     <b>{r.refKey}</b><span className="muted">{r.link || r.textMd}</span></button></li>))}
               </ul>)}
           </div>
-          <input placeholder="Link (https://…)" value={link} onChange={(e) => setLink(e.target.value)} />
+          <input placeholder={tr('Link (https://…)')} value={link} onChange={(e) => setLink(e.target.value)} />
         </div>)}
       {isRef && internal && (documents.some((g) => g.documents.length) ? <>
-        <select className="ref-doc" aria-label="Document" value={documentId} onChange={(e) => { setDocumentId(e.target.value); setHeading(''); }}>
-          <option value="">Choose a document…</option>
+        <select className="ref-doc" aria-label={tr('Document')} value={documentId} onChange={(e) => { setDocumentId(e.target.value); setHeading(''); }}>
+          <option value="">{tr('Choose a document…')}</option>
           {documents.filter((g) => g.documents.length).map((g) => <optgroup key={g.id} label={g.name}>{g.documents.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}</optgroup>)}
         </select>
-        {documentId && <select className="ref-doc" aria-label="Heading" value={heading} onChange={(e) => setHeading(e.target.value)}>
-          <option value="">Whole document</option>
-          {heading && !headings.includes(heading) && <option value={heading}>§ {heading} (not found)</option>}
+        {documentId && <select className="ref-doc" aria-label={tr('Heading')} value={heading} onChange={(e) => setHeading(e.target.value)}>
+          <option value="">{tr('Whole document')}</option>
+          {heading && !headings.includes(heading) && <option value={heading}>{tr('§ {0} (not found)', heading)}</option>}
           {headings.map((h) => <option key={h} value={h}>§ {h}</option>)}
         </select>}
-      </> : <p className="muted small">There is no document yet.</p>)}
-      {sourceChanges && others > 0 && <p className="muted small ref-hint">The change of link also applies to {others} other place{others === 1 ? '' : 's'} using “{known!.refKey}”.</p>}
+      </> : <p className="muted small">{tr('There is no document yet.')}</p>)}
+      {sourceChanges && others > 0 && <p className="muted small ref-hint">{(others === 1 ? tr('The change of link also applies to {0} other place using “{1}”.', others, known!.refKey) : tr('The change of link also applies to {0} other places using “{1}”.', others, known!.refKey))}</p>}
       <textarea ref={area} rows={replyTo ? 2 : 3} value={text} maxLength={20000}
-        placeholder={replyTo ? 'Reply…' : isRef ? (internal || known ? 'Comment on this use (optional, Markdown)' : 'Source or description (Markdown)') : type === 'task' ? 'What needs to be done?' : 'Write a note (Markdown)…'}
+        placeholder={replyTo ? tr('Reply…') : isRef ? (internal || known ? tr('Comment on this use (optional, Markdown)') : tr('Source or description (Markdown)')) : type === 'task' ? tr('What needs to be done?') : tr('Write a note (Markdown)…')}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape') onDone(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ok && !busy) void submit(); }} />
       <Message text={error} onClose={() => setError('')} />
       <div className="row end compact">
-        <button type="button" onClick={onDone}>Cancel</button>
-        <button className="primary" disabled={!ok || busy}>{editing ? 'Save' : replyTo ? 'Reply' : 'Add'}</button>
+        <button type="button" onClick={onDone}>{tr('Cancel')}</button>
+        <button className="primary" disabled={!ok || busy}>{editing ? tr('Save') : replyTo ? tr('Reply') : tr('Add')}</button>
       </div>
     </form>
   );
@@ -517,8 +521,8 @@ export function AddNoteDialog({ projectId, target, label, onClose, onSaved }: {
   projectId: string; target: { kind: NoteTargetKind; id: string } | null; label: string; onClose: () => void; onSaved: () => void;
 }) {
   return (
-    <Dialog title="Add note" onClose={onClose}>
-      <p className="muted small note-where" title={label}>On {label}</p>
+    <Dialog title={tr('Add note')} onClose={onClose}>
+      <p className="muted small note-where" title={label}>{tr('On {0}', label)}</p>
       <Composer projectId={projectId} onChanged={onSaved} target={target} onDone={onClose} />
     </Dialog>
   );
@@ -537,6 +541,6 @@ function CitingDocuments({ referenceId }: { referenceId: string | null }) {
   const all = documents.flatMap((g) => g.documents);
   return <>{source.citedIn.map((id) => {
     const found = all.find((d) => d.id === id);
-    return found ? <button type="button" key={id} className="linklike small doc-ref" title="Open at the citation" onClick={() => openDocument(id, { cite: source.refKey })}>📄 {found.title}</button> : null;
+    return found ? <button type="button" key={id} className="linklike small doc-ref" title={tr('Open at the citation')} onClick={() => openDocument(id, { cite: source.refKey })}>📄 {found.title}</button> : null;
   })}</>;
 }

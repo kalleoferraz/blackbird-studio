@@ -1,6 +1,7 @@
 // The outbox: storyline and document edits that could not reach the server wait here, in order, and are sent when the
 // connection is back. While an edit waits, the kept copy shows it (edits.ts applies it) and the changed items are
 // highlighted. Sending stops at an edit the server refuses (changed elsewhere meanwhile, or gone) until the user decides.
+import { tr } from '../i18n.ts';
 import { useSyncExternalStore } from 'react';
 import { ApiError, api, offlineError, setKeptFirst } from '../api.ts';
 import { idbAll, idbDelete, idbPut } from './idb.ts';
@@ -72,7 +73,7 @@ export async function save<T = any>(method: string, url: string, body: Body | un
 async function enqueue<T>(route: Route, method: string, url: string, body: Body | undefined, where: Where, opId: string): Promise<T> {
   const read = async <V,>(u: string) => (await readKept<V>(u))?.data ?? null;
   const applied = await route.apply({ where, read }, url, body ?? {});
-  if (!applied) throw offlineError('This change needs a connection to the server.');
+  if (!applied) throw offlineError(tr('This change needs a connection to the server.'));
   const kept = [...route.kept(where, url), ...(applied.also ?? []).map(([u]) => u)];
   const last = ops[ops.length - 1];
   // Typing on: a change to the same thing as the edit before it joins that edit (its first base and revision stay).
@@ -179,7 +180,7 @@ export async function retry(shown: Op): Promise<void> {
 // ---- for the views ---------------------------------------------------------------------------
 
 /** The tooltip of an item changed offline. */
-export const WAITING = 'Changed offline: saved in this browser, and sent to the server when the connection is back.';
+export const WAITING = tr('Changed offline: saved in this browser, and sent to the server when the connection is back.');
 
 function subscribe(fn: () => void) { listeners.add(fn); void load(); return () => { listeners.delete(fn); }; }
 /** The waiting edits, in order, and the ids they change (highlighted until sent). */

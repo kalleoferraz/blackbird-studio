@@ -1,3 +1,4 @@
+import { tr, trx } from './i18n.ts';
 import { Spinner } from './Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api, uploadFile } from './api.ts';
@@ -17,7 +18,7 @@ type Choice = 'keep' | 'replace';
  * First it asks the server which entries the project lists and which of those are already on disk; for those the
  * person decides per file (or for all) whether to keep the version on the server or replace it with the zip's.
  */
-export function RestoreLibrary({ projectId, zip, title = 'Update assets only', onClose }: { projectId: string; zip: File; title?: string; onClose: () => void }) {
+export function RestoreLibrary({ projectId, zip, title = tr('Update assets only'), onClose }: { projectId: string; zip: File; title?: string; onClose: () => void }) {
   const [stage, setStage] = useState<'scan' | 'choose' | 'run' | 'done'>('scan');
   const [done, setDone] = useState(0);
   const [total, setTotal] = useState(0);
@@ -64,7 +65,7 @@ export function RestoreLibrary({ projectId, zip, title = 'Update assets only', o
           if (!k) t.skipped.push(e.name); // not in this project's file list: nothing to send
           else if (k.onDisk !== null && !(k.role === 'master' && chosen[e.name] === 'replace')) {
             if (k.role === 'master') t.kept++; // already there, and kept (an MP3 or reduced copy follows its file)
-          } else if (e.size > 100 * 1024 * 1024) t.failed.push({ name: e.name, why: 'larger than 100 MB, which the server cannot take' });
+          } else if (e.size > 100 * 1024 * 1024) t.failed.push({ name: e.name, why: tr('larger than 100 MB, which the server cannot take') });
           else if (e.size === 0) t.skipped.push(e.name);
           else if (k.role === 'derived' && replacedMasters.has(key(k.masterPath))) { /* made again from the replaced file */ }
           else {
@@ -95,31 +96,31 @@ export function RestoreLibrary({ projectId, zip, title = 'Update assets only', o
     <Dialog title={title} wide={stage === 'choose'} onClose={finished ? onClose : () => undefined}>
       <p className="muted small">{zip.name}</p>
       <Message text={fatal} onClose={onClose} />
-      {stage === 'scan' && !fatal && <Spinner size="small" text="Reading the zip…" />}
+      {stage === 'scan' && !fatal && <Spinner size="small" text={tr('Reading the zip…')} />}
       {stage === 'choose' && <>
-        <p>{existing.length === 1 ? 'This file is' : `These ${existing.length} files are`} already in the library. Keep the version that is here, or replace it with the one from the zip? A replaced audio file gets a new waveform, and the cues that play it get the task “Check if new audio is fitting”.</p>
-        <div className="row"><button onClick={() => setAll('keep')}>Keep all</button><button onClick={() => setAll('replace')}>Replace all</button></div>
+        <p>{(existing.length === 1 ? tr('This file is already in the library. Keep the version that is here, or replace it with the one from the zip? A replaced audio file gets a new waveform, and the cues that play it get the task “Check if new audio is fitting”.') : tr('These {0} files are already in the library. Keep the version that is here, or replace it with the one from the zip? A replaced audio file gets a new waveform, and the cues that play it get the task “Check if new audio is fitting”.', existing.length))}</p>
+        <div className="row"><button onClick={() => setAll('keep')}>{tr('Keep all')}</button><button onClick={() => setAll('replace')}>{tr('Replace all')}</button></div>
         <div className="restore-list">
           {existing.map((x) => <div key={x.name} className="restore-row">
             <span className="grow"><span className="lib-name">{x.name}</span>
-              <span className="muted small"> · here {formatBytes(x.diskSize)} · zip {formatBytes(x.zipSize)}{x.diskSize === x.zipSize ? ' · same size' : ''}</span></span>
+              <span className="muted small">{' '}{tr('· here {0} · zip {1}', formatBytes(x.diskSize), formatBytes(x.zipSize))}{x.diskSize === x.zipSize ? ` ${tr('· same size')}` : ''}</span></span>
             <select value={choice[x.name]} onChange={(e) => setChoice({ ...choice, [x.name]: e.target.value as Choice })}>
-              <option value="keep">Keep current</option><option value="replace">Replace</option>
+              <option value="keep">{tr('Keep current')}</option><option value="replace">{tr('Replace')}</option>
             </select>
           </div>)}
         </div>
       </>}
       {stage === 'run' && <>
-        <p className="restore-now">{done} of {total} files<span className="restore-name muted small" title={current}>{current}</span></p>
+        <p className="restore-now">{trx('{0} of {1} files{2}', done, total, <span className="restore-name muted small" title={current}>{current}</span>)}</p>
         {total > 0 && <progress value={done} max={total} style={{ width: '100%' }} />}
       </>}
-      {finished && !fatal && <p>{stop.current ? 'Stopped. ' : ''}{tally.restored} restored{tally.replaced ? `, ${tally.replaced} replaced` : ''}, {tally.kept} kept as they were{tally.skipped.length ? `, ${tally.skipped.length} skipped (not in this project's file list)` : ''}{tally.failed.length ? `, ${tally.failed.length} failed` : ''}.{tally.tasks ? ` ${tally.tasks === 1 ? 'One task was' : `${tally.tasks} tasks were`} added: “Check if new audio is fitting”.` : ''}</p>}
+      {finished && !fatal && <p>{stop.current ? `${tr('Stopped.')} ` : ''}{tr('{0} restored{1}, {2} kept as they were{3}{4}.', tally.restored, tally.replaced ? tr(', {0} replaced', tally.replaced) : '', tally.kept, tally.skipped.length ? tr(", {0} skipped (not in this project's file list)", tally.skipped.length) : '', tally.failed.length ? tr(', {0} failed', tally.failed.length) : '')}{tally.tasks ? (tally.tasks === 1 ? ` ${tr('One task was added: “Check if new audio is fitting”.')}` : ` ${tr('{0} tasks were added: “Check if new audio is fitting”.', tally.tasks)}`) : ''}</p>}
       {finished && tally.failed.length > 0 && <ul className="small">{tally.failed.slice(0, 20).map((f) => <li key={f.name}>{f.name}: {f.why}</li>)}</ul>}
       <div className="row end">
-        {stage === 'choose' && <><button onClick={() => decide.current?.(null)}>Cancel</button>
-          <button className="primary" onClick={() => decide.current?.(choice)}>{replacing ? `Continue, replacing ${replacing}` : 'Continue, keeping all'}</button></>}
-        {(stage === 'scan' || stage === 'run') && <button onClick={() => { stop.current = true; }}>Stop</button>}
-        {finished && <button className="primary" onClick={onClose}>Close</button>}
+        {stage === 'choose' && <><button onClick={() => decide.current?.(null)}>{tr('Cancel')}</button>
+          <button className="primary" onClick={() => decide.current?.(choice)}>{replacing ? tr('Continue, replacing {0}', replacing) : tr('Continue, keeping all')}</button></>}
+        {(stage === 'scan' || stage === 'run') && <button onClick={() => { stop.current = true; }}>{tr('Stop')}</button>}
+        {finished && <button className="primary" onClick={onClose}>{tr('Close')}</button>}
       </div>
     </Dialog>
   );

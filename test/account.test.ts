@@ -37,6 +37,12 @@ after(async () => {
 });
 
 describe('account settings: name and email', () => {
+  it('keeps the language of the interface, and only one the app has', async () => {
+    assert.equal((await p.call('ann', 'GET', '/api/me')).body.user.locale, null);
+    assert.equal((await p.call('ann', 'PATCH', '/api/me', { locale: 'pt' })).body.user.locale, 'pt');
+    assert.equal((await p.call('ann', 'GET', '/api/me')).body.user.locale, 'pt');
+    assert.equal((await p.call('ann', 'PATCH', '/api/me', { locale: 'fr' })).body.error, 'invalid_locale');
+  });
   it('changes the name without a password', async () => {
     const r = await p.call('ann', 'PATCH', '/api/me', { displayName: '  Ann Two ' });
     assert.equal(r.status, 200, JSON.stringify(r.body));

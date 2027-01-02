@@ -32,6 +32,9 @@ async function precache() {
   const cache = await caches.open(CACHE);
   const have = new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
   await Promise.all(files.filter((f) => !have.has(f)).map((f) => cache.add(f).catch(() => {})));
+  // The interface's texts keep their name when they change: the one in use is refreshed as it is loaded, below.
+  const locales = ['en', 'es', 'de', 'pt'].map((l) => `/app/locales/${l}.json`);
+  await Promise.all(locales.filter((f) => !have.has(f)).map((f) => cache.add(f).catch(() => {})));
   const wanted = new Set(files);
   await Promise.all([...have].filter((p) => p.startsWith('/app/assets/') && !wanted.has(p)).map((p) => cache.delete(p)));
 }

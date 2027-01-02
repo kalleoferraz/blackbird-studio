@@ -1,3 +1,4 @@
+import { inSentence, numberLocale, tr, trx } from './i18n.ts';
 import { Spinner } from './Spinner.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, assetUrl, startDownload, uploadFile } from './api.ts';
@@ -45,7 +46,7 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
       // Only those who may see the members get the list.
       setMembers(card.permissions.includes('members.view') ? (await api<{ members: Member[] }>('GET', `/api/projects/${projectId}/members`)).members : []);
       setEditions((await api<{ editions: Edition[] }>('GET', `/api/projects/${projectId}/editions`)).editions);
-    } catch (e: any) { setError(e.status === 404 ? 'This project does not exist, or you are not a member.' : errorText(e)); }
+    } catch (e: any) { setError(e.status === 404 ? tr('This project does not exist, or you are not a member.') : errorText(e)); }
   }, [projectId]);
   useEffect(() => { void load(); void api<{ languages: Language[] }>('GET', '/api/languages').then((r) => setLangs(r.languages)); }, [load]);
 
@@ -64,45 +65,45 @@ export function ProjectView({ me, projectId, onLogout, onAccount }: { me: Me; pr
 
   return (
     <div className="page">
-      <header className="topbar"><a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a><a href="#/">← Projects</a><a href={`#/p/${p.id}/s`}>Script</a><span className="grow" />
+      <header className="topbar"><a href="#/" className="brand" title={tr('Projects')}><BlackbirdIcon /></a><a href="#/">{tr('← Projects')}</a><a href={`#/p/${p.id}/s`}>{tr('Script')}</a><span className="grow" />
         <AccountMenu me={me} onAccount={onAccount} onLogout={onLogout} /></header>
       <Message text={error} onClose={() => setError('')} />
       <section className="card details-card">
         <Cover p={p} author={author} onChange={(card) => setP(card)} setError={setError} reload={load} />
         <div className="details-main">
           <EditableText value={p.title} disabled={!author} className="h1" onSave={(v) => v.trim() && patch({ title: v.trim() })} />
-          <EditableText value={p.subtitle ?? ''} placeholder="Add a subtitle" disabled={!author} className="sub" onSave={(v) => patch({ subtitle: v.trim() })} />
+          <EditableText value={p.subtitle ?? ''} placeholder={tr('Add a subtitle')} disabled={!author} className="sub" onSave={(v) => patch({ subtitle: v.trim() })} />
           <dl className="facts">
-            <dt>Type</dt><dd>{TYPES.find((t) => t.id === p.type)?.label ?? p.type}</dd>
-            <dt>Language</dt><dd>{author ? (
+            <dt>{tr('Type')}</dt><dd>{TYPES.find((t) => t.id === p.type)?.label ?? p.type}</dd>
+            <dt>{tr('Language')}</dt><dd>{author ? (
               <select value={p.language} onChange={(e) => void patch({ language: e.target.value })}>
                 {langs.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.label}</option>)}</select>) : p.language}</dd>
-            <dt>Repository folder</dt><dd>{p.repoFolder}</dd>
-            <dt>Chapters</dt><dd>{p.chapterCount}</dd>
-            <dt>Size</dt><dd>{formatBytes(p.sizeBytes)}</dd>
-            <dt>Last edited</dt><dd>{ago(p.lastEditedAt)}</dd>
-            <dt>Last snapshot</dt><dd>{ago(p.lastSnapshotAt)}{p.dirtySince && <span className="dirty"> · unsaved changes</span>}</dd>
+            <dt>{tr('Repository folder')}</dt><dd>{p.repoFolder}</dd>
+            <dt>{tr('Chapters')}</dt><dd>{p.chapterCount}</dd>
+            <dt>{tr('Size')}</dt><dd>{formatBytes(p.sizeBytes)}</dd>
+            <dt>{tr('Last edited')}</dt><dd>{ago(p.lastEditedAt)}</dd>
+            <dt>{tr('Last snapshot')}</dt><dd>{ago(p.lastSnapshotAt)}{p.dirtySince && <span className="dirty">{' '}{tr('· unsaved changes')}</span>}</dd>
           </dl>
-          <button className="primary open-script" onClick={() => go(`/p/${p.id}/s`)}>Open script</button>
+          <button className="primary open-script" onClick={() => go(`/p/${p.id}/s`)}>{tr('Open script')}</button>
         </div>
       </section>
       <EditionsPanel projectId={p.id} editions={editions} author={author} langs={langs} onChange={load} setError={setError} coverId={p.coverAssetId} />
       {editions.filter((e) => e.myRole === 'translator').map((e) => <WorkPanel key={e.id} projectId={p.id} edition={e} mode="translate" />)}
-      {editions.some((e) => e.myRole === 'voice_actor') && <section className="card"><h2>To record</h2>
+      {editions.some((e) => e.myRole === 'voice_actor') && <section className="card"><h2>{tr('To record')}</h2>
         {editions.filter((e) => e.myRole === 'voice_actor').map((e) => <WorkPanel key={'r' + e.id} projectId={p.id} edition={e} mode="record" embedded />)}</section>}
       {(author || p.permissions.includes('members.view')) && <MembersPanel projectId={p.id} members={members} me={me} author={author} staff={author || p.memberRole === 'editor'} editions={editions} onChange={load} setError={setError} />}
       {costsShown(me, p) && members.some((m) => m.owner && m.userId === me.user.id) && <ProjectCostsCard projectId={p.id} />}
       <OfflinePanel projectId={p.id} setError={setError} />
-      {author && <section className="card"><h2>Manage Project</h2>
+      {author && <section className="card"><h2>{tr('Manage Project')}</h2>
         <div className="manage-actions">
-          <div className="manage-col"><button disabled={exporting} onClick={() => void exportProject()}>Export</button>
-            <p className="muted small">Saves the whole project as one .zip: project.json (story, notes, characters, AI assistants with their threads and your own private chats, and the library's file list) and all the library's files. Members, snapshots, API keys and other members' private chats are not included.</p></div>
-          <div className="manage-col"><button onClick={() => zipInput.current?.click()}>Update assets only</button>
-            <p className="muted small">Puts the files of an exported .zip back into this project: missing files are filled in, and for files already here you choose to keep or replace them. The story and notes are not changed.</p>
+          <div className="manage-col"><button disabled={exporting} onClick={() => void exportProject()}>{tr('Export')}</button>
+            <p className="muted small">{tr("Saves the whole project as one .zip: project.json (story, notes, characters, AI assistants with their threads and your own private chats, and the library's file list) and all the library's files. Members, snapshots, API keys and other members' private chats are not included.")}</p></div>
+          <div className="manage-col"><button onClick={() => zipInput.current?.click()}>{tr('Update assets only')}</button>
+            <p className="muted small">{tr('Puts the files of an exported .zip back into this project: missing files are filled in, and for files already here you choose to keep or replace them. The story and notes are not changed.')}</p>
             <input ref={zipInput} type="file" hidden accept=".zip,application/zip"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) setRestoring(f); e.target.value = ''; }} /></div>
-          <div className="manage-col"><button className="danger solid delete-project" onClick={() => setDeleting(true)}>Delete permanently</button>
-            <p className="muted small">Removes the project and everything in it. Snapshots already in the repository are kept.</p></div>
+          <div className="manage-col"><button className="danger solid delete-project" onClick={() => setDeleting(true)}>{tr('Delete permanently')}</button>
+            <p className="muted small">{tr('Removes the project and everything in it. Snapshots already in the repository are kept.')}</p></div>
         </div></section>}
       {restoring && <RestoreLibrary projectId={p.id} zip={restoring} onClose={() => { setRestoring(null); void load(); }} />}
       {deleting && <DeleteProject p={p} onClose={() => setDeleting(false)} />}
@@ -119,22 +120,22 @@ function OfflinePanel({ projectId, setError }: { projectId: string; setError: (s
   const save = async () => {
     setProgress(0);
     try { setKept(await makeOffline(projectId, (u) => api('GET', u), setProgress)); setError(''); }
-    catch (e) { setError(`The project could not be made available offline: ${errorText(e)}`); }
+    catch (e) { setError(tr('The project could not be made available offline: {0}', errorText(e))); }
     finally { setProgress(null); }
   };
   const stop = async () => { await dropOffline(projectId); setKept(null); };
   if (kept === undefined) return null;
   return (
-    <section className="card offline-card"><h2>Offline</h2>
-      {progress !== null ? <p>Saving the project in this browser… {Math.round(progress * 100)}%</p>
+    <section className="card offline-card"><h2>{tr('Offline')}</h2>
+      {progress !== null ? <p>{tr('Saving the project in this browser… {0}%', Math.round(progress * 100))}</p>
         : kept ? <>
-          <p>Available offline in this browser · updated {ago(new Date(kept.savedAt).toISOString())}</p>
+          <p>{tr('Available offline in this browser · updated {0}', ago(new Date(kept.savedAt).toISOString()))}</p>
           <div className="offline-actions">
-            <button disabled={!online} title={online ? undefined : 'Needs a connection'} onClick={() => void save()}>Update now</button>
-            <button onClick={() => void stop()}>Stop keeping offline</button>
+            <button disabled={!online} title={online ? undefined : tr('Needs a connection')} onClick={() => void save()}>{tr('Update now')}</button>
+            <button onClick={() => void stop()}>{tr('Stop keeping offline')}</button>
           </div>
-        </> : <button disabled={!online} title={online ? undefined : 'Needs a connection'} onClick={() => void save()}>Make available offline</button>}
-      <p className="muted small">Keeps the whole project's text and structure (story, scripts, documents, notes) in this browser, to read and edit it without internet. Edits made offline are sent when the connection is back. Audio is not downloaded: files played while online are kept and play offline too. Logging out removes everything kept.</p>
+        </> : <button disabled={!online} title={online ? undefined : tr('Needs a connection')} onClick={() => void save()}>{tr('Make available offline')}</button>}
+      <p className="muted small">{tr("Keeps the whole project's text and structure (story, scripts, documents, notes) in this browser, to read and edit it without internet. Edits made offline are sent when the connection is back. Audio is not downloaded: files played while online are kept and play offline too. Logging out removes everything kept.")}</p>
     </section>
   );
 }
@@ -156,17 +157,17 @@ function Cover({ p, author, setError, reload }: { p: ProjectCard; author: boolea
   if (!p.coverAssetId && !author) return null;
   return (
     <div className={'cover' + (p.coverAssetId ? '' : ' empty')}>
-      {p.coverAssetId ? <img src={assetUrl(p.coverAssetId, true)} alt="Cover" /> : <span className="muted">No cover</span>}
+      {p.coverAssetId ? <img src={assetUrl(p.coverAssetId, true)} alt={tr('Cover')} /> : <span className="muted">{tr('No cover')}</span>}
       {author && <div className="cover-actions">
-        <button disabled={busy} onClick={() => input.current?.click()}>{p.coverAssetId ? 'Replace cover' : 'Add cover'}</button>
-        {p.coverAssetId && <button disabled={busy} title="Choose the part of the cover shown in the Projects list" onClick={() => setCropping(true)}>List view area</button>}
-        {p.coverAssetId && <button disabled={busy} onClick={() => void act(() => api('DELETE', `/api/projects/${p.id}/cover`))}>Remove</button>}
+        <button disabled={busy} onClick={() => input.current?.click()}>{p.coverAssetId ? tr('Replace cover') : tr('Add cover')}</button>
+        {p.coverAssetId && <button disabled={busy} title={tr('Choose the part of the cover shown in the Projects list')} onClick={() => setCropping(true)}>{tr('List view area')}</button>}
+        {p.coverAssetId && <button disabled={busy} onClick={() => void act(() => api('DELETE', `/api/projects/${p.id}/cover`))}>{tr('Remove')}</button>}
       </div>}
       <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void send(f); e.target.value = ''; }} />
       {cropping && p.coverAssetId && <CoverCropDialog projectId={p.id} assetId={p.coverAssetId} crop={p.coverCrop} onSaved={reload} onClose={() => setCropping(false)} />}
-      {earlier && <Confirm title="Earlier cover" confirmLabel="Use it again"
-        message="This image is an earlier cover of this project. Swap it back in? The current cover becomes an earlier one."
+      {earlier && <Confirm title={tr('Earlier cover')} confirmLabel={tr('Use it again')}
+        message={tr('This image is an earlier cover of this project. Swap it back in? The current cover becomes an earlier one.')}
         onConfirm={() => act(() => api('POST', `/api/projects/${p.id}/cover/use`, { assetId: earlier }))} onClose={() => setEarlier(null)} />}
     </div>
   );
@@ -181,16 +182,16 @@ function EditableText({ value, onSave, className, placeholder, disabled }: { val
     onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setText(value); (e.target as HTMLInputElement).blur(); } }} />;
 }
 
-const ROLE_LABEL: Record<string, string> = { author: 'Author', editor: 'Editor', voice_actor: 'Voice actor', translator: 'Translator', reviewer: 'Reviewer', reader: 'Viewer', viewer: 'Viewer' };
+const ROLE_LABEL: Record<string, string> = { author: tr('Author'), editor: tr('Editor'), voice_actor: tr('Voice actor'), translator: tr('Translator'), reviewer: tr('Reviewer'), reader: tr('Viewer'), viewer: tr('Viewer') };
 
-const COST_LABEL: Record<CostView, string> = { hide: 'Hide', wanted: 'Show if wanted', show: 'Show' };
-const COST_HINT: Record<CostView, string> = { hide: 'never sees prices here', wanted: 'sees prices here if they chose to in Account settings', show: 'always sees prices here' };
+const COST_LABEL: Record<CostView, string> = { hide: tr('Hide'), wanted: tr('Show if wanted'), show: tr('Show') };
+const COST_HINT: Record<CostView, string> = { hide: tr('never sees prices here'), wanted: tr('sees prices here if they chose to in Account settings'), show: tr('always sees prices here') };
 /** Whether a member sees prices: a coin that is struck through, outlined or full. Its menu changes it. */
 function CostViewButton({ member, self, onPick }: { member: Member; self: boolean; onPick: (v: CostView) => void }) {
-  const now = member.costs, title = member.owner ? `${self ? 'You pay' : `${member.name} pays`}, so this is ${self ? 'your' : 'their'} own choice, in Account settings` : `${member.name} ${COST_HINT[now]}`;
+  const now = member.costs, title = member.owner ? (self ? tr('You pay, so this is your own choice, in Account settings') : tr('{0} pays, so this is their own choice, in Account settings', member.name)) : `${member.name} ${COST_HINT[now]}`;
   const icon = <span className={`cost-view ${now}`}><CostsIcon /></span>;
-  if (member.owner || self) return <span className="cost-view-fixed" role="img" title={member.owner ? title : `${title}. Another author or editor sets this`} aria-label={title}>{icon}</span>;
-  return <MenuButton className="icon-btn" title={title} items={[{ heading: 'Prices and costs' }, ...COST_VIEWS.map((v) => ({ label: COST_LABEL[v], checked: v === now, onClick: () => { if (v !== now) onPick(v); } }))]}>{icon}</MenuButton>;
+  if (member.owner || self) return <span className="cost-view-fixed" role="img" title={member.owner ? title : tr('{0}. Another author or editor sets this', title)} aria-label={title}>{icon}</span>;
+  return <MenuButton className="icon-btn" title={title} items={[{ heading: tr('Prices and costs') }, ...COST_VIEWS.map((v) => ({ label: COST_LABEL[v], checked: v === now, onClick: () => { if (v !== now) onPick(v); } }))]}>{icon}</MenuButton>;
 }
 
 function MembersPanel({ projectId, members, me, author, staff, editions, onChange, setError }: {
@@ -215,7 +216,7 @@ function MembersPanel({ projectId, members, me, author, staff, editions, onChang
     void api<{ characters: Character[] }>('GET', `/api/projects/${projectId}/characters`)
       .then((r) => setChars(r.characters)).catch(() => setChars([]));
   }, [author, projectId]);
-  const run = async (fn: () => Promise<unknown>) => { try { await fn(); setError(''); onChange(); } catch (e: any) { setError(e.code === 'last_author' ? 'A project needs at least one author.' : errorText(e)); } };
+  const run = async (fn: () => Promise<unknown>) => { try { await fn(); setError(''); onChange(); } catch (e: any) { setError(e.code === 'last_author' ? tr('A project needs at least one author.') : errorText(e)); } };
   const editionName = (id: string) => { const e = editions.find((x) => x.id === id); return e ? (e.nickname || e.languageLabel) : ''; };
   const add = (userId: string) => run(async () => {
     await api('PUT', `/api/projects/${projectId}/members/${userId}`, { role, ...(role !== 'author' && editionId ? { edition: editionId } : {}), ...(role === 'voice_actor' ? { characterIds: picked } : {}) });
@@ -223,9 +224,9 @@ function MembersPanel({ projectId, members, me, author, staff, editions, onChang
   });
   return (
     <section className="card">
-      <h2>Members</h2>
+      <h2>{tr('Members')}</h2>
       <table className="table members">
-        <thead><tr><th>Name</th><th>Email</th>{editions.map((ed) => <th key={ed.id} title={ed.title}>{ed.flag} {ed.languageLabel} · {ed.title}</th>)}{staff && <th className="mem-costs">Prices</th>}<th /></tr></thead>
+        <thead><tr><th>{tr('Name')}</th><th>{tr('Email')}</th>{editions.map((ed) => <th key={ed.id} title={ed.title}>{ed.flag} {ed.languageLabel} · {ed.title}</th>)}{staff && <th className="mem-costs">{tr('Prices')}</th>}<th /></tr></thead>
         <tbody>{members.map((m) => {
           const put = (role: string, edition?: string) => run(() => api('PUT', `/api/projects/${projectId}/members/${m.userId}`, { role, ...(edition ? { edition } : {}) }));
           const isAuthor = m.role === 'author';
@@ -233,71 +234,71 @@ function MembersPanel({ projectId, members, me, author, staff, editions, onChang
           const iOwn = members.some((x) => x.owner && x.userId === me.user.id);
           return (
         <tr key={m.userId}>
-          <td className="mem-name"><PersonFace name={m.name} pictureId={m.pictureId} /> {m.name}{m.userId === me.user.id && ' (you)'}{m.owner && <span className="muted small" title="The project works with this person's ElevenLabs and GitHub accounts"> · Owner</span>}</td><td className="mem-email muted">{m.email}</td>
+          <td className="mem-name"><PersonFace name={m.name} pictureId={m.pictureId} /> {m.name}{m.userId === me.user.id && ` ${tr('(you)')}`}{m.owner && <span className="muted small" title={tr("The project works with this person's ElevenLabs and GitHub accounts")}>{' '}{tr('· Owner')}</span>}</td><td className="mem-email muted">{m.email}</td>
           {editions.map((ed) => {
             const here = (m.editions ?? []).find((x) => x.editionId === ed.id);
             const mine = isAuthor ? 'author' : here?.role;
             // The edition's name stands before the role on a phone, where the table has no header.
             const label = <span className="mem-edition"><span aria-hidden="true">{ed.flag}</span> {ed.nickname || ed.title}</span>;
             const faces = isAuthor ? undefined : here?.characterIds?.map((id) => chars.find((c) => c.id === id)).filter((c): c is Character => !!c).map((c) => <MiniFace key={c.id} character={c} />);
-            if (!author || soleAuthor || m.owner) return <td key={ed.id} className="mem-role">{label}{mine ? <span className="member-role">{ROLE_LABEL[mine] ?? mine}{faces}</span> : <span className="muted">No access</span>}</td>;
+            if (!author || soleAuthor || m.owner) return <td key={ed.id} className="mem-role">{label}{mine ? <span className="member-role">{ROLE_LABEL[mine] ?? mine}{faces}</span> : <span className="muted">{tr('No access')}</span>}</td>;
             const pickVoices = () => setVoicing({ userId: m.userId, name: m.name, editionId: ed.id, picked: (!isAuthor && here?.characterIds) || [] });
             const only = isAuthor || (!!mine && (m.editions ?? []).length <= 1);
             const choose = (to: string) => {
               const give = () => (to === 'voice_actor' ? pickVoices() : put(to === 'reader' ? 'viewer' : to, ed.id));
               // Author is the one role that covers every edition, so a change to or from it reaches the other editions too.
-              if (to === 'author') setAsking({ title: 'Make author', confirmLabel: 'Make author', go: () => put('author'),
-                message: `An author can do everything, in every edition. Make ${m.name} an author? This replaces their current roles.` });
-              else if (isAuthor && editions.length > 1) setAsking({ title: 'Change author', confirmLabel: 'Change role', go: give,
-                message: `${m.name} will no longer be an author. They become ${ROLE_LABEL[to]!.toLowerCase()} in "${ed.nickname || ed.title}" and have no access to the other editions until you give them a role there.` });
+              if (to === 'author') setAsking({ title: tr('Make author'), confirmLabel: tr('Make author'), go: () => put('author'),
+                message: tr('An author can do everything, in every edition. Make {0} an author? This replaces their current roles.', m.name) });
+              else if (isAuthor && editions.length > 1) setAsking({ title: tr('Change author'), confirmLabel: tr('Change role'), go: give,
+                message: tr('{0} will no longer be an author. They become {1} in "{2}" and have no access to the other editions until you give them a role there.', m.name, inSentence(ROLE_LABEL[to]!), ed.nickname || ed.title) });
               else if (to) void give();
               else void run(() => api('DELETE', `/api/projects/${projectId}/members/${m.userId}?edition=${ed.id}`));
             };
             return <td key={ed.id} className="mem-role">{label}
-              <select value={mine ?? ''} aria-label={`Role of ${m.name} in ${ed.nickname || ed.title}`} onChange={(e) => choose(e.target.value)}>
-                <option value="" disabled={only} title={only ? 'Use Remove to take them out of the project' : undefined}>No access</option>
+              <select value={mine ?? ''} aria-label={tr('Role of {0} in {1}', m.name, ed.nickname || ed.title)} onChange={(e) => choose(e.target.value)}>
+                <option value="" disabled={only} title={only ? tr('Use Remove to take them out of the project') : undefined}>{tr('No access')}</option>
                 {['editor', 'reviewer', 'translator', 'voice_actor', 'reader'].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-                <option value="author">Author{editions.length > 1 ? ' (all editions)' : ''}</option>
+                <option value="author">{tr('Author')}{editions.length > 1 ? ` ${tr('(all editions)')}` : ''}</option>
               </select>
-              {mine === 'voice_actor' && <button className="linklike member-faces" title="Change the characters" onClick={pickVoices}><span className="mem-chars">Characters</span>{faces?.length ? faces : 'Pick characters'}</button>}</td>;
+              {mine === 'voice_actor' && <button className="linklike member-faces" title={tr('Change the characters')} onClick={pickVoices}><span className="mem-chars">{tr('Characters')}</span>{faces?.length ? faces : tr('Pick characters')}</button>}</td>;
           })}
-          {staff && <td className="mem-costs"><span className="mem-chars">Prices</span><CostViewButton member={m} self={m.userId === me.user.id} onPick={(costs) => void run(() => api('PUT', `/api/projects/${projectId}/members/${m.userId}/costs`, { costs }))} /></td>}
-          <td className="mem-leave">{iOwn && isAuthor && !m.owner && <button onClick={() => setAsking({ title: 'Make owner', confirmLabel: 'Make owner',
+          {staff && <td className="mem-costs"><span className="mem-chars">{tr('Prices')}</span><CostViewButton member={m} self={m.userId === me.user.id} onPick={(costs) => void run(() => api('PUT', `/api/projects/${projectId}/members/${m.userId}/costs`, { costs }))} /></td>}
+          <td className="mem-leave">{iOwn && isAuthor && !m.owner && <button onClick={() => setAsking({ title: tr('Make owner'), confirmLabel: tr('Make owner'),
             go: () => run(() => api('PUT', `/api/projects/${projectId}/owner`, { userId: m.userId })),
-            message: `From then on the project works with ${m.name}'s ElevenLabs and GitHub accounts instead of yours, and only ${m.name} can hand it over again. Voices that exist only in your ElevenLabs account stop working here.` })}>Make owner</button>}
-          {(author || m.userId === me.user.id) && <button className="danger" disabled={m.owner} title={m.owner ? (soleAuthor ? 'A project needs at least one author' : 'Make another author the owner first') : undefined} onClick={() => void run(async () => {
+            message: tr("From then on the project works with {0}'s ElevenLabs and GitHub accounts instead of yours, and only {0} can hand it over again. Voices that exist only in your ElevenLabs account stop working here.", m.name) })}>{tr('Make owner')}</button>}
+          {(author || m.userId === me.user.id) && <button className="danger" disabled={m.owner} title={m.owner ? (soleAuthor ? tr('A project needs at least one author') : tr('Make another author the owner first')) : undefined} onClick={() => void run(async () => {
             await api('DELETE', `/api/projects/${projectId}/members/${m.userId}`);
             if (m.userId === me.user.id) go('/');
-          })}>{m.userId === me.user.id ? 'Leave' : 'Remove'}</button>}</td>
+          })}>{m.userId === me.user.id ? tr('Leave') : tr('Remove')}</button>}</td>
         </tr>); })}</tbody></table>
       {author && <div className="add-member">
         <div className="row">
-          <select value={role} onChange={(e) => { setRole(e.target.value); setPicked([]); }} aria-label="Role">
+          <select value={role} onChange={(e) => { setRole(e.target.value); setPicked([]); }} aria-label={tr('Role')}>
             {['editor', 'reviewer', 'translator', 'voice_actor', 'viewer', 'author'].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
-          {role !== 'author' && editions.length > 1 && <select value={editionId} onChange={(e) => setEditionId(e.target.value)} aria-label="Edition">
-            <option value="">{editionName(editions.find((e) => e.isOriginal)?.id ?? '') || 'Original'} (original)</option>
+          {role !== 'author' && editions.length > 1 && <select value={editionId} onChange={(e) => setEditionId(e.target.value)} aria-label={tr('Edition')}>
+            <option value="">{editionName(editions.find((e) => e.isOriginal)?.id ?? '') || tr('Original')}{' '}{tr('(original)')}</option>
             {editions.filter((e) => !e.isOriginal).map((e) => <option key={e.id} value={e.id}>{editionName(e.id)}</option>)}</select>}
         </div>
         {role === 'voice_actor' && <div className="char-pick">{chars.map((c) => (
           <label key={c.id} className={'char-opt' + (picked.includes(c.id) ? ' on' : '')}>
             <input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, c.id] : picked.filter((x) => x !== c.id))} />
             <MiniFace character={c} /><span className="char-opt-name">{c.name}</span></label>))}</div>}
-        <input placeholder="Add someone from your teams (name or email)" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input placeholder={tr('Add someone from your teams (name or email)')} value={q} onChange={(e) => setQ(e.target.value)} />
         {found.length > 0 && <div className="found">{found.map((u) => (
           <div key={u.id} className="row"><span className="grow">{u.name} <span className="muted">{u.email}</span></span>
-            <button disabled={role === 'voice_actor' && picked.length === 0} title={role === 'voice_actor' && picked.length === 0 ? 'Pick the characters first' : undefined}
-              onClick={() => void add(u.id)}>Add as {ROLE_LABEL[role]!.toLowerCase()}</button></div>))}</div>}
-        {q.trim().length >= 2 && found.length === 0 && <p className="muted">No one found. You can only add people who share a team with you.</p>}
+            <button disabled={role === 'voice_actor' && picked.length === 0} title={role === 'voice_actor' && picked.length === 0 ? tr('Pick the characters first') : undefined}
+              onClick={() => void add(u.id)}>{tr('Add as {0}', inSentence(ROLE_LABEL[role]!))}</button></div>))}</div>}
+        {q.trim().length >= 2 && found.length === 0 && <p className="muted">{tr('No one found. You can only add people who share a team with you.')}</p>}
       </div>}
       {asking && <Confirm title={asking.title} message={asking.message} confirmLabel={asking.confirmLabel} onConfirm={asking.go} onClose={() => setAsking(null)} />}
-      {voicing && <Dialog title={`Characters voiced by ${voicing.name}`} onClose={() => setVoicing(null)}>
+      {voicing && <Dialog title={tr('Characters voiced by {0}', voicing.name)} onClose={() => setVoicing(null)}>
         <div className="char-pick">{chars.map((c) => (
           <label key={c.id} className={'char-opt' + (voicing.picked.includes(c.id) ? ' on' : '')}>
             <input type="checkbox" checked={voicing.picked.includes(c.id)} onChange={(e) => setVoicing({ ...voicing, picked: e.target.checked ? [...voicing.picked, c.id] : voicing.picked.filter((x) => x !== c.id) })} />
             <MiniFace character={c} /><span className="char-opt-name">{c.name}</span></label>))}</div>
-        <div className="row end"><button onClick={() => setVoicing(null)}>Cancel</button>
+        <div className="row end"><button onClick={() => setVoicing(null)}>{tr('Cancel')}</button>
           <button className="primary" disabled={voicing.picked.length === 0} onClick={() => { const v = voicing; setVoicing(null);
-            void run(() => api('PUT', `/api/projects/${projectId}/members/${v.userId}`, { role: 'voice_actor', edition: v.editionId, characterIds: v.picked })); }}>Save</button></div>
+            void run(() => api('PUT', `/api/projects/${projectId}/members/${v.userId}`, { role: 'voice_actor', edition: v.editionId, characterIds: v.picked })); }}>{tr('Save')}</button></div>
       </Dialog>}
     </section>
   );
@@ -313,7 +314,7 @@ function openAt(projectId: string, editionId: string, target: { segmentId?: stri
 /** A duration as "1 hour 32 min 12 s", leaving out the units that are zero. */
 function spokenTime(ms: number): string {
   const t = Math.round(ms / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
-  const parts = [h ? `${h} hour${h === 1 ? '' : 's'}` : '', m ? `${m} min` : '', sec ? `${sec} s` : ''].filter(Boolean);
+  const parts = [h ? (h === 1 ? tr('{0} hour', h) : tr('{0} hours', h)) : '', m ? tr('{0} min', m) : '', sec ? `${sec} s` : ''].filter(Boolean);
   return parts.join(' ') || '0 s';
 }
 
@@ -330,7 +331,7 @@ function WorkPanel({ projectId, edition, mode, embedded }: { projectId: string; 
       .then((r) => setList({ cues: r.cues, characters: r.characters ?? [], playing: r.playing ?? [] })).catch(() => setList(null));
   }, [edition.id, mode]);
   const textOf = (q: Item) => (mode === 'translate' ? q.original : q.text) ?? '';
-  const verb = mode === 'translate' ? 'to translate' : 'to record';
+  const verb = mode === 'translate' ? tr('to translate') : tr('to record');
   const goTo = (target: Parameters<typeof openAt>[2]) => openAt(projectId, edition.id, target);
   const excerpt = (t: string) => { const x = t.replace(/[*_#>`\[\]]/g, '').replace(/\s+/g, ' ').trim(); return x.length > 90 ? x.slice(0, 90) + '…' : x || '(empty)'; };
   const total = list ? list.cues.length + list.characters.length : 0;
@@ -351,28 +352,28 @@ function WorkPanel({ projectId, edition, mode, embedded }: { projectId: string; 
     <div key={key} className={'xl-head ' + cls}>
       <button type="button" className="xl-toggle" aria-expanded={opened.has(key)} onClick={() => toggle(key)}>
         <span className={'xl-caret' + (opened.has(key) ? ' open' : '')} aria-hidden="true">▸</span>{title}
-        <span className="xl-sum">{count} {verb}{words === undefined ? '' : mode === 'translate' ? ` · ${words.toLocaleString()} word${words === 1 ? '' : 's'}` : ` · ${spokenTime(words)}`}</span>
+        <span className="xl-sum">{count} {verb}{words === undefined ? '' : mode === 'translate' ? (words === 1 ? ` ${tr('· {0} word', words.toLocaleString(numberLocale()))}` : ` ${tr('· {0} words', words.toLocaleString(numberLocale()))}`) : ` · ${spokenTime(words)}`}</span>
       </button></div>);
   const goIcon = <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>;
   return (
     <section className={embedded ? 'translate-card xl-edition' : 'card translate-card'}>
       {embedded
-        ? <h3 className="xl-ed-head">{edition.flag} {edition.title}{list && list.playing.length > 0 && <span className="xl-playing"> as {list.playing.map((c, i) => <span key={c.id}>{i > 0 && (i === list.playing.length - 1 ? ' and ' : ', ')}<b style={{ color: c.colour }}>{c.name}</b></span>)}</span>}
-            <span className="muted small">{list ? ` · ${total} left` : ''}</span></h3>
-        : <h2>{mode === 'translate' ? 'To translate' : 'To record'} <span className="muted small">{edition.flag} {edition.title}{list ? ` · ${total} left` : ''}</span></h2>}
-      {!list ? <Spinner /> : total === 0 ? <p className="muted">{mode === 'translate' ? 'Nothing left to translate.' : 'Nothing left to record.'}</p> : (
+        ? <h3 className="xl-ed-head">{edition.flag} {edition.title}{list && list.playing.length > 0 && <span className="xl-playing">{' '}{tr('as')}{' '}{list.playing.map((c, i) => <span key={c.id}>{i > 0 && (i === list.playing.length - 1 ? ` ${tr('and')} ` : ', ')}<b style={{ color: c.colour }}>{c.name}</b></span>)}</span>}
+            <span className="muted small">{list ? ` ${tr('· {0} left', total)}` : ''}</span></h3>
+        : <h2>{mode === 'translate' ? tr('To translate') : tr('To record')} <span className="muted small">{edition.flag} {edition.title}{list ? ` ${tr('· {0} left', total)}` : ''}</span></h2>}
+      {!list ? <Spinner /> : total === 0 ? <p className="muted">{mode === 'translate' ? tr('Nothing left to translate.') : tr('Nothing left to record.')}</p> : (
         <div className="xl-scroll">
-          {list.characters.length > 0 && head('chars', 'xl-ch', 'Characters', list.characters.length)}
+          {list.characters.length > 0 && head('chars', 'xl-ch', tr('Characters'), list.characters.length)}
           {opened.has('chars') && list.characters.map((c) => (
             <div key={c.id} className="xl-row" onClick={() => goTo({ characterId: c.id })}><span className="xl-text">{c.name}</span>
-              <span className="xl-go"><button className="icon-btn" title="Open this character" aria-label={`Open ${c.name}`} onClick={(e) => { e.stopPropagation(); goTo({ characterId: c.id }); }}>{goIcon}</button></span></div>))}
+              <span className="xl-go"><button className="icon-btn" title={tr('Open this character')} aria-label={tr('Open {0}', c.name)} onClick={(e) => { e.stopPropagation(); goTo({ characterId: c.id }); }}>{goIcon}</button></span></div>))}
           {chapters.flatMap((ch) => [
             head(ch.key, 'xl-ch', ch.title, ch.count, ch.words),
             ...(!opened.has(ch.key) ? [] : ch.segments.flatMap((sg) => [
               head(sg.key, 'xl-seg', sg.title, sg.cues.length, sg.words),
               ...(!opened.has(sg.key) ? [] : sg.cues.map((q) => (
-                <div key={q.id} className="xl-row" onClick={() => goTo({ segmentId: q.segmentId, cueId: q.id })}><span className="xl-text"><span className="xl-scene" title={`Scene ${q.scene}`}>{q.scene}</span>{q.character && <b className="xl-who" style={{ color: q.colour }}>{q.character}</b>}{excerpt(textOf(q))}</span>
-                  <span className="xl-go"><button className="icon-btn" title="Go to this cue in the script" aria-label="Go to this cue" onClick={(e) => { e.stopPropagation(); goTo({ segmentId: q.segmentId, cueId: q.id }); }}>{goIcon}</button></span></div>))),
+                <div key={q.id} className="xl-row" onClick={() => goTo({ segmentId: q.segmentId, cueId: q.id })}><span className="xl-text"><span className="xl-scene" title={tr('Scene {0}', q.scene)}>{q.scene}</span>{q.character && <b className="xl-who" style={{ color: q.colour }}>{q.character}</b>}{excerpt(textOf(q))}</span>
+                  <span className="xl-go"><button className="icon-btn" title={tr('Go to this cue in the script')} aria-label={tr('Go to this cue')} onClick={(e) => { e.stopPropagation(); goTo({ segmentId: q.segmentId, cueId: q.id }); }}>{goIcon}</button></span></div>))),
             ])),
           ])}
         </div>)}
@@ -385,17 +386,17 @@ function DeleteProject({ p, onClose }: { p: ProjectCard; onClose: () => void }) 
   const [error, setError] = useState('');
   const [deleteFiles, setDeleteFiles] = useState(false);
   return (
-    <Dialog title="Delete permanently" onClose={onClose}>
-      <p>This cannot be undone. Type the project title to confirm:</p>
+    <Dialog title={tr('Delete permanently')} onClose={onClose}>
+      <p>{tr('This cannot be undone. Type the project title to confirm:')}</p>
       <p><strong>{p.title}</strong></p>
       <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} />
       <label className="check"><input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles(e.target.checked)} />
-        Also delete the project's files (library, covers, pictures) from disk. Unchecked, they are kept on the server.</label>
+        {tr("Also delete the project's files (library, covers, pictures) from disk. Unchecked, they are kept on the server.")}</label>
       <Message text={error} onClose={() => setError('')} />
-      <div className="row end"><button onClick={onClose}>Cancel</button>
+      <div className="row end"><button onClick={onClose}>{tr('Cancel')}</button>
         <button className="danger solid" disabled={typed !== p.title} onClick={async () => {
           try { await api('DELETE', `/api/projects/${p.id}`, { confirmTitle: typed, deleteFiles }); go('/'); } catch (e) { setError(errorText(e)); }
-        }}>Delete forever</button></div>
+        }}>{tr('Delete forever')}</button></div>
     </Dialog>
   );
 }
@@ -419,36 +420,36 @@ function EditionsPanel({ projectId, editions, author, langs, onChange, setError,
   };
   return (
     <section className="card editions-card">
-      <h2>Editions</h2>
-      {editions.length === 0 ? <p className="muted">No editions.</p> : (
+      <h2>{tr('Editions')}</h2>
+      {editions.length === 0 ? <p className="muted">{tr('No editions.')}</p> : (
         <table className="editions">
-          <thead><tr><th>Language</th><th>Title</th><th className="num">Size</th><th>Last edit</th><th aria-label="Actions" /></tr></thead>
+          <thead><tr><th>{tr('Language')}</th><th>{tr('Title')}</th><th className="num">{tr('Size')}</th><th>{tr('Last edit')}</th><th aria-label={tr('Actions')} /></tr></thead>
           <tbody>{editions.map((e) => (
             <tr key={e.id}>
               <td className="lang"><span className="flag" aria-hidden="true">{e.flag}</span> {e.languageLabel}</td>
               <td className="ed-name">{e.coverAssetId ? <img className="ed-cover" src={assetUrl(e.coverAssetId, true)} alt="" /> : e.isOriginal && coverId ? <img className="ed-cover" src={assetUrl(coverId, true)} alt="" /> : <span className="ed-cover none" />}
-                <div><span className="ed-title">{e.title}</span>{e.isOriginal && <span className="ed-tag">original</span>}
+                <div><span className="ed-title">{e.title}</span>{e.isOriginal && <span className="ed-tag">{tr('original')}</span>}
                 {e.nickname && <div className="muted small">{e.nickname}</div>}</div></td>
               <td className="num">{formatBytes(e.sizeBytes ?? 0)}</td>
               <td>{ago(e.lastEditedAt ?? null)}</td>
               <td className="ed-actions">
-                <button className="round open-ed" title={`Open the script of ${e.title}`} aria-label={`Open the script of ${e.title}`} onClick={() => open(e)}><QuillIcon /></button>
-                {(author || e.myRole === 'editor') && <MenuButton className="ed-menu" title="Edition options" items={[
-                  ...(author ? [{ label: 'Edit…', onClick: () => setEditingEd(e) }] : []),
-                  ...(author && !e.isOriginal ? [{ label: e.coverAssetId ? 'Replace cover…' : 'Add cover…', onClick: () => pickCover(e) }] : []),
+                <button className="round open-ed" title={tr('Open the script of {0}', e.title)} aria-label={tr('Open the script of {0}', e.title)} onClick={() => open(e)}><QuillIcon /></button>
+                {(author || e.myRole === 'editor') && <MenuButton className="ed-menu" title={tr('Edition options')} items={[
+                  ...(author ? [{ label: tr('Edit…'), onClick: () => setEditingEd(e) }] : []),
+                  ...(author && !e.isOriginal ? [{ label: e.coverAssetId ? tr('Replace cover…') : tr('Add cover…'), onClick: () => pickCover(e) }] : []),
                   ...(author && !e.isOriginal && e.coverAssetId ? [
-                    { label: 'Use as project cover', onClick: () => void act(() => api('POST', `/api/editions/${e.id}/cover/use-for-project`)) },
-                    { label: 'Remove cover', onClick: () => void act(() => api('DELETE', `/api/editions/${e.id}/cover`)) },
+                    { label: tr('Use as project cover'), onClick: () => void act(() => api('POST', `/api/editions/${e.id}/cover/use-for-project`)) },
+                    { label: tr('Remove cover'), onClick: () => void act(() => api('DELETE', `/api/editions/${e.id}/cover`)) },
                   ] : []),
                   ...(author ? ['sep' as const] : []),
                   exportMenu((format) => scriptExport.ask({ editionId: e.id, title: e.title, subtitle: e.subtitle, fileTitle: editionFileTitle(e), scope: { kind: 'project' } }, format)),
                 ]}>⋯</MenuButton>}
-                {author && <button className="danger" disabled={editions.length <= 1} title={editions.length <= 1 ? 'A project keeps at least one edition' : undefined}
-                  onClick={() => setRemoving(e)}>Remove</button>}
+                {author && <button className="danger" disabled={editions.length <= 1} title={editions.length <= 1 ? tr('A project keeps at least one edition') : undefined}
+                  onClick={() => setRemoving(e)}>{tr('Remove')}</button>}
               </td>
             </tr>))}</tbody>
         </table>)}
-      {author && <div className="row"><button onClick={() => setCreating(true)}>New Edition</button></div>}
+      {author && <div className="row"><button onClick={() => setCreating(true)}>{tr('New Edition')}</button></div>}
       <input ref={coverInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
         onChange={(ev) => { const f = ev.target.files?.[0]; if (f) sendCover(f); ev.target.value = ''; }} />
       {scriptExport.dialogs}
@@ -488,20 +489,20 @@ function NewEditionDialog({ projectId, editions, langs, onClose, onCreated, setE
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Dialog title="New Edition" onClose={onClose}>
+    <Dialog title={tr('New Edition')} onClose={onClose}>
       <div className="form-grid">
-        <label>Copied from<select value={source} onChange={(e) => pick(e.target.value)}>
+        <label>{tr('Copied from')}<select value={source} onChange={(e) => pick(e.target.value)}>
           {editions.map((e) => <option key={e.id} value={e.id}>{e.flag} {e.languageLabel} - {e.title}{e.nickname ? ` (${e.nickname})` : ''}</option>)}</select></label>
-        <label>Title<input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
-        <label>Subtitle<input value={subtitle} maxLength={200} onChange={(e) => setSubtitle(e.target.value)} /></label>
-        <label>Nickname<input value={nickname} maxLength={200} placeholder="Such as 2nd Edition in English" onChange={(e) => setNickname(e.target.value)} /></label>
-        <label>Language<select value={language} onChange={(e) => setLanguage(e.target.value)}>
+        <label>{tr('Title')}<input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+        <label>{tr('Subtitle')}<input value={subtitle} maxLength={200} onChange={(e) => setSubtitle(e.target.value)} /></label>
+        <label>{tr('Nickname')}<input value={nickname} maxLength={200} placeholder={tr('Such as 2nd Edition in English')} onChange={(e) => setNickname(e.target.value)} /></label>
+        <label>{tr('Language')}<select value={language} onChange={(e) => setLanguage(e.target.value)}>
           {langs.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.label} {l.name}</option>)}</select></label>
       </div>
-      <p className="muted small">The new edition starts as a copy of the chosen one: its chapters, segments, scenes and cues, all marked to translate.</p>
+      <p className="muted small">{tr('The new edition starts as a copy of the chosen one: its chapters, segments, scenes and cues, all marked to translate.')}</p>
       <div className="row end">
-        <button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={busy || !source || !title.trim() || !language} onClick={() => void create()}>Create</button>
+        <button onClick={onClose}>{tr('Cancel')}</button>
+        <button className="primary" disabled={busy || !source || !title.trim() || !language} onClick={() => void create()}>{tr('Create')}</button>
       </div>
     </Dialog>
   );
@@ -523,19 +524,18 @@ function RemoveEditionDialog({ edition, onClose, onRemoved, setError }: {
   };
   const name = `${edition.languageLabel} - ${edition.title}`;
   return (
-    <Dialog title="Remove edition" onClose={onClose} wide={!!info?.used.length}>
-      {!info ? <Spinner size="small" text="Checking its files…" /> : info.used.length === 0 ? (<>
-        <p>Remove <b>{name}</b>? Its script, notes and {info.files} file{info.files === 1 ? '' : 's'} are deleted. This cannot be undone.</p>
-        <div className="row end"><button onClick={onClose}>Cancel</button>
-          <button className="danger solid" disabled={busy} onClick={() => void remove()}>Remove</button></div>
+    <Dialog title={tr('Remove edition')} onClose={onClose} wide={!!info?.used.length}>
+      {!info ? <Spinner size="small" text={tr('Checking its files…')} /> : info.used.length === 0 ? (<>
+        <p>{(info.files === 1 ? trx('Remove {0}? Its script, notes and {1} file are deleted. This cannot be undone.', <b>{name}</b>, info.files) : trx('Remove {0}? Its script, notes and {1} files are deleted. This cannot be undone.', <b>{name}</b>, info.files))}</p>
+        <div className="row end"><button onClick={onClose}>{tr('Cancel')}</button>
+          <button className="danger solid" disabled={busy} onClick={() => void remove()}>{tr('Remove')}</button></div>
       </>) : (<>
-        <p>Other editions use {info.used.length} file{info.used.length === 1 ? '' : 's'} of <b>{name}</b>:</p>
-        <ul className="used-files">{info.used.map((u) => <li key={u.assetId}><code>{u.path}</code> <span className="muted small">used by {u.editions.join(', ')}</span></li>)}</ul>
-        <p className="muted small"><b>Keep these files</b> moves them to the project's library under Shared Storyline, where those editions keep using them.
-          <b> Remove all</b> deletes them too: those takes show a missing file, with a comment saying who removed it.</p>
-        <div className="row end"><button onClick={onClose}>Cancel</button>
-          <button disabled={busy} onClick={() => void remove('keep')}>Keep these files</button>
-          <button className="danger solid" disabled={busy} onClick={() => void remove('remove')}>Remove all</button></div>
+        <p>{(info.used.length === 1 ? trx('Other editions use {0} file of {1}:', info.used.length, <b>{name}</b>) : trx('Other editions use {0} files of {1}:', info.used.length, <b>{name}</b>))}</p>
+        <ul className="used-files">{info.used.map((u) => <li key={u.assetId}><code>{u.path}</code> <span className="muted small">{tr('used by {0}', u.editions.join(', '))}</span></li>)}</ul>
+        <p className="muted small">{trx("<0>Keep these files</0> moves them to the project's library under Shared Storyline, where those editions keep using them.<1> Remove all</1> deletes them too: those takes show a missing file, with a comment saying who removed it.", <b />, <b />)}</p>
+        <div className="row end"><button onClick={onClose}>{tr('Cancel')}</button>
+          <button disabled={busy} onClick={() => void remove('keep')}>{tr('Keep these files')}</button>
+          <button className="danger solid" disabled={busy} onClick={() => void remove('remove')}>{tr('Remove all')}</button></div>
       </>)}
     </Dialog>
   );
@@ -558,16 +558,16 @@ function EditEditionDialog({ edition, langs, onClose, onSaved, setError }: {
     } catch (e) { setError(errorText(e)); setBusy(false); }
   };
   return (
-    <Dialog title="Edit edition" onClose={onClose}>
+    <Dialog title={tr('Edit edition')} onClose={onClose}>
       <div className="form-grid">
-        <label>Title<input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
-        <label>Subtitle<input value={subtitle} maxLength={200} onChange={(e) => setSubtitle(e.target.value)} /></label>
-        <label>Nickname<input value={nickname} maxLength={200} onChange={(e) => setNickname(e.target.value)} /></label>
-        <label>Language<select value={language} onChange={(e) => setLanguage(e.target.value)}>
+        <label>{tr('Title')}<input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+        <label>{tr('Subtitle')}<input value={subtitle} maxLength={200} onChange={(e) => setSubtitle(e.target.value)} /></label>
+        <label>{tr('Nickname')}<input value={nickname} maxLength={200} onChange={(e) => setNickname(e.target.value)} /></label>
+        <label>{tr('Language')}<select value={language} onChange={(e) => setLanguage(e.target.value)}>
           {langs.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.label} {l.name}</option>)}</select></label>
       </div>
-      <div className="row end"><button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={busy || !title.trim()} onClick={() => void save()}>Save</button></div>
+      <div className="row end"><button onClick={onClose}>{tr('Cancel')}</button>
+        <button className="primary" disabled={busy || !title.trim()} onClick={() => void save()}>{tr('Save')}</button></div>
     </Dialog>
   );
 }

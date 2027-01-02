@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, assetUrl } from './api.ts';
 import type { Cue, LibFile, SegmentContent } from './types.ts';
@@ -193,7 +194,7 @@ export function AudioPicker({ cue, content, colour, onContent, onClose, onError 
     let live = true;
     fetch(`/api/assets/${assetId}/peaks`, { credentials: 'same-origin' })
       .then(async (r) => {
-        if (!r.ok) throw new Error('No waveform for this file yet.');
+        if (!r.ok) throw new Error(tr('No waveform for this file yet.'));
         const step = Number(r.headers.get('X-Peaks-Step-Ms') ?? 100);
         return { step, data: new Uint8Array(await r.arrayBuffer()) };
       })
@@ -270,40 +271,40 @@ export function AudioPicker({ cue, content, colour, onContent, onClose, onError 
 
   const shorter = keep && dur > 0 && dur < cue.lengthMs;
   return (
-    <Dialog title="Audio for this cue" onClose={() => { stop(); onClose(); }} wide>
-      <p className="muted small pk-sub">“{cue.text.slice(0, 60) || 'Empty cue'}” · the cue is {formatTenths(cue.lengthMs)} long</p>
+    <Dialog title={tr('Audio for this cue')} onClose={() => { stop(); onClose(); }} wide>
+      <p className="muted small pk-sub">{tr('“{0}” · the cue is {1} long', cue.text.slice(0, 60) || tr('Empty cue'), formatTenths(cue.lengthMs))}</p>
       {files && files.length === 0 ? (
-        <p className="muted">There is no audio in the library yet. Upload a WAV or MP3 in the Library, then choose it here.</p>
+        <p className="muted">{tr('There is no audio in the library yet. Upload a WAV or MP3 in the Library, then choose it here.')}</p>
       ) : (
         <>
           <AudioTree files={files ?? []} selected={assetId} onSelect={(f) => { stop(); setAssetId(f.id); setStart(0); }} />
           <div className="pk-line">
-            <label className="rb"><input type="radio" checked={keep} onChange={() => setKeep(true)} /> Keep the cue length</label>
-            <label className="rb"><input type="radio" checked={!keep} onChange={() => setKeep(false)} /> Cue length follows the piece</label>
+            <label className="rb"><input type="radio" checked={keep} onChange={() => setKeep(true)} />{' '}{tr('Keep the cue length')}</label>
+            <label className="rb"><input type="radio" checked={!keep} onChange={() => setKeep(false)} />{' '}{tr('Cue length follows the piece')}</label>
           </div>
-          <div className="wvlabel">Whole file: drag the frame to choose where the piece starts</div>
+          <div className="wvlabel">{tr('Whole file: drag the frame to choose where the piece starts')}</div>
           <WaveBox peaks={peaks} from={0} to={dur || 1} start={start} len={len} locked={keep} colour={colour} height={48} playMs={playMs} onChange={place} onDrag={setDragging} />
           <Axis from={0} to={dur || 1} />
-          <div className="wvlabel">Zoomed on the piece: fine tuning</div>
+          <div className="wvlabel">{tr('Zoomed on the piece: fine tuning')}</div>
           <WaveBox peaks={peaks} from={view[0]} to={view[1]} start={start} len={len} locked={keep} colour={colour} height={64} playMs={playMs} hilite onChange={place} onDrag={setDragging} />
           <Axis from={view[0]} to={view[1]} />
           <div className="pk-line">
-            <span>From</span>
+            <span>{tr('From')}</span>
             {edit?.k === 'from' ? <input className="num" autoFocus value={edit.v} onChange={(e) => setEdit({ k: 'from', v: e.target.value })} onBlur={commitEdit} onKeyDown={(e) => { if (e.key === 'Enter') commitEdit(); if (e.key === 'Escape') setEdit(null); }} />
               : <button className="num" onClick={() => setEdit({ k: 'from', v: formatMs(start) })}>{formatMs(start)}</button>}
-            <span>to</span><span className="num">{formatMs(start + len)}</span>
-            <span>length</span>
+            <span>{tr('to')}</span><span className="num">{formatMs(start + len)}</span>
+            <span>{tr('length')}</span>
             {edit?.k === 'len' ? <input className="num" autoFocus value={edit.v} onChange={(e) => setEdit({ k: 'len', v: e.target.value })} onBlur={commitEdit} onKeyDown={(e) => { if (e.key === 'Enter') commitEdit(); if (e.key === 'Escape') setEdit(null); }} />
               : <button className="num" disabled={keep} onClick={() => setEdit({ k: 'len', v: formatMs(len) })}>{formatTenths(len)}</button>}
           </div>
-          {shorter && <p className="muted small">The file is shorter than the cue, so the cue will shrink to {formatTenths(dur)}.</p>}
+          {shorter && <p className="muted small">{tr('The file is shorter than the cue, so the cue will shrink to {0}.', formatTenths(dur))}</p>}
         </>
       )}
       <div className="row end pk-btns">
-        <button disabled={!file || !peaks} onClick={playMs === null ? preview : stop}>{playMs === null ? '▶ Preview the piece' : '■ Stop'}</button>
+        <button disabled={!file || !peaks} onClick={playMs === null ? preview : stop}>{playMs === null ? tr('▶ Preview the piece') : tr('■ Stop')}</button>
         <span className="grow" />
-        <button onClick={() => { stop(); onClose(); }}>Cancel</button>
-        <button className="primary" disabled={busy || !file || !peaks} onClick={() => void use()}>Use this piece</button>
+        <button onClick={() => { stop(); onClose(); }}>{tr('Cancel')}</button>
+        <button className="primary" disabled={busy || !file || !peaks} onClick={() => void use()}>{tr('Use this piece')}</button>
       </div>
     </Dialog>
   );

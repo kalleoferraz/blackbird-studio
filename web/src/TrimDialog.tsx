@@ -1,6 +1,7 @@
 // After a recording: the text, the waveform of the take, and handles to cut some of the beginning or the end. Where
 // AI may be used, "Remove background noise" fetches a cleaned copy (ElevenLabs voice isolator); both are then shown to
 // listen to and compare, and the one chosen is saved, cut the same way.
+import { tr } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, errorText } from './ui.tsx';
 import { encodeWav, type Take } from './recorder.ts';
@@ -136,13 +137,13 @@ export function TrimDialog({ req, onDone }: { req: TrimRequest; onDone: (keep: K
     stop(); setCleaning(true); setCleanError('');
     try {
       const t = await decodeTake(await req.isolate(encodeWav(original, 0, original.durationMs)), original);
-      if (t.durationMs < MIN_KEEP_MS) throw new Error('The cleaned audio came back empty.');
+      if (t.durationMs < MIN_KEEP_MS) throw new Error(tr('The cleaned audio came back empty.'));
       setClean(t);
       setUse('clean');
       const nextTo = to >= original.durationMs ? t.durationMs : Math.min(to, t.durationMs);
       setTo(nextTo);
       setFrom((f) => Math.max(0, Math.min(f, nextTo - MIN_KEEP_MS)));
-    } catch (e) { setCleanError(`Background noise could not be removed: ${errorText(e)}`); }
+    } catch (e) { setCleanError(tr('Background noise could not be removed: {0}', errorText(e))); }
     setCleaning(false);
   };
 
@@ -163,10 +164,10 @@ export function TrimDialog({ req, onDone }: { req: TrimRequest; onDone: (keep: K
     <div className={'nr-row' + (use === v ? ' on' : '')}>
       <label><input type="radio" name="nr-version" checked={use === v} onChange={() => choose(v)} /> {label}</label>
       <canvas ref={(el) => { minis.current[v] = el; }} style={{ width: '100%', height: MINI_H }} onClick={() => choose(v)} />
-      <button type="button" onClick={() => (playing?.v === v ? stop() : preview(v))}>{playing?.v === v ? '■ Stop' : '▶ Play'}</button>
+      <button type="button" onClick={() => (playing?.v === v ? stop() : preview(v))}>{playing?.v === v ? tr('■ Stop') : tr('▶ Play')}</button>
     </div>);
   return (
-    <Dialog title="Review the take" wide onClose={() => finish(null)}>
+    <Dialog title={tr('Review the take')} wide onClose={() => finish(null)}>
       {req.text.trim() && <p className="trim-text">{req.text}</p>}
       <div className="trim-wave" ref={host} data-testid="trim-wave">
         <canvas ref={canvas} style={{ width: '100%', height: H }} />
@@ -174,29 +175,29 @@ export function TrimDialog({ req, onDone }: { req: TrimRequest; onDone: (keep: K
         <div className="trim-handle" data-testid="trim-to" style={{ left: `${(to / total) * 100}%` }} onPointerDown={drag('to')} />
       </div>
       <div className="pk-line">
-        <span>From</span><span className="num">{sec(from)}</span>
-        <span>to</span><span className="num">{sec(to)}</span>
-        <span>length</span><span className="num">{sec(to - from)}</span>
+        <span>{tr('From')}</span><span className="num">{sec(from)}</span>
+        <span>{tr('to')}</span><span className="num">{sec(to)}</span>
+        <span>{tr('length')}</span><span className="num">{sec(to - from)}</span>
         <span className="grow" />
-        <button onClick={() => { setFrom(0); setTo(total); }} disabled={from === 0 && to === total}>Reset</button>
-        <button onClick={playing ? stop : () => preview(use)}>{playing ? '■ Stop' : '▶ Play'}</button>
+        <button onClick={() => { setFrom(0); setTo(total); }} disabled={from === 0 && to === total}>{tr('Reset')}</button>
+        <button onClick={playing ? stop : () => preview(use)}>{playing ? tr('■ Stop') : tr('▶ Play')}</button>
       </div>
       {req.isolate && !clean && (
         <div className="nr-start">
-          <button type="button" disabled={cleaning} onClick={() => void removeNoise()}>Remove background noise</button>
-          {cleaning && <div className="cue-progress grow"><span className="muted small">Removing background noise…</span><div className="upload-bar busy" role="progressbar" aria-label="Removing background noise"><div /></div></div>}
-          {!cleaning && <span className="muted small">ElevenLabs cleans a copy; you then choose which one to keep.</span>}
+          <button type="button" disabled={cleaning} onClick={() => void removeNoise()}>{tr('Remove background noise')}</button>
+          {cleaning && <div className="cue-progress grow"><span className="muted small">{tr('Removing background noise…')}</span><div className="upload-bar busy" role="progressbar" aria-label={tr('Removing background noise')}><div /></div></div>}
+          {!cleaning && <span className="muted small">{tr('ElevenLabs cleans a copy; you then choose which one to keep.')}</span>}
         </div>)}
       {cleanError && <p className="error small">{cleanError}</p>}
       {clean && (
-        <div className="nr-compare" role="radiogroup" aria-label="Version to keep">
-          {row('original', 'Original')}
-          {row('clean', 'Noise removed')}
+        <div className="nr-compare" role="radiogroup" aria-label={tr('Version to keep')}>
+          {row('original', tr('Original'))}
+          {row('clean', tr('Noise removed'))}
         </div>)}
       <div className="row end pk-btns">
-        <span className="muted small grow">Drag the handles to cut the beginning or the end. Only the yellow part is kept{clean ? `, from the ${use === 'clean' ? 'noise-removed' : 'original'} version` : ''}.</span>
-        <button onClick={() => finish(null)}>Discard take</button>
-        <button className="primary" disabled={cleaning} onClick={() => finish({ fromMs: from, toMs: to, ...(use === 'clean' && clean ? { take: clean } : {}) })}>Save take</button>
+        <span className="muted small grow">{tr('Drag the handles to cut the beginning or the end. Only the yellow part is kept{0}.', clean ? tr(', from the {0} version', use === 'clean' ? tr('noise-removed') : tr('original')) : '')}</span>
+        <button onClick={() => finish(null)}>{tr('Discard take')}</button>
+        <button className="primary" disabled={cleaning} onClick={() => finish({ fromMs: from, toMs: to, ...(use === 'clean' && clean ? { take: clean } : {}) })}>{tr('Save take')}</button>
       </div>
     </Dialog>
   );

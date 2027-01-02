@@ -1,4 +1,5 @@
 // Balance audio: levels the chosen takes of a scene or of some lanes to a loudness per cue type (see levels.ts, planBalance).
+import { tr, trx } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog, useLocalState } from './ui.tsx';
 import type { SegmentContent } from './types.ts';
@@ -17,17 +18,17 @@ export type BalanceAutomate = (cueIds: string[]) => Promise<{ takes: number; ski
 
 /** What is wrong with a take after balancing, in a line. */
 function problem(c: BalanceShort): string {
-  if (c.why === 'clip') return `its peaks pass the −1 dBFS ceiling by ${c.overDb.toFixed(1)} dB`;
-  return `reaches ${c.reachedLufs} of ${c.targetLufs} LUFS, held back by the Level slider's ${c.why === 'boost' ? '+30 dB' : '−24 dB'} limit`;
+  if (c.why === 'clip') return tr('its peaks pass the −1 dBFS ceiling by {0} dB', c.overDb.toFixed(1));
+  return tr("reaches {0} of {1} LUFS, held back by the Level slider's {2} limit", c.reachedLufs, c.targetLufs, c.why === 'boost' ? '+30 dB' : '−24 dB');
 }
 export interface BalanceTargets { speech: number; sfx: number; music: number }
 
 export const BALANCE_DEFAULTS: BalanceTargets = { speech: -18, sfx: -22, music: -26 };
 const MIN = -40, MAX = -6;
 const ROWS: { key: keyof BalanceTargets; name: string; hint: string }[] = [
-  { key: 'speech', name: 'Speech', hint: 'Narrator and characters' },
-  { key: 'sfx', name: 'Sound effects', hint: 'Usually a little under the speech' },
-  { key: 'music', name: 'Music', hint: 'Under the speech; the absorber (compression) lowers it further where others play' },
+  { key: 'speech', name: tr('Speech'), hint: tr('Narrator and characters') },
+  { key: 'sfx', name: tr('Sound effects'), hint: tr('Usually a little under the speech') },
+  { key: 'music', name: tr('Music'), hint: tr('Under the speech; the absorber (compression) lowers it further where others play') },
 ];
 
 /** m:ss.t */
@@ -65,7 +66,7 @@ function Wave({ c }: { c: BalanceShort }) {
     body = (<>
       {h.map((v, i) => { const bar = v === 0 ? BAR : Math.max(BAR + 1, (v / top) * full); return (
         <rect key={i} className={red[i] ? 'red' : ''} x={i * (BAR + GAP)} y={(WAVE_H - bar) / 2} width={BAR} height={bar} rx={BAR / 2}>
-          <title>{clock(Math.max(0, when[i]!))}{Number.isFinite(level[i]!) && h[i]! > 0 ? ` · peak ${level[i]!.toFixed(1)} dBFS` : ' · pause'}</title>
+          <title>{clock(Math.max(0, when[i]!))}{Number.isFinite(level[i]!) && h[i]! > 0 ? ` ${tr('· peak {0} dBFS', level[i]!.toFixed(1))}` : ` ${tr('· pause')}`}</title>
         </rect>); })}
     </>);
   }
@@ -105,52 +106,52 @@ export function BalanceDialog({ scope, run, automate, onClose }: { scope: string
   if (done) {
     const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
     return (
-      <Dialog title="Balance audio" onClose={onClose} wide>
-        <p>{done.changed === 0 ? 'Nothing needed to change.' : `${done.changed} take${done.changed === 1 ? '' : 's'} levelled.`}</p>
+      <Dialog title={tr('Balance audio')} onClose={onClose} wide>
+        <p>{done.changed === 0 ? tr('Nothing needed to change.') : (done.changed === 1 ? tr('{0} take levelled.', done.changed) : tr('{0} takes levelled.', done.changed))}</p>
         {done.short.length > 0 && (<>
-          <p className="muted small">{done.limited} take{done.limited === 1 ? ' needs' : 's need'} attention; the red bars pass the −1 dBFS ceiling at this level:</p>
+          <p className="muted small">{(done.limited === 1 ? tr('{0} take needs attention; the red bars pass the −1 dBFS ceiling at this level:', done.limited) : tr('{0} takes need attention; the red bars pass the −1 dBFS ceiling at this level:', done.limited))}</p>
           <ul className="bal-short">
             {done.short.map((c) => (
               <li key={c.cueId}>
-                <input type="checkbox" checked={picked.has(c.cueId)} onChange={() => toggle(c.cueId)} aria-label="Select this cue" />
+                <input type="checkbox" checked={picked.has(c.cueId)} onChange={() => toggle(c.cueId)} aria-label={tr('Select this cue')} />
                 <div className="bal-cue">
-                  <div><b>{c.laneTitle}</b> · scene {c.scenePosition}{c.text ? <> · <span className="bal-text">{c.text}</span></> : null}</div>
+                  <div>{trx('{0} · scene {1}', <b>{c.laneTitle}</b>, c.scenePosition)}{c.text ? <> · <span className="bal-text">{c.text}</span></> : null}</div>
                   <Wave c={c} />
                   <div className="muted small">{problem(c)}</div>
                 </div>
               </li>))}
           </ul>
-          {done.limited > done.short.length && <p className="muted small">…and {done.limited - done.short.length} more.</p>}
-          <label className="bal-lift"><input type="checkbox" checked={lift} onChange={(e) => setLift(e.target.checked)} /><span>Automate the level at every point where the sound crosses the ceiling, for the selected cues (lowers the peaks and what is around them so they do not clip)</span></label>
-          {failed && <p className="error small">Automate failed: {failed}</p>}
+          {done.limited > done.short.length && <p className="muted small">{tr('…and {0} more.', done.limited - done.short.length)}</p>}
+          <label className="bal-lift"><input type="checkbox" checked={lift} onChange={(e) => setLift(e.target.checked)} /><span>{tr('Automate the level at every point where the sound crosses the ceiling, for the selected cues (lowers the peaks and what is around them so they do not clip)')}</span></label>
+          {failed && <p className="error small">{tr('Automate failed: {0}', failed)}</p>}
           {notDone && (
             <div className="muted small">
-              <p>{automated} take{automated === 1 ? '' : 's'} lowered. Not changed:</p>
-              <ul>{notDone.map((n) => { const c = done.short.find((q) => q.cueId === n.cueId); return <li key={n.cueId}>{c ? `${c.laneTitle} · scene ${c.scenePosition}` : 'A cue'}: {n.why === 'under' ? 'no peak passes the ceiling with its current envelope, so it was left as it is' : 'its waveform is not ready yet'}.</li>; })}</ul>
+              <p>{(automated === 1 ? tr('{0} take lowered. Not changed:', automated) : tr('{0} takes lowered. Not changed:', automated))}</p>
+              <ul>{notDone.map((n) => { const c = done.short.find((q) => q.cueId === n.cueId); return <li key={n.cueId}>{c ? tr('{0} · scene {1}', c.laneTitle, c.scenePosition) : tr('A cue')}: {n.why === 'under' ? tr('no peak passes the ceiling with its current envelope, so it was left as it is') : tr('its waveform is not ready yet')}.</li>; })}</ul>
             </div>)}
         </>)}
-        {done.unmeasured > 0 && <p className="muted small">{done.unmeasured} take{done.unmeasured === 1 ? ' has' : 's have'} no measurable loudness yet (still processing, silent or too short) and were left as they are.</p>}
+        {done.unmeasured > 0 && <p className="muted small">{(done.unmeasured === 1 ? tr('{0} take has no measurable loudness yet (still processing, silent or too short) and were left as they are.', done.unmeasured) : tr('{0} takes have no measurable loudness yet (still processing, silent or too short) and were left as they are.', done.unmeasured))}</p>}
         <div className="row end">
-          {done.short.length > 0 && <button disabled={busy || !lift || picked.size === 0} onClick={() => void runAutomate()}>{busy ? 'Automating…' : 'Automate'}</button>}
-          <button className="primary" autoFocus onClick={onClose}>Close</button>
+          {done.short.length > 0 && <button disabled={busy || !lift || picked.size === 0} onClick={() => void runAutomate()}>{busy ? tr('Automating…') : tr('Automate')}</button>}
+          <button className="primary" autoFocus onClick={onClose}>{tr('Close')}</button>
         </div>
       </Dialog>
     );
   }
   return (
-    <Dialog title="Balance audio" onClose={onClose}>
-      <p className="muted small">{scope}. Sets each chosen take's level so that its average loudness (silences left out) reaches the target (LUFS). Peaks that then pass the ceiling are listed, and can be lowered by automation. Levels set by hand are replaced; muted cues are skipped.</p>
+    <Dialog title={tr('Balance audio')} onClose={onClose}>
+      <p className="muted small">{tr("{0}. Sets each chosen take's level so that its average loudness (silences left out) reaches the target (LUFS). Peaks that then pass the ceiling are listed, and can be lowered by automation. Levels set by hand are replaced; muted cues are skipped.", scope)}</p>
       {ROWS.map((r) => (
         <label key={r.key} className="as-row bal" title={r.hint}>
           <span className="as-name">{r.name}</span>
-          <input type="text" inputMode="text" autoComplete="off" value={text[r.key]} aria-label={`${r.name} target in LUFS`} aria-invalid={!ok(r.key)}
+          <input type="text" inputMode="text" autoComplete="off" value={text[r.key]} aria-label={tr('{0} target in LUFS', r.name)} aria-invalid={!ok(r.key)}
             onChange={(e) => setText({ ...text, [r.key]: e.target.value })} />
-          <span className="muted small">LUFS</span>
+          <span className="muted small">{tr('LUFS')}</span>
         </label>
       ))}
       <div className="row end">
-        <button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={!valid || busy} onClick={() => void apply()}>{busy ? 'Balancing…' : 'Balance'}</button>
+        <button onClick={onClose}>{tr('Cancel')}</button>
+        <button className="primary" disabled={!valid || busy} onClick={() => void apply()}>{busy ? tr('Balancing…') : tr('Balance')}</button>
       </div>
     </Dialog>
   );

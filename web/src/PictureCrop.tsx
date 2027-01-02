@@ -1,4 +1,5 @@
 // Chooses the part of an image that becomes the round profile picture. The crop is made here, so only a small square reaches the server.
+import { tr } from './i18n.ts';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { uploadFile } from './api.ts';
 import type { Me } from './types.ts';
@@ -40,27 +41,27 @@ export function PictureCropDialog({ file, onSaved, onClose }: { file: File; onSa
     try {
       const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
       canvas.width = canvas.height = OUT;
-      if (!ctx) throw new Error('This browser cannot crop pictures.');
+      if (!ctx) throw new Error(tr('This browser cannot crop pictures.'));
       const k = OUT / STAGE, w = size.w * fit * view.zoom, h = size.h * fit * view.zoom;
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, OUT, OUT); // JPEG has no transparency
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img.current, (STAGE / 2 + view.x - w / 2) * k, (STAGE / 2 + view.y - h / 2) * k, w * k, h * k);
       const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', .9));
-      if (!blob) throw new Error('The picture could not be cropped.');
+      if (!blob) throw new Error(tr('The picture could not be cropped.'));
       onSaved(await uploadFile<Me>('PUT', '/api/me/picture', blob));
     } catch (e) { setError(errorText(e)); setBusy(false); }
   };
   return (
-    <Dialog title="Profile picture" onClose={onClose}>
-      <p className="muted small">Drag the picture to move it. The circle is what others see.</p>
-      <div className="face-stage" style={{ width: STAGE, height: STAGE }} tabIndex={0} role="group" aria-label="Move the picture with the arrow keys"
+    <Dialog title={tr('Profile picture')} onClose={onClose}>
+      <p className="muted small">{tr('Drag the picture to move it. The circle is what others see.')}</p>
+      <div className="face-stage" style={{ width: STAGE, height: STAGE }} tabIndex={0} role="group" aria-label={tr('Move the picture with the arrow keys')}
         onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onKeyDown={keys}>
         {url && <img ref={img} src={url} alt="" draggable={false} style={size ? { width: size.w * fit * view.zoom, height: size.h * fit * view.zoom, transform: `translate(calc(-50% + ${view.x}px), calc(-50% + ${view.y}px))` } : { visibility: 'hidden' }}
           onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} onError={() => setUnreadable(true)} />}
       </div>
-      <label>Zoom<input type="range" min={1} max={MAX_ZOOM} step={.01} value={view.zoom} disabled={!size} onChange={(e) => zoomTo(Number(e.target.value))} /></label>
-      <Message text={unreadable ? 'This file could not be read as a picture.' : ''} onClose={onClose} />
+      <label>{tr('Zoom')}<input type="range" min={1} max={MAX_ZOOM} step={.01} value={view.zoom} disabled={!size} onChange={(e) => zoomTo(Number(e.target.value))} /></label>
+      <Message text={unreadable ? tr('This file could not be read as a picture.') : ''} onClose={onClose} />
       <Message text={error} onClose={() => setError('')} />
-      <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={busy || !size} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button></div>
+      <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button><button type="button" className="primary" disabled={busy || !size} onClick={() => void save()}>{busy ? tr('Saving…') : tr('Save')}</button></div>
     </Dialog>);
 }

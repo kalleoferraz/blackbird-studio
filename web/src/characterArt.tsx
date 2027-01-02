@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { createContext, useContext } from 'react';
 import { assetUrl } from './api.ts';
 import type { Character } from './types.ts';
@@ -33,7 +34,7 @@ export function CueFace({ character, colour, onOpen }: { character: Character; c
   return (
     <>
       <span className={'cue-tail' + (onOpen ? ' open' : '')} style={{ background: colour }} aria-hidden onClick={onOpen && ((e) => { e.stopPropagation(); onOpen(); })} />
-      <span className={'cue-face avatar' + (onOpen ? ' open' : '')} style={{ borderColor: colour }} title={onOpen ? `Open ${character.name}` : character.name} aria-hidden={onOpen ? undefined : true}
+      <span className={'cue-face avatar' + (onOpen ? ' open' : '')} style={{ borderColor: colour }} title={onOpen ? tr('Open {0}', character.name) : character.name} aria-hidden={onOpen ? undefined : true}
         role={onOpen ? 'button' : undefined} onClick={onOpen && ((e) => { e.stopPropagation(); onOpen(); })}>
         {character.pictureAssetId
           ? <img src={assetUrl(character.pictureAssetId, true)} alt="" />

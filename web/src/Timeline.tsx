@@ -2,6 +2,7 @@
 // a playhead that follows playback, click to seek, drag to move a cue and drag its right edge to resize it.
 // After resizing a speech cue the author is asked whether the later cues move with it (ripple) or stay where they are;
 // sound effects and music never ripple: they only stop where the next cue of their lane begins.
+import { sceneTitle, tr } from './i18n.ts';
 import { useNotes } from './notesContext.tsx';
 import { createPortal } from 'react-dom';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, useContext } from 'react';
@@ -105,9 +106,9 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         setAnalysis(a);
         if (justOn.current) { // the switch was just turned on: say so when nothing was found
           justOn.current = false;
-          if (r.length === 0) { setClipNote('No region found: the lanes together stay out of the red zone.'); window.setTimeout(() => setClipNote(null), 3500); }
+          if (r.length === 0) { setClipNote(tr('No region found: the lanes together stay out of the red zone.')); window.setTimeout(() => setClipNote(null), 3500); }
         }
-      }).catch(() => { if (alive && justOn.current) { justOn.current = false; setClipNote('The mix could not be measured.'); window.setTimeout(() => setClipNote(null), 3500); } });
+      }).catch(() => { if (alive && justOn.current) { justOn.current = false; setClipNote(tr('The mix could not be measured.')); window.setTimeout(() => setClipNote(null), 3500); } });
     }, justOn.current ? 0 : 500);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [showClips, scene, heard]);
@@ -194,12 +195,12 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         } else {
           const pos = store?.pos, sc = keyState.current.content.scenes.find((s) => s.cues.some((q) => q.id === cue.id));
           const t = pos && sc && store?.currentSceneId() === sc.id ? pos.ms - cue.startMs : -1;
-          if (t < 0 || t > cue.lengthMs) { onError('Move the playhead into the cue to add a level point there.'); return; }
+          if (t < 0 || t > cue.lengthMs) { onError(tr('Move the playhead into the cue to add a level point there.')); return; }
           const pts: [number, number][] = [...(clip.volumePoints ?? [])];
           const near = pts.findIndex(([ms]) => Math.abs(ms - t) <= 100);
           const v = Math.max(VOLUME_MIN_DB, Math.min(VOLUME_MAX_DB, Math.round((envelopeValue(pts, t, 'level') + step) * 2) / 2));
           if (near >= 0) pts[near] = [pts[near]![0], v];
-          else if (pts.length >= MAX_VOLUME_POINTS) { onError(`An envelope has at most ${MAX_VOLUME_POINTS} points.`); return; }
+          else if (pts.length >= MAX_VOLUME_POINTS) { onError(tr('An envelope has at most {0} points.', MAX_VOLUME_POINTS)); return; }
           else pts.push([Math.round(t), v]);
           body = { volumePoints: pts.sort((a, b) => a[0] - b[0]) };
         }
@@ -262,8 +263,8 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 
   deleteRef.current = deleteCues;
 
-  const generic = `Scene ${scene.position}`;
-  const sceneTitle = scene.label && scene.label !== generic ? `${generic} · ${scene.label}` : generic;
+  const generic = tr('Scene {0}', scene.position);
+  const own = sceneTitle(scene.label, scene.position), heading = own === generic ? generic : `${generic} · ${own}`;
   const extentMs = Math.max(scene.lengthMs + 5000, 15000);
   const fit = (vw / extentMs) * 1000;
   const pps = zoom ?? fit;
@@ -502,7 +503,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
         if (pts) content2 = await api<SegmentContent>('PATCH', `/api/clips/${clip.id}`, { volumePoints: pts }, together);
       }
       if (content2) onContent(content2);
-      return content2 ? null : 'Nothing could be lowered: the selected lanes have no take there.';
+      return content2 ? null : tr('Nothing could be lowered: the selected lanes have no take there.');
     } catch (e) { return errorText(e); }
   };
   const [balance, setBalance] = useState<null | { laneIds: string[] | null; scope: string }>(null);
@@ -821,7 +822,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const no = () => { wrongSound(); return true; };
     if (key === 'b') {
       if (!staff || readOnly || !scene.cues.length) return no();
-      setBalance(on ? { laneIds: [on.id], scope: `Lane ${on.title}, in the whole segment` } : { laneIds: null, scope: 'All lanes of this segment' });
+      setBalance(on ? { laneIds: [on.id], scope: tr('Lane {0}, in the whole segment', on.title) } : { laneIds: null, scope: tr('All lanes of this segment') });
       dialog();
     } else if (key === 'c') {
       if (!staff || readOnly || !lane || !laneGains(content, lane.id).length) return no();
@@ -941,19 +942,19 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
 
   return (
     <section className="timeline" tabIndex={-1} ref={sectionRef} style={{ height }} data-testid="timeline" onPointerDownCapture={() => setLaneOn(null)} onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { over.current = false; }}>
-      <div className="tl-divider" onPointerDown={startResize} title="Drag to resize" />
+      <div className="tl-divider" onPointerDown={startResize} title={tr('Drag to resize')} />
       <div className="tl-head">
-        {staff && <MenuButton className="tl-export" items={exportItems(sceneExport.ask, noAudio)} title="Export this scene"><ExportIcon /></MenuButton>}
+        {staff && <MenuButton className="tl-export" items={exportItems(sceneExport.ask, noAudio)} title={tr('Export this scene')}><ExportIcon /></MenuButton>}
         {sceneExport.dialogs}
-        <b>Timeline</b>
-        <span className="muted">{sceneTitle} · {clock(scene.lengthMs)}</span>
+        <b>{tr('Timeline')}</b>
+        <span className="muted">{heading} · {clock(scene.lengthMs)}</span>
         <span className="grow" />
         <button className="tl-rec" disabled={!canRecord || !online} data-testid="timeline-record" onClick={() => target && nav?.record(target.id, true)}
-          title={!online ? NEEDS_ONLINE : canRecord ? 'Record a take for the selected cue (R)' : 'Select a speech cue to record it'}><i />Record</button>
-        <button className="tl-zoom" onClick={() => zoomBy(1 / 1.5)} title="Zoom out">−</button>
-        <button className="tl-zoom" onClick={() => zoomBy(1.5)} title="Zoom in">+</button>
-        <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title="Fit the scene (Ctrl/Cmd+0)">Fit</button>
-        {readOnly ? <span className="muted small">View only</span> : (
+          title={!online ? NEEDS_ONLINE : canRecord ? tr('Record a take for the selected cue (R)') : tr('Select a speech cue to record it')}><i />{tr('Record')}</button>
+        <button className="tl-zoom" onClick={() => zoomBy(1 / 1.5)} title={tr('Zoom out')}>−</button>
+        <button className="tl-zoom" onClick={() => zoomBy(1.5)} title={tr('Zoom in')}>+</button>
+        <button className="tl-zoom wide" onClick={() => setZoom(null)} disabled={zoom === null} title={tr('Fit the scene (Ctrl/Cmd+0)')}>{tr('Fit')}</button>
+        {readOnly ? <span className="muted small">{tr('View only')}</span> : (
           <TimelineHelp />)}
       </div>
       <div className="tl-main">
@@ -962,19 +963,19 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
           <div className="tl-labels" style={{ width: labelW }}>
             <div className="tl-corner" style={{ height: RULER_H }}>
               {staff && <button type="button" className="tl-bal-btn" data-testid="balance-all" disabled={readOnly || !scene.cues.length}
-                title="Balance audio of all lanes" aria-label="Balance audio of all lanes" onClick={() => setBalance({ laneIds: null, scope: 'All lanes of this segment' })}><BalanceIcon /><span>Balance audio…</span></button>}
+                title={tr('Balance audio of all lanes')} aria-label={tr('Balance audio of all lanes')} onClick={() => setBalance({ laneIds: null, scope: tr('All lanes of this segment') })}><BalanceIcon /><span>{tr('Balance audio…')}</span></button>}
             </div>
             {lanes.map((l, i) => {
               const ms = <LaneMuteSolo lane={l} readOnly={readOnly} run={(body) => void runOnCue('PATCH', `/api/lanes/${l.id}`, body)} />;
               return <div key={l.id} className={'tl-label' + (sung.has(l.id) ? ' sung' : '') + (silent.has(l.id) ? ' silent' : '') + (l.id === laneOn ? ' on' : '')} style={{ height: laneH[i], '--lyrics': `${lyricsH(l.id)}px` } as React.CSSProperties} title={l.title}>
-                {staff && <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => runOnCue(m, u, b)} ask={levelAsk?.laneId === l.id ? levelAsk.n : 0} onEscape={() => sectionRef.current?.focus({ preventScroll: true })} onBalance={() => setBalance({ laneIds: [l.id], scope: `Lane ${l.title}, in the whole segment` })} onDuck={() => setDucking(l)} />}
+                {staff && <LaneLevel lane={l} content={content} readOnly={readOnly} run={(m, u, b) => runOnCue(m, u, b)} ask={levelAsk?.laneId === l.id ? levelAsk.n : 0} onEscape={() => sectionRef.current?.focus({ preventScroll: true })} onBalance={() => setBalance({ laneIds: [l.id], scope: tr('Lane {0}, in the whole segment', l.title) })} onDuck={() => setDucking(l)} />}
                 <i style={{ background: laneColour(l.colour) }} /><span className="tl-label-title">{l.title}</span>
-                {sung.has(l.id) && <span className={'tl-label-lyrics' + (staff ? ' after-level' : '')}>Lyrics</span>}
+                {sung.has(l.id) && <span className={'tl-label-lyrics' + (staff ? ' after-level' : '')}>{tr('Lyrics')}</span>}
                 {(!readOnly || l.muted || l.solo) && ms}
-                {editCue?.laneId === l.id && <div className="tl-lane-grip" onPointerDown={startLaneResize} onDoubleClick={() => setEditH(0)} title="Drag to make the lane taller or shorter for editing the automation (double-click: the standard height)"><i /></div>}
+                {editCue?.laneId === l.id && <div className="tl-lane-grip" onPointerDown={startLaneResize} onDoubleClick={() => setEditH(0)} title={tr('Drag to make the lane taller or shorter for editing the automation (double-click: the standard height)')}><i /></div>}
               </div>;
             })}
-            <div className="tl-label-grip" onPointerDown={startLabelResize} onDoubleClick={() => setLabelPref(0)} title="Drag to resize (double-click: fit the longest name)" />
+            <div className="tl-label-grip" onPointerDown={startLabelResize} onDoubleClick={() => setLabelPref(0)} title={tr('Drag to resize (double-click: fit the longest name)')} />
           </div>
           <div className="tl-canvas" ref={canvasRef} style={{ width, height: Math.max(totalH, RULER_H + LANE_H) }}
             onPointerDown={onCanvasDown}>
@@ -982,13 +983,13 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               {ticks.map((t) => <span key={t} style={{ left: x(t) }}>{clock(t)}</span>)}
               {!readOnly && clipping.map((r) => (
                 <button key={'fix' + r.startMs} type="button" className="tl-clip-fix" style={{ left: x((r.startMs + r.endMs) / 2) - 9 }}
-                  title="Compress lanes to avoid signal clipping" aria-label="Compress lanes to avoid signal clipping" onPointerDown={(e) => e.stopPropagation()} onClick={() => setCompressing(r)}>
+                  title={tr('Compress lanes to avoid signal clipping')} aria-label={tr('Compress lanes to avoid signal clipping')} onPointerDown={(e) => e.stopPropagation()} onClick={() => setCompressing(r)}>
                   <svg viewBox="0 0 24 14" width="12" height="7" aria-hidden="true"><path d="M1 7h3l2-4 3 8 3-10 3 12 2-6h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 </button>))}
             </div>
             <div className="tl-grid" style={{ top: RULER_H, '--s': `${pps}px`, '--t': `${pps * 10}px`, '--sec': pps >= 6 ? 1 : 0 } as React.CSSProperties} />
             {lanes.map((l, i) => <div key={l.id} className={'tl-lane' + (silent.has(l.id) ? ' silent' : '') + (l.id === laneOn ? ' on' : '')} style={{ top: laneTop[i], height: laneH[i] }} />)}
-            {clipping.map((r) => <div key={r.startMs} className="tl-clip-region" title="The lanes together may reach the red zone here" style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)), top: RULER_H, bottom: 0 }} />)}
+            {clipping.map((r) => <div key={r.startMs} className="tl-clip-region" title={tr('The lanes together may reach the red zone here')} style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)), top: RULER_H, bottom: 0 }} />)}
             {scene.cues.map((c) => {
               const li = lanes.findIndex((l) => l.id === c.laneId);
               if (li < 0) return null;
@@ -1006,7 +1007,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               if (li < 0 || !k) return null;
               return (
                 <AudioPanel onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                  <div className="tl-ap-head"><b>Audio settings</b><span className="tl-ap-right"><button className="tl-ap-done" onClick={endEdit}>Done</button>
+                  <div className="tl-ap-head"><b>{tr('Audio settings')}</b><span className="tl-ap-right"><button className="tl-ap-done" onClick={endEdit}>{tr('Done')}</button>
                     <AudioHelp /></span></div>
                   <AudioSliders clip={k} run={(m, u, b) => void runOnCue(m, u, b)} env={audioEdit!.kind} onEnv={(kind) => onAudioEdit({ cueId: editCue.id, kind })} />
                 </AudioPanel>);
@@ -1016,17 +1017,17 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
               return li < 0 ? null : (
                 // Only the handle at the top takes clicks: the line itself lets them through to the envelope, since the first click of a
                 // double click (which adds a point) puts the playhead, and so this line, right under the pointer.
-                <button key={'cut' + c.id} type="button" className="tl-cut split" aria-label="Split cue here" style={{ left: x(headMs), top: laneTop[li]! + 3, height: mainH[li]! - 6 }}
+                <button key={'cut' + c.id} type="button" className="tl-cut split" aria-label={tr('Split cue here')} style={{ left: x(headMs), top: laneTop[li]! + 3, height: mainH[li]! - 6 }}
                   onPointerDown={(e) => e.stopPropagation()} onClick={() => void runOnCue('POST', `/api/cues/${c.id}/split`, splitBody(headMs - c.startMs))}>
-                  <span className="tl-cut-grip" aria-hidden="true" /><span className="tl-cut-tag"><SplitIcon />Split cue here</span></button>);
+                  <span className="tl-cut-grip" aria-hidden="true" /><span className="tl-cut-tag"><SplitIcon />{tr('Split cue here')}</span></button>);
             })}
             {mergeable.map(([a, b]) => {
               const li = lanes.findIndex((l) => l.id === a.laneId);
               return li < 0 ? null : (
-                <button key={'merge' + a.id} type="button" className={'tl-cut merge' + (seam?.aId === a.id ? ' moving' : '')} aria-label="Merge cues (drag to move the cut)"
+                <button key={'merge' + a.id} type="button" className={'tl-cut merge' + (seam?.aId === a.id ? ' moving' : '')} aria-label={tr('Merge cues (drag to move the cut)')}
                   style={{ left: x(b.startMs + (seam?.aId === a.id ? seam.delta : 0)), top: laneTop[li]! + 3, height: mainH[li]! - 6 }}
                   onPointerDown={seamDown(a, b)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void runOnCue('POST', `/api/cues/${a.id}/merge-next`); } }}>
-                  <span className="tl-merge-mark"><MergeIcon /></span><span className="tl-cut-tag"><MergeIcon />Merge cues · drag to move the cut</span></button>);
+                  <span className="tl-merge-mark"><MergeIcon /></span><span className="tl-cut-tag"><MergeIcon />{tr('Merge cues · drag to move the cut')}</span></button>);
             })}
             {snap !== null && <div className="tl-snap" style={{ left: x(snap), top: RULER_H, bottom: 0 }} />}
             {band && <div className="tl-band" style={{ left: Math.min(band.x0, band.x1), top: Math.min(band.y0, band.y1), width: Math.abs(band.x1 - band.x0), height: Math.abs(band.y1 - band.y0) }} />}
@@ -1042,7 +1043,7 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
           chooseAudio: () => setPicking({ cue: menu.cue, colour: menu.colour }), generate: (p) => setGenerating({ cue: menu.cue, preset: p }), voice, removeAudio: (clipId) => setRemoving(clipId ? { ...menu.cue, clipId } : menu.cue), edit: (kind) => onAudioEdit({ cueId: menu.cue.id, kind }) })} />}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
-      {askTranscribe && capture && <Confirm title="Transcribe audio" confirmLabel="Transcribe" message="Transcribe the speech in the uploaded audio into the cue’s text?"
+      {askTranscribe && capture && <Confirm title={tr('Transcribe audio')} confirmLabel={tr('Transcribe')} message={tr('Transcribe the speech in the uploaded audio into the cue’s text?')}
         onConfirm={() => { capture.transcribe(askTranscribe); }} onClose={() => setAskTranscribe(null)} />}
       {deleting && <RemoveCuesDialog n={deleting.length} cueId={deleting.length === 1 ? deleting[0] : undefined} onRemove={(forever) => deleteCues(deleting, forever)} onClose={() => setDeleting(null)} />}
       {compressing && analysis && <CompressRegionDialog region={compressing} analysis={analysis} lanes={content.lanes} onClose={() => setCompressing(null)} onApply={applyCompression} />}
@@ -1051,22 +1052,22 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
       {generating && <GenerateDialog cue={content.scenes.flatMap((sc) => sc.cues).find((q) => q.id === generating.cue.id) ?? generating.cue} characters={characters} preset={generating.preset} onContent={onContent} onClose={() => setGenerating(null)} />}
       {ask && (
         <div className="tl-ask" role="dialog" style={{ left: Math.max(8, Math.min(window.innerWidth - 330, ask.x - 150)), bottom: window.innerHeight - ask.y + 14 }}>
-          <div>Shift {shifting === 0 ? 'no later cues' : `the ${shifting} later cue${shifting === 1 ? '' : 's'}`} with it?</div>
+          <div>{tr('Shift {0} with it?', shifting === 0 ? tr('no later cues') : (shifting === 1 ? tr('the {0} later cue', shifting) : tr('the {0} later cues', shifting)))}</div>
           {ask.lanes.length > 0 && (
             <div className="tl-ask-lanes">
               {ask.lanes.map((l) => (
                 <label key={l.id}>
                   <input type="checkbox" checked={!ask.off.includes(l.id)} onChange={(e) => { const on = e.target.checked; setAsk((a) => a && { ...a, off: on ? a.off.filter((i) => i !== l.id) : [...a.off, l.id] }); }} />
-                  <i style={{ background: l.colour }} /><span>{l.title}</span><small className="muted">{l.n} cue{l.n === 1 ? '' : 's'}</small>
+                  <i style={{ background: l.colour }} /><span>{l.title}</span><small className="muted">{(l.n === 1 ? tr('{0} cue', l.n) : tr('{0} cues', l.n))}</small>
                 </label>
               ))}
             </div>
           )}
-          {ask.clamped && <div className="muted small">If the cues on its own lane stay, this cue stops where the next one begins.</div>}
+          {ask.clamped && <div className="muted small">{tr('If the cues on its own lane stay, this cue stops where the next one begins.')}</div>}
           <div className="row">
-            <button className="primary" autoFocus disabled={shifting === 0} onClick={() => void answer('ripple')}>Shift them</button>
-            <button onClick={() => void answer('trim')}>Keep them in place</button>
-            <button className="tl-ask-x" onClick={() => void answer(null)}>Cancel</button>
+            <button className="primary" autoFocus disabled={shifting === 0} onClick={() => void answer('ripple')}>{tr('Shift them')}</button>
+            <button onClick={() => void answer('trim')}>{tr('Keep them in place')}</button>
+            <button className="tl-ask-x" onClick={() => void answer(null)}>{tr('Cancel')}</button>
           </div>
         </div>
       )}
@@ -1124,7 +1125,7 @@ export const medianOf = (values: number[]): number | null => {
 export const laneGains = (content: SegmentContent, laneId: string): number[] => content.scenes.flatMap((s) => s.cues)
   .filter((c) => c.laneId === laneId && c.clipId).map((c) => c.clips.find((k) => k.id === c.clipId)?.gainDb).filter((g): g is number => g !== undefined);
 
-const levelText = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
+const levelText = (v: number) => tr('{0}{1} dB', v > 0 ? '+' : '', v.toFixed(1));
 
 type LaneRun = (method: string, url: string, body?: unknown) => unknown; // a promise when it can be waited for
 /**
@@ -1132,7 +1133,7 @@ type LaneRun = (method: string, url: string, body?: unknown) => unknown; // a pr
  * the level of every take on the lane by the same number of dB, so the lane gets louder or quieter as a whole. Used in the
  * timeline's lane popover and in the phone's lane panel.
  */
-export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: LaneRun; label?: ReactNode }) {
+export function LaneLevelRow({ lane, content, readOnly, run, label = tr('Level') }: { lane: Lane; content: SegmentContent; readOnly: boolean; run: LaneRun; label?: ReactNode }) {
   const median = medianOf(laneGains(content, lane.id));
   const [value, setValue] = useState(median ?? 0);
   // What was asked for, what the server has, and whether a change is on its way: changes go one after another, each from
@@ -1165,8 +1166,8 @@ export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: 
   };
   return (
     <div className="as-row lane">
-      <span className="as-name" title="The middle level of the lane's takes">{label}</span>
-      <Slider min={LEVEL_MIN_DB} max={LEVEL_MAX_DB} step={0.5} value={value} disabled={readOnly || median === null} aria-label={`Level of ${lane.title}`} onKeyDown={step}
+      <span className="as-name" title={tr("The middle level of the lane's takes")}>{label}</span>
+      <Slider min={LEVEL_MIN_DB} max={LEVEL_MAX_DB} step={0.5} value={value} disabled={readOnly || median === null} aria-label={tr('Level of {0}', lane.title)} onKeyDown={step}
         onChange={(e) => setValue(Number(e.target.value))}
         onPointerUp={(e) => void commit(Number(e.currentTarget.value))} onKeyUp={(e) => { if (/^(Home|End|Page)/.test(e.key)) void commit(Number(e.currentTarget.value)); }} />
       <output>{median === null ? '—' : levelText(value)}</output>
@@ -1179,9 +1180,9 @@ export function LaneLevelRow({ lane, content, readOnly, run, label = 'Level' }: 
 function LaneMuteSolo({ lane, readOnly, run }: { lane: Lane; readOnly: boolean; run: (body: { muted?: boolean; solo?: boolean }) => void }) {
   return (
     <span className={'tl-ms' + (lane.muted !== lane.solo ? ' one' : '')}>
-      <button type="button" className={'m' + (lane.muted ? ' on' : '')} disabled={readOnly} aria-pressed={lane.muted} title={lane.muted ? 'Unmute the lane' : 'Mute the lane'}
+      <button type="button" className={'m' + (lane.muted ? ' on' : '')} disabled={readOnly} aria-pressed={lane.muted} title={lane.muted ? tr('Unmute the lane') : tr('Mute the lane')}
         onClick={(e) => { e.stopPropagation(); run({ muted: !lane.muted }); }}>M</button>
-      <button type="button" className={'s' + (lane.solo ? ' on' : '')} disabled={readOnly} aria-pressed={lane.solo} title={lane.solo ? 'Stop the solo' : 'Solo: hear only this lane (and other soloed lanes)'}
+      <button type="button" className={'s' + (lane.solo ? ' on' : '')} disabled={readOnly} aria-pressed={lane.solo} title={lane.solo ? tr('Stop the solo') : tr('Solo: hear only this lane (and other soloed lanes)')}
         onClick={(e) => { e.stopPropagation(); run({ solo: !lane.solo }); }}>S</button>
     </span>);
 }
@@ -1213,17 +1214,17 @@ function LaneLevel({ lane, content, readOnly, run, ask, onEscape, onBalance, onD
   return (
     <>
       <button type="button" ref={opener} className={'tl-lane-level' + (at ? ' on' : '')} disabled={none} data-testid="lane-level"
-        title={none ? 'No takes on this lane yet' : `Lane level: ${levelText(median)} (the middle level of its takes)`} aria-label="Lane level"
+        title={none ? tr('No takes on this lane yet') : tr('Lane level: {0} (the middle level of its takes)', levelText(median))} aria-label={tr('Lane level')}
         onClick={() => { if (at) setAt(null); else open(); }}>
         <LaneLevelIcon />
       </button>
       {at && !none && createPortal(
-        <div ref={pop} className="tl-lane-pop" role="dialog" aria-label={`Level of ${lane.title}`}
+        <div ref={pop} className="tl-lane-pop" role="dialog" aria-label={tr('Level of {0}', lane.title)}
           style={{ left: Math.min(at.x, window.innerWidth - 328), top: Math.max(8, at.y) }}>
-          <div className="tl-ap-head"><b>{lane.title}</b><span className="muted small">{gains.length} take{gains.length === 1 ? '' : 's'}</span></div>
+          <div className="tl-ap-head"><b>{lane.title}</b><span className="muted small">{(gains.length === 1 ? tr('{0} take', gains.length) : tr('{0} takes', gains.length))}</span></div>
           <LaneLevelRow lane={lane} content={content} readOnly={readOnly} run={run} />
-          <p className="muted small">{readOnly ? 'View only.' : 'Moves every take on this lane by the same amount.'}</p>
-          {!readOnly && <div className="tl-bal-row"><button type="button" data-testid="lane-balance" onClick={() => { setAt(null); onBalance(); }}>Balance audio</button> <button type="button" data-testid="lane-duck" onClick={() => { setAt(null); onDuck(); }}>Automate Compression</button></div>}
+          <p className="muted small">{readOnly ? tr('View only.') : tr('Moves every take on this lane by the same amount.')}</p>
+          {!readOnly && <div className="tl-bal-row"><button type="button" data-testid="lane-balance" onClick={() => { setAt(null); onBalance(); }}>{tr('Balance audio')}</button> <button type="button" data-testid="lane-duck" onClick={() => { setAt(null); onDuck(); }}>{tr('Automate Compression')}</button></div>}
         </div>, document.body)}
     </>
   );
@@ -1285,9 +1286,9 @@ function CueLevel({ stats, width }: { stats: { median: number; min: number; max:
   const d = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`;
   const wide = width >= 120;
   return (
-    <div className="tl-level" title={`Median ${stats.median.toFixed(1)} dB · quietest ${stats.min.toFixed(1)} dB · loudest ${stats.max.toFixed(1)} dB (peaks, with the level and envelope)`}>
+    <div className="tl-level" title={tr('Median {0} dB · quietest {1} dB · loudest {2} dB (peaks, with the level and envelope)', stats.median.toFixed(1), stats.min.toFixed(1), stats.max.toFixed(1))}>
       {wide && <span className="lo">{d(stats.min - stats.median)}</span>}
-      <b>{d(stats.median).replace('±', '')} dB</b>
+      <b>{tr('{0} dB', d(stats.median).replace('±', ''))}</b>
       {wide && <span className="hi">{d(stats.max - stats.median)}</span>}
     </div>
   );
@@ -1317,12 +1318,12 @@ const CueBlock = memo(function CueBlock({ cue, lane, left, width, lengthMs, top,
   return (
     <div className={'tl-cue' + (now ? ' now' : '') + (sel ? ' sel' : '') + (multi ? ' multi' : '') + (past ? ' past' : '') + (dragging ? ' dragging' : '') + (clip ? '' : ' empty') + (cue.lyrics ? ' lyrics' : '') + (cue.muted ? ' muted' : '') + (silent ? ' silent' : '') + (editing ? ' audio-edit' : '') + (cue.review ? ' review-' + cue.review : '')} data-cue-id={cue.id}
       style={{ left, width, top: top + 3, height: h, '--c': colour } as React.CSSProperties}
-      onPointerDown={editing ? undefined : onMove} onContextMenu={onMenu} title={cue.text || (cue.lyrics ? 'lyrics' : cue.type)}
+      onPointerDown={editing ? undefined : onMove} onContextMenu={onMenu} title={cue.text || (cue.lyrics ? tr('lyrics') : tr(cue.type))}
       onDoubleClick={() => { if (clip && !readOnly && !editing) onEditAudio(); }}>
       {clip && peaks && <Wave peaks={peaks} offsetMs={clip.offsetMs} clipMs={clipMs} lengthMs={lengthMs} width={width} colour={colour} speed={clip.speed} speedPoints={clip.speedPoints} height={h} />}
       {clip && editing && !readOnly ? <EnvelopeEditor key={editing} kind={editing} points={clip[ENVELOPE_KEY[editing]]} lengthMs={lengthMs} width={width} height={h} onChange={onEnvelope} onSeek={(ms) => onSeekIn(ms)} fadeInMs={clip.fadeInMs} fadeOutMs={clip.fadeOutMs} onFade={onFade} />
         : clip && ((Array.isArray(clip.volumePoints) && clip.volumePoints.length > 0) || clip.fadeInMs > 0 || clip.fadeOutMs > 0) && <EnvelopeLine points={Array.isArray(clip.volumePoints) ? clip.volumePoints : []} lengthMs={lengthMs} width={width} height={h} fadeInMs={clip.fadeInMs} fadeOutMs={clip.fadeOutMs} />}
-      <span className="tl-text">{plainMd(cue.text) || (cue.type === 'speech' ? '' : cue.lyrics ? 'lyrics' : cue.type)}</span>
+      <span className="tl-text">{plainMd(cue.text) || (cue.type === 'speech' ? '' : cue.lyrics ? tr('lyrics') : tr(cue.type))}</span>
       {stats && !editing && width >= 56 && <CueLevel stats={stats} width={width} />}
       {!readOnly && <div className="tl-grip" onPointerDown={onResize} />}
     </div>
@@ -1343,7 +1344,7 @@ function envScale(kind: EnvelopeKind, height: number) {
   };
   return { y, value };
 }
-const envText = (kind: EnvelopeKind, v: number) => (kind === 'level' ? `${v > 0 ? '+' : ''}${v.toFixed(1)} dB` : kind === 'pitch' ? `${v > 0 ? '+' : ''}${(v / 100).toFixed(1)} st` : `${v.toFixed(2)}×`);
+const envText = (kind: EnvelopeKind, v: number) => (kind === 'level' ? tr('{0}{1} dB', v > 0 ? '+' : '', v.toFixed(1)) : kind === 'pitch' ? tr('{0}{1} st', v > 0 ? '+' : '', (v / 100).toFixed(1)) : `${v.toFixed(2)}×`);
 
 /**
  * The line of a take's level: its envelope, with the fades drawn as part of it. A fade in starts at silence (the bottom) at the start of the take and reaches
@@ -1467,7 +1468,7 @@ export function EnvelopeEditor({ kind, points, lengthMs, width, height, onChange
             const x0 = side === 'in' ? 0 : width - FADE_W, show = corner === side && !fade;
             return (
               <g key={side} className={'fade-handle' + (show ? ' show' : '')} transform={`translate(${x0},${height - FADE_H})`} onPointerDown={show ? startFade(side) : undefined}>
-                <title>{side === 'in' ? 'Fade in: drag sideways' : 'Fade out: drag sideways'}</title>
+                <title>{side === 'in' ? tr('Fade in: drag sideways') : tr('Fade out: drag sideways')}</title>
                 <rect className="hit" width={FADE_W} height={FADE_H} />
                 <rect className="chip" x={side === 'in' ? 4 : FADE_W - 28} y={FADE_H - 22} width={24} height={18} rx={4} />
                 <path className="glyph" d={side === 'in' ? `M9,${FADE_H - 8} L25,${FADE_H - 18}` : `M${FADE_W - 9},${FADE_H - 8} L${FADE_W - 25},${FADE_H - 18}`} />
@@ -1479,14 +1480,14 @@ export function EnvelopeEditor({ kind, points, lengthMs, width, height, onChange
             const t = side === 'in' ? f : lengthMs - f, cx = px(t), cy = y(lvl(t));
             return (<g key={'fade-' + side} className="fade-node">
               <g onPointerDown={startFade(side)} onDoubleClick={(e) => { e.stopPropagation(); onFade?.(side === 'in' ? { fadeInMs: 0 } : { fadeOutMs: 0 }); }}>
-                <title>{(side === 'in' ? 'Fade in' : 'Fade out') + ': drag sideways, double-click to remove'}</title>
+                <title>{(side === 'in' ? tr('Fade in: drag sideways, double-click to remove') : tr('Fade out: drag sideways, double-click to remove'))}</title>
                 <circle className="hit" cx={cx} cy={cy} r={16} /><circle className="dot" cx={cx} cy={cy} r={5} />
               </g>
-              {fade?.side === side && <text className="env-value" x={Math.max(8, Math.min(width - 8, cx))} y={cy - 12 >= 11 ? cy - 12 : cy + 20} textAnchor={cx < 70 ? 'start' : cx > width - 70 ? 'end' : 'middle'}>{(side === 'in' ? 'Fade in ' : 'Fade out ') + (f / 1000).toFixed(2) + ' s'}</text>}
+              {fade?.side === side && <text className="env-value" x={Math.max(8, Math.min(width - 8, cx))} y={cy - 12 >= 11 ? cy - 12 : cy + 20} textAnchor={cx < 70 ? 'start' : cx > width - 70 ? 'end' : 'middle'}>{(side === 'in' ? `${tr('Fade in')} ` : `${tr('Fade out')} `) + (f / 1000).toFixed(2) + ' s'}</text>}
             </g>);
           })}
           {fade && (fade.side === 'in' ? fin : fout) === 0 && (
-            <text className="env-value" x={fade.side === 'in' ? 8 : width - 8} y={height - 10} textAnchor={fade.side === 'in' ? 'start' : 'end'}>{fade.side === 'in' ? 'Fade in off' : 'Fade out off'}</text>)}
+            <text className="env-value" x={fade.side === 'in' ? 8 : width - 8} y={height - 10} textAnchor={fade.side === 'in' ? 'start' : 'end'}>{fade.side === 'in' ? tr('Fade in off') : tr('Fade out off')}</text>)}
         </>);
       })()}
 

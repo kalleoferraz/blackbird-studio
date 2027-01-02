@@ -1,3 +1,4 @@
+import { sceneTitle, tr, trd } from './i18n.ts';
 import { CueMark, useAi } from './aiThreads.tsx';
 import { REVIEW_LABEL, stronger, type Review } from '../../src/shared/review.ts';
 import { BalanceDialog, BalanceIcon, type BalanceRun } from './BalanceDialog.tsx';
@@ -79,7 +80,7 @@ export function AudioIcon({ muted, shape }: { muted?: boolean; shape?: TakeShape
 const CUE_DRAG = 'application/x-blackbird-cue';
 const dragCue: { id: string | null } = { id: null };
 
-const TYPE_LABEL: Record<CueType, string> = { speech: 'Speech', sfx: 'Sound effect', music: 'Music' };
+const TYPE_LABEL: Record<CueType, string> = { speech: tr('Speech'), sfx: tr('Sound effect'), music: tr('Music') };
 
 /** Opens "Generate audio" for a cue (set by Writing, used by every cue block). */
 const GenerateCtx = createContext<((cue: Cue, preset: GeneratePreset) => void) | null>(null);
@@ -137,7 +138,7 @@ export function Writing({ content, characters, importItems, readOnly, onContent,
     if (!done) { await call('DELETE', `/api/cues/${cueId}?forever=1`); return; }
     if (text.trim()) return;
     if (capture && voice?.enabled && perms.can('ai.generate')) capture.transcribe(cueId);
-    else onError(voice?.enabled ? 'The audio is uploaded; transcribing needs the permission to use AI.' : 'The audio is uploaded; transcription is off (no ElevenLabs key).');
+    else onError(voice?.enabled ? tr('The audio is uploaded; transcribing needs the permission to use AI.') : tr('The audio is uploaded; transcription is off (no ElevenLabs key).'));
   };
   const isMobile = useIsMobile();
   const lastScene = content.scenes[total - 1];
@@ -153,11 +154,11 @@ export function Writing({ content, characters, importItems, readOnly, onContent,
           draft={draft} setDraft={setDraft} startDraft={startDraft} saveDraft={saveDraft} uploadDraft={perms.can('take.add') && online ? uploadDraft : undefined}
           call={call} setConfirm={setConfirm} setPicking={setPicking} setRemoving={setRemoving} onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} hideRemoved={removed.list.length ? { n: removed.list.length, on: !showRemoved, flip: () => setShowRemoved(!showRemoved) } : undefined} removedAt={(after) => gone?.at.get(seg.id)?.get(after)?.map((r) => removedCue(r, seg.id)) ?? null} />
       ))}
-      {!!gone?.lost.length && lastScene && <section className="removed-lost"><p className="small">Removed cues whose scene is gone. Restored, they go to the last scene.</p>{gone.lost.map((r) => removedCue(r, lastScene.id))}</section>}
+      {!!gone?.lost.length && lastScene && <section className="removed-lost"><p className="small">{tr('Removed cues whose scene is gone. Restored, they go to the last scene.')}</p>{gone.lost.map((r) => removedCue(r, lastScene.id))}</section>}
       {!readOnly && <div className="segment-end">
-        <button className="add-scene" onClick={() => void call('POST', `/api/segments/${content.segment.id}/scenes`, {})}>+ Add scene</button>
-        <MenuButton className="import-end" title="Import a scene after the last one" items={importItems(content.segment, 'end')}><ImportIcon /> Import scene</MenuButton>
-        {isMobile && capture && lastScene && !lastScene.hidden && <button className="record-end" disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon /> Record cue</button>}
+        <button className="add-scene" onClick={() => void call('POST', `/api/segments/${content.segment.id}/scenes`, {})}>{tr('+ Add scene')}</button>
+        <MenuButton className="import-end" title={tr('Import a scene after the last one')} items={importItems(content.segment, 'end')}><ImportIcon />{' '}{tr('Import scene')}</MenuButton>
+        {isMobile && capture && lastScene && !lastScene.hidden && <button className="record-end" disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => capture.record(lastScene.id, lastScene.cues[lastScene.cues.length - 1]?.id ?? null)}><MicIcon />{' '}{tr('Record cue')}</button>}
       </div>}
       {picking && <AudioPicker cue={picking.cue} content={content} colour={picking.colour} onContent={onContent} onError={onError} onClose={() => setPicking(null)} />}
       {removing && <RemoveAudioDialog cue={removing} onContent={onContent} onError={onError} onClose={() => setRemoving(null)} />}
@@ -208,22 +209,22 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
     void call('PATCH', `/api/scenes/${seg.id}`, { hidden });
   };
   const menu: MenuItem[] = [
-    { label: seg.label ? 'Edit title' : 'Add title', onClick: () => setEditingTitle(true) },
-    { label: 'Add note…', onClick: () => notes.add({ kind: 'scene', id: seg.id }, `scene “${seg.label || index + 1}”`) },
-    ...(ai.on ? [{ label: 'Start a thread…', disabled: !seg.cues.length || !online, onClick: () => ai.start({ cueIds: seg.cues.map((c) => c.id), ...(seg.hidden ? { hiddenSceneId: seg.id } : {}), about: `scene “${seg.label || index + 1}”` }) } as MenuItem] : []),
+    { label: seg.label ? tr('Edit title') : tr('Add title'), onClick: () => setEditingTitle(true) },
+    { label: tr('Add note…'), onClick: () => notes.add({ kind: 'scene', id: seg.id }, tr('scene “{0}”', seg.label || index + 1)) },
+    ...(ai.on ? [{ label: tr('Start a thread…'), disabled: !seg.cues.length || !online, onClick: () => ai.start({ cueIds: seg.cues.map((c) => c.id), ...(seg.hidden ? { hiddenSceneId: seg.id } : {}), about: tr('scene “{0}”', seg.label || index + 1) }) } as MenuItem] : []),
     // The bars between cues add a scene below; a phone has no bars, and its menu adds one above.
-    ...(isMobile ? [{ label: 'Add scene above', onClick: () => addScene({ beforeSceneId: seg.id }) } as MenuItem] : []),
-    { label: 'Merge with previous', disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
+    ...(isMobile ? [{ label: tr('Add scene above'), onClick: () => addScene({ beforeSceneId: seg.id }) } as MenuItem] : []),
+    { label: tr('Merge with previous'), disabled: index === 0, onClick: () => void call('POST', `/api/scenes/${seg.id}/merge-previous`) },
     // Balancing and exporting a scene: authors and editors only.
     ...(sceneStaff ? ['sep' as const,
-      { label: 'Balance audio', icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: 'offline' }), onClick: () => setBalancing(true) } as MenuItem,
+      { label: tr('Balance audio'), icon: <BalanceIcon />, disabled: !online || !seg.cues.some((c) => c.clipId), ...(online ? {} : { hint: tr('offline') }), onClick: () => setBalancing(true) } as MenuItem,
       exportMenu(sceneExport.ask, !seg.cues.some((c) => c.clipId && !c.muted))] : []),
     'sep',
-    { label: 'Hide scene', checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },
-    ...(hideRemoved ? [{ label: 'Hide removed cues', checked: hideRemoved.on, hint: String(hideRemoved.n), onClick: hideRemoved.flip } as MenuItem] : []),
-    { label: 'Delete scene', danger: true, disabled: total === 1, onClick: () => setConfirm({
-      title: 'Delete scene', label: 'Delete',
-      message: seg.cues.length ? `This scene has ${seg.cues.length} cue${seg.cues.length === 1 ? '' : 's'}. Delete the scene with ${seg.cues.length === 1 ? 'it' : 'them'}?` : 'Delete this empty scene?',
+    { label: tr('Hide scene'), checked: !!seg.hidden, onClick: () => hide(!seg.hidden) },
+    ...(hideRemoved ? [{ label: tr('Hide removed cues'), checked: hideRemoved.on, hint: String(hideRemoved.n), onClick: hideRemoved.flip } as MenuItem] : []),
+    { label: tr('Delete scene'), danger: true, disabled: total === 1, onClick: () => setConfirm({
+      title: tr('Delete scene'), label: tr('Delete'),
+      message: seg.cues.length ? (seg.cues.length === 1 ? tr('This scene has {0} cue. Delete the scene with it?', seg.cues.length) : tr('This scene has {0} cues. Delete the scene with them?', seg.cues.length)) : tr('Delete this empty scene?'),
       run: async () => { await call('DELETE', `/api/scenes/${seg.id}`); } }) },
   ];
   // Dragging a cue onto another: it goes before or after that one (the half the pointer is in), in this or another scene.
@@ -263,24 +264,24 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
         onDragOver={(e) => { if (dragOn(e)) { e.preventDefault(); e.stopPropagation(); setDropAt('start'); } }}
         onDrop={(e) => { if (dragOn(e)) { e.preventDefault(); e.stopPropagation(); dropCue(null); } }}>
         {editingTitle ? (
-          <input className="seg-label" autoFocus placeholder="Scene title" maxLength={100} value={label} onChange={(e) => setLabel(e.target.value)}
+          <input className="seg-label" autoFocus placeholder={tr('Scene title')} maxLength={100} value={label} onChange={(e) => setLabel(e.target.value)}
             onBlur={saveTitle}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
               if (e.key === 'Escape') { setLabel(seg.label ?? ''); setEditingTitle(false); }
             }} />
-        ) : seg.label || seg.hidden ? <span className="seg-label">{seg.label || `Scene ${index + 1}`}</span> : null}
+        ) : seg.label || seg.hidden ? <span className="seg-label">{sceneTitle(seg.label, index + 1)}</span> : null}
         <span className="line" />
         <span className="seg-start">{formatClock(seg.startMs)}</span>
         <span className="seg-length">{formatMinutes(seg.lengthMs)}</span>
-        {!readOnly && <MenuButton className="icon" items={menu} title="Scene">⋯</MenuButton>}
-        <Message text={exportFailed} title="Export failed" onClose={() => setExportFailed('')} />
+        {!readOnly && <MenuButton className="icon" items={menu} title={tr('Scene')}>⋯</MenuButton>}
+        <Message text={exportFailed} title={tr('Export failed')} onClose={() => setExportFailed('')} />
         {sceneExport.dialogs}
-        {balancing && <BalanceDialog scope={`All lanes of scene ${seg.label || index + 1}`} onClose={() => setBalancing(false)}
+        {balancing && <BalanceDialog scope={tr('All lanes of scene {0}', seg.label || index + 1)} onClose={() => setBalancing(false)}
           run={(targets) => call('POST', `/api/segments/${segmentId}/balance`, { sceneId: seg.id, targets }) as ReturnType<BalanceRun>}
           automate={async (cueIds) => {
             const r = (await call('POST', `/api/segments/${segmentId}/balance-automate`, { cueIds })) as { automated?: { takes: number; skipped: { cueId: string; why: 'under' | 'nopeaks' }[] } } | null;
-            return r?.automated ?? 'the request failed';
+            return r?.automated ?? tr('the request failed');
           }} />}
       </div>
       {!seg.hidden && (() => {
@@ -331,10 +332,10 @@ function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onAddScene, onRecord
     <div className={'gap' + (last ? ' last' : '') + (before ? ' before' : '') + (always ? ' always' : '')}>
       <div className="gap-inner">
         <span className="gap-line" />
-        <button onClick={() => onAdd(afterId)}>Add cue</button>
-        <button title="Add a scene below this one" onClick={onAddScene}>Add scene</button>
-        {onRecord && <button disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => onRecord(afterId)}>Record cue</button>}
-        {canSplit && nextId && <button onClick={() => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: nextId })}>Split scene here</button>}
+        <button onClick={() => onAdd(afterId)}>{tr('Add cue')}</button>
+        <button title={tr('Add a scene below this one')} onClick={onAddScene}>{tr('Add scene')}</button>
+        {onRecord && <button disabled={!online} title={online ? undefined : NEEDS_ONLINE} onClick={() => onRecord(afterId)}>{tr('Record cue')}</button>}
+        {canSplit && nextId && <button onClick={() => void call('POST', `/api/scenes/${seg.id}/split`, { beforeCueId: nextId })}>{tr('Split scene here')}</button>}
         <span className="gap-line" />
       </div>
     </div>
@@ -467,9 +468,9 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
   const [cutFailed, setCutFailed] = useState('');
   const splitHere = async () => {
     const at = area.current?.selectionStart ?? 0;
-    if (at <= 0 || at >= text.trimEnd().length) { setCutFailed('Put the text cursor where the cue should be split.'); return; }
+    if (at <= 0 || at >= text.trimEnd().length) { setCutFailed(tr('Put the text cursor where the cue should be split.')); return; }
     const atMs = await cutMsForText(cue, text, at);
-    if (!canCutAt(cue, atMs)) { setCutFailed('That place is too close to the start or the end of the cue to split it there.'); return; }
+    if (!canCutAt(cue, atMs)) { setCutFailed(tr('That place is too close to the start or the end of the cue to split it there.')); return; }
     if (await call('POST', `/api/cues/${cue.id}/split`, splitBody(atMs, { text, textAt: at }))) setEditing(false);
   };
   /** Saves the text; Enter on the last cue of a scene goes on to a new Narrator cue. */
@@ -501,21 +502,21 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
   const typeMenu: MenuItem[] = (['speech', 'sfx', 'music'] as CueType[]).map((t) => ({
     label: TYPE_LABEL[t], checked: cue.type === t, onClick: () => void patch({ type: t }) }));
   // A music cue describes the music or holds a song's words.
-  const musicMenu: MenuItem[] = [false, true].map((lyrics) => ({ label: lyrics ? 'Lyrics' : 'Music', checked: !!cue.lyrics === lyrics, onClick: () => { if (!!cue.lyrics !== lyrics) void patch({ lyrics }); } }));
+  const musicMenu: MenuItem[] = [false, true].map((lyrics) => ({ label: lyrics ? tr('Lyrics') : tr('Music'), checked: !!cue.lyrics === lyrics, onClick: () => { if (!!cue.lyrics !== lyrics) void patch({ lyrics }); } }));
   // The characters already in the scene come first, then the others; each list by name.
   const byName = [...characters].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   const charItems = (list: Character[]) => list.map((c): MenuItem => ({ label: c.name, color: c.colour.toLowerCase() === '#000000' ? 'var(--text)' : c.colour, checked: cue.characterId === c.id, onClick: () => void patch({ characterId: c.id }) }));
   const others = charItems(byName.filter((c) => !sceneCast.has(c.id)));
   const charMenu: MenuItem[] = [
-    { label: 'None', checked: !cue.characterId, onClick: () => void patch({ characterId: null }) },
+    { label: tr('None'), checked: !cue.characterId, onClick: () => void patch({ characterId: null }) },
     ...charItems(byName.filter((c) => sceneCast.has(c.id))),
     ...(others.length ? ['sep' as const, ...others] : []),
     'sep',
-    { label: 'New character…', onClick: () => onNewCharacter((c) => void patch({ characterId: c.id })) },
+    { label: tr('New character…'), onClick: () => onNewCharacter((c) => void patch({ characterId: c.id })) },
   ];
   const lengthMenu: MenuItem[] = [
-    ...(cue.type === 'speech' ? [{ label: 'Re-estimate from text', onClick: () => void patch({ lengthAuto: true }) } as MenuItem] : []),
-    { label: 'Edit length', onClick: () => setEditLen(formatMs(cue.lengthMs)) },
+    ...(cue.type === 'speech' ? [{ label: tr('Re-estimate from text'), onClick: () => void patch({ lengthAuto: true }) } as MenuItem] : []),
+    { label: tr('Edit length'), onClick: () => setEditLen(formatMs(cue.lengthMs)) },
   ];
   // An empty cue goes without a question.
   const [removingCue, setRemovingCue] = useState(false);
@@ -524,7 +525,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
   const audioMenuAll = audioMenuItems(cue, {
     nav, run: (m, u, b, p) => patch2(m, u, b, p),
     offerTranscribe: capture && voice?.enabled && perms.can('ai.generate') ? () => setConfirm({
-      title: 'Transcribe audio', label: 'Transcribe', notDanger: true, message: 'Transcribe the speech in the uploaded audio into the cue’s text?',
+      title: tr('Transcribe audio'), label: tr('Transcribe'), notDanger: true, message: tr('Transcribe the speech in the uploaded audio into the cue’s text?'),
       run: async () => { capture.transcribe(cue.id); } }) : undefined,
     generate: openGenerate ? (p) => openGenerate(cue, p) : undefined, voice,
     transcribe: capture && !transcribing ? () => capture.transcribe(cue.id) : undefined,
@@ -537,19 +538,19 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
   const allowed = perms.can('ai.generate') ? audioMenuAll : audioMenuAll.filter((i) => typeof i === 'string' || !('label' in i) || !/^(Generate|Transcribe)/.test(i.label));
   // Offline: choosing among the takes and anything else with audio needs the server; the audio itself still plays.
   const online = useOnline();
-  const audioMenu = online ? allowed : allowed.map((i) => (typeof i === 'string' || !('label' in i) ? i : { ...i, disabled: true, hint: 'offline' } as MenuItem));
+  const audioMenu = online ? allowed : allowed.map((i) => (typeof i === 'string' || !('label' in i) ? i : { ...i, disabled: true, hint: tr('offline') } as MenuItem));
   // A length that is only an estimate (no audio, not set by hand) is shown in gray.
   const estimated = !chosenClip && cue.lengthAuto ? ' est' : '';
   // The chosen take's audio file is gone from the server: the audio icon turns red.
   const audioMissing = !!chosenClip?.fileMissing;
   const audioClass = 'audio-btn' + (audioMissing ? ' missing' : chosenClip ? ' has' : ' none');
-  const audioTitle = cue.clips.length ? 'No take chosen' : 'No audio yet: record a take or choose audio';
-  const audioName = chosenClip ? (audioMissing ? `${chosenClip.name} – file missing: re-upload it in the Library` : cue.muted ? `${chosenClip.name} (muted)` : chosenClip.name) : audioTitle;
-  const placeholder = transcribing ? 'Transcribing…' : cue.type === 'speech' ? 'Spoken text (Markdown)…' : cue.type === 'sfx' ? 'Describe the sound effect…' : cue.lyrics ? 'Lyrics…' : 'Describe the music…';
+  const audioTitle = cue.clips.length ? tr('No take chosen') : tr('No audio yet: record a take or choose audio');
+  const audioName = chosenClip ? (audioMissing ? tr('{0} – file missing: re-upload it in the Library', chosenClip.name) : cue.muted ? tr('{0} (muted)', chosenClip.name) : chosenClip.name) : audioTitle;
+  const placeholder = transcribing ? tr('Transcribing…') : cue.type === 'speech' ? tr('Spoken text (Markdown)…') : cue.type === 'sfx' ? tr('Describe the sound effect…') : cue.lyrics ? tr('Lyrics…') : tr('Describe the music…');
   const black = colour.toLowerCase() === '#000000';
   const isNarr = cue.type === 'speech' && !!character?.isNarrator;
   const showAudio = !drafting && (!canTake ? cue.clips.length > 0 : true);
-  const name = cue.type === 'speech' ? (character?.name ?? lane?.title ?? 'No character') : cue.lyrics ? 'Lyrics' : (lane?.title ?? TYPE_LABEL[cue.type]);
+  const name = cue.type === 'speech' ? (character?.name ?? lane?.title ?? tr('No character')) : cue.lyrics ? tr('Lyrics') : (lane?.title ?? TYPE_LABEL[cue.type]);
   const nameStyle = { color: black ? 'var(--text)' : colour };
   // A character dragged from the Characters tab onto the cue: the cue becomes that character's speech.
   const [dropHere, setDropHere] = useState(false);
@@ -561,34 +562,34 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
   const info = (cue.reviewInfo ?? {}) as { sourceText?: string; changes?: string[]; why?: string; solved?: Review; solvedAt?: string; comment?: string; by?: string; byHand?: boolean };
   const [flagging, setFlagging] = useState<Review | null>(null);
   const [flagTip, setFlagTip] = useState<DOMRect | null>(null);
-  const WHY: Record<string, string> = { text: 'the text changed', voice: 'the voice changed', character: 'the character changed', type: 'the type changed', 'source-take': "the source's take changed" };
+  const WHY: Record<string, string> = { text: tr('the text changed'), voice: tr('the voice changed'), character: tr('the character changed'), type: tr('the type changed'), 'source-take': tr("the source's take changed") };
   // The details of a flag (or of one solved): what caused it, the comment, who set it.
   const details = [
-    info.byHand ? `Flagged by hand${info.by ? ` by ${info.by}` : ''}` : '',
+    info.byHand ? tr('Flagged by hand{0}', info.by ? ` ${tr('by {0}', info.by)}` : '') : '',
     info.comment ? `“${info.comment}”` : '',
-    info.sourceText ? `Source text: “${info.sourceText.replace(/\s+/g, ' ').trim().slice(0, 120)}”` : '',
-    info.changes?.length ? `Changed in the source: ${info.changes.join(', ')}` : '',
-    info.why ? `Why: ${WHY[info.why] ?? info.why}` : '',
-    info.solvedAt ? `Solved ${formatDateTime(info.solvedAt)}` : '',
+    info.sourceText ? tr('Source text: “{0}”', info.sourceText.replace(/\s+/g, ' ').trim().slice(0, 120)) : '',
+    info.changes?.length ? tr('Changed in the source: {0}', info.changes.map(trd).join(', ')) : '',
+    info.why ? tr('Why: {0}', WHY[info.why] ?? info.why) : '',
+    info.solvedAt ? tr('Solved {0}', formatDateTime(info.solvedAt)) : '',
   ].filter(Boolean).join('\n');
-  const reviewWhat = review === 'translation' ? (translates ? 'To translate (click when translation is done)' : 'This cue was marked for translation or update')
-    : review === 'removed' ? 'Removed in the source edition'
-    : review === 'audio' ? `The take may no longer fit${info.why ? ` (${({ text: 'the text changed', voice: 'the voice changed', character: 'the character changed', type: 'the type changed', 'source-take': "the source's take changed" } as Record<string, string>)[info.why] ?? info.why})` : ''}`
-    : review === 'consistency' ? `Check consistency${info.changes?.length ? ` (${info.changes.join(', ')} changed in the source)` : ''}`
-    : info.solved ? `${REVIEW_LABEL[info.solved]} solved` : 'Flag to review';
+  const reviewWhat = review === 'translation' ? (translates ? tr('To translate (click when translation is done)') : tr('This cue was marked for translation or update'))
+    : review === 'removed' ? tr('Removed in the source edition')
+    : review === 'audio' ? tr('The take may no longer fit{0}', info.why ? ` (${({ text: tr('the text changed'), voice: tr('the voice changed'), character: tr('the character changed'), type: tr('the type changed'), 'source-take': tr("the source's take changed") } as Record<string, string>)[info.why] ?? info.why})` : '')
+    : review === 'consistency' ? tr('Check consistency{0}', info.changes?.length ? ` ${tr('({0} changed in the source)', info.changes.map(trd).join(', '))}` : '')
+    : info.solved ? tr('{0} solved', trd(REVIEW_LABEL[info.solved])) : tr('Flag to review');
   const markTitle = details ? `${reviewWhat}\n${details}` : reviewWhat;
   const markItems: MenuItem[] = [
     ...(review ? [
-      { heading: REVIEW_LABEL[review] } as MenuItem,
+      { heading: trd(REVIEW_LABEL[review]) } as MenuItem,
       ...(info.comment ? [{ heading: `“${info.comment.slice(0, 80)}”` } as MenuItem] : []),
-      ...(review === 'translation' && info.sourceText ? [{ heading: `Source: “${info.sourceText.replace(/\s+/g, ' ').trim().slice(0, 60)}”` } as MenuItem] : []),
-      { label: review === 'translation' ? 'Translation done' : 'Reviewed', disabled: !canFlag, onClick: () => void patch({ review: null }) } as MenuItem,
+      ...(review === 'translation' && info.sourceText ? [{ heading: tr('Source: “{0}”', info.sourceText.replace(/\s+/g, ' ').trim().slice(0, 60)) } as MenuItem] : []),
+      { label: review === 'translation' ? tr('Translation done') : tr('Reviewed'), disabled: !canFlag, onClick: () => void patch({ review: null }) } as MenuItem,
       'sep' as const] : []),
-    { heading: 'Flag to review' },
+    { heading: tr('Flag to review') },
     ...(['consistency', 'audio', 'translation', 'removed'] as const).map((r): MenuItem => ({
-      label: REVIEW_LABEL[r], checked: review === r, disabled: !canFlag || review === r || stronger(review, r),
+      label: trd(REVIEW_LABEL[r]), checked: review === r, disabled: !canFlag || review === r || stronger(review, r),
       onClick: () => setFlagging(r) })),
-    ...(review || info.solved ? ['sep' as const, { label: 'Clear flag', disabled: !canFlag, onClick: () => void patch({ reviewClear: true }) } as MenuItem] : []),
+    ...(review || info.solved ? ['sep' as const, { label: tr('Clear flag'), disabled: !canFlag, onClick: () => void patch({ reviewClear: true }) } as MenuItem] : []),
   ];
   const xlateMark = !drafting && (<>
         <button type="button" className={'xlate' + (review ? ' todo r-' + review : info.solved ? ' done solved r-' + info.solved : ' done idle')}
@@ -631,19 +632,19 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
       {waiting && <span className="cue-waiting" aria-hidden="true" />}
       <Message text={hearingFailed} onClose={() => setHearingFailed('')} />
       {leaving && (
-        <Dialog title="Unsaved text" onClose={() => setLeaving(false)}>
-          <p>The text of this cue has changed and is not saved yet.</p>
+        <Dialog title={tr('Unsaved text')} onClose={() => setLeaving(false)}>
+          <p>{tr('The text of this cue has changed and is not saved yet.')}</p>
           <div className="row end">
-            <button onClick={() => { setLeaving(false); area.current?.focus(); }}>Keep editing</button>
-            <button className="danger" onClick={() => { setLeaving(false); cancel(); }}>Discard</button>
-            <button className="primary" onClick={() => { setLeaving(false); void save(false); }}>Save</button>
+            <button onClick={() => { setLeaving(false); area.current?.focus(); }}>{tr('Keep editing')}</button>
+            <button className="danger" onClick={() => { setLeaving(false); cancel(); }}>{tr('Discard')}</button>
+            <button className="primary" onClick={() => { setLeaving(false); void save(false); }}>{tr('Save')}</button>
           </div>
         </Dialog>)}
-      <Message title="Split cue" text={cutFailed} onClose={() => setCutFailed('')} />
+      <Message title={tr('Split cue')} text={cutFailed} onClose={() => setCutFailed('')} />
       {isNow && <span className="progress" style={{ height: `${shown / 10}%` }} />}
       <span className={'strip' + (black ? ' black' : '') + (isNarr ? ' dotted' : '')} style={isNarr ? { borderColor: colour } : { background: colour }} />
       {isNarr && <svg className="ntail" viewBox="0 0 14 22" aria-hidden="true"><path className="fill" d="M14 0 1.5 11 14 22Z" /><path className="edge" d="M14 .5 1.5 11 14 21.5" /></svg>}
-      {ai.picked && !drafting && <label className="cue-pick" title="For a thread with assistants" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={ai.picked.has(cue.id)} onChange={() => ai.pick(cue.id)} aria-label="Choose this cue" /></label>}
+      {ai.picked && !drafting && <label className="cue-pick" title={tr('For a thread with assistants')} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={ai.picked.has(cue.id)} onChange={() => ai.pick(cue.id)} aria-label={tr('Choose this cue')} /></label>}
       {cue.type !== 'speech' && <span className="cue-icon" style={{ color: black ? '#8a7d76' : colour }} aria-hidden="true"><TypeIcon type={cue.type} /></span>}
       {cue.type === 'speech' && character && !character.isNarrator && <CueFace character={character} colour={black ? '#8a7d76' : colour} onOpen={onOpenCharacter ? () => onOpenCharacter(character) : undefined} />}
       <div className="cue-main">
@@ -660,59 +661,59 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
             {cue.text ? renderMd(cue.text, cue.type === 'speech' && !character?.isNarrator ? '— ' : '') : placeholder}</div>)}
         {uploading !== null ? (
           <div className="cue-progress">
-            <span className="muted small">Uploading audio… {Math.round(uploading * 100)}%</span>
-            <div className="upload-bar" role="progressbar" aria-label="Uploading audio" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(uploading * 100)}><div style={{ width: `${uploading * 100}%` }} /></div>
+            <span className="muted small">{tr('Uploading audio… {0}%', Math.round(uploading * 100))}</span>
+            <div className="upload-bar" role="progressbar" aria-label={tr('Uploading audio')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(uploading * 100)}><div style={{ width: `${uploading * 100}%` }} /></div>
           </div>
         ) : (transcribing || hearing) && (
           <div className="cue-progress">
-            <span className="muted small">Transcribing…</span>
-            <div className="upload-bar busy" role="progressbar" aria-label="Transcribing"><div /></div>
+            <span className="muted small">{tr('Transcribing…')}</span>
+            <div className="upload-bar busy" role="progressbar" aria-label={tr('Transcribing')}><div /></div>
           </div>)}
       </div>
       <div className="cue-side">
         <div className="side-row side-top">
           {!editing && (!drafting || isNow) && (
             <div className="tag-row">
-              {isNow && <span className="now-tag">now</span>}
+              {isNow && <span className="now-tag">{tr('now')}</span>}
             </div>)}
           {editing && (
             <div className="edit-actions">
               {!drafting && cue.lengthMs >= 2 * MIN_CUT_MS && (
-                <button className="round split" aria-label="Split cue here" title="Split cue here"
+                <button className="round split" aria-label={tr('Split cue here')} title={tr('Split cue here')}
                   onMouseDown={(e) => e.preventDefault()} onClick={() => void splitHere()}><SplitIcon /></button>)}
               {cue.type === 'speech' && chosenClip && !audioMissing && (
-                <button className={'round transcribe' + (hearing ? ' busy' : '')} aria-label="Transcribe the audio into the text" disabled={hearing || !voice?.enabled}
-                  title={!voice?.enabled ? 'Transcription is off: no ElevenLabs key' : hearing ? 'Transcribing…' : 'Replace the text with the words of the audio (ElevenLabs)'}
+                <button className={'round transcribe' + (hearing ? ' busy' : '')} aria-label={tr('Transcribe the audio into the text')} disabled={hearing || !voice?.enabled}
+                  title={!voice?.enabled ? tr('Transcription is off: no ElevenLabs key') : hearing ? tr('Transcribing…') : tr('Replace the text with the words of the audio (ElevenLabs)')}
                   onMouseDown={(e) => e.preventDefault()} onClick={() => void hear()}><CcIcon /></button>)}
               {drafting?.upload && cue.type === 'speech' && (
-                <button className="round upload" title="Upload audio file (its words become the text)" aria-label="Upload audio file"
+                <button className="round upload" title={tr('Upload audio file (its words become the text)')} aria-label={tr('Upload audio file')}
                   onMouseDown={(e) => e.preventDefault()} onClick={() => pickAudioFile((f) => void drafting.upload!(f, text))}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9V2.8M9 5.5l3-2.7 3 2.7" /><rect x="3" y="11.5" width="18" height="8.5" rx="2.2" /><path d="M7 15.7h.01M10.5 15.7H17" /></svg></button>)}
-              <button className="round cancel" title="Cancel (Esc)" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>
+              <button className="round cancel" title={tr('Cancel (Esc)')} onMouseDown={(e) => e.preventDefault()} onClick={cancel}>
                 <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></button>
-              <button className="round confirm" title="Save (Ctrl+Enter)" onMouseDown={(e) => e.preventDefault()} onClick={() => void save(false)}>
+              <button className="round confirm" title={tr('Save (Ctrl+Enter)')} onMouseDown={(e) => e.preventDefault()} onClick={() => void save(false)}>
                 <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6.5l2.8 2.8L10 3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
             </div>)}
           {ai.on && !editing && !drafting && <span className="ai-mark-narrow"><CueMark cueId={cue.id} /></span>}
           {!canText || drafting ? null : (<>
-            {!editing && <MenuButton className="cue-menu" title="Cue options" items={[
-              { label: 'Edit text', onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
-              ...(notes.readOnly ? [] : [{ label: 'Add note…', onClick: () => notes.add({ kind: 'cue', id: cue.id }, `this cue: “${cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name}”`) } as MenuItem]),
-              ...(ai.on ? [{ label: 'Start a thread…', disabled: !online, onClick: () => ai.start({ cueIds: [cue.id], about: 'this cue' }) } as MenuItem, { label: ai.picked?.has(cue.id) ? 'Unselect for a thread' : 'Select for a thread', disabled: !online && !ai.picked?.has(cue.id), onClick: () => ai.pick(cue.id) } as MenuItem] : []),
-              ...(canFlag ? [{ label: review ? `Flag: ${REVIEW_LABEL[review]}` : 'Flag to review', sub: (close: () => void) => <MenuList items={markItems} onDone={close} /> } as MenuItem] : []),
+            {!editing && <MenuButton className="cue-menu" title={tr('Cue options')} items={[
+              { label: tr('Edit text'), onClick: () => { clearTimeout(seekTimer.current); setEditing(true); } },
+              ...(notes.readOnly ? [] : [{ label: tr('Add note…'), onClick: () => notes.add({ kind: 'cue', id: cue.id }, tr('this cue: “{0}”', cue.text.replace(/\s+/g, ' ').trim().slice(0, 40) || name)) } as MenuItem]),
+              ...(ai.on ? [{ label: tr('Start a thread…'), disabled: !online, onClick: () => ai.start({ cueIds: [cue.id], about: tr('this cue') }) } as MenuItem, { label: ai.picked?.has(cue.id) ? tr('Unselect for a thread') : tr('Select for a thread'), disabled: !online && !ai.picked?.has(cue.id), onClick: () => ai.pick(cue.id) } as MenuItem] : []),
+              ...(canFlag ? [{ label: review ? tr('Flag: {0}', trd(REVIEW_LABEL[review])) : tr('Flag to review'), sub: (close: () => void) => <MenuList items={markItems} onDone={close} /> } as MenuItem] : []),
               ...(around && isMobile && !readOnly ? [ 
-                { label: 'Add cue above', onClick: around.above } as MenuItem,
-                ...(around.recordAbove ? [{ label: 'Record cue above', disabled: !online, onClick: around.recordAbove } as MenuItem] : []),
-                { label: 'Add cue below', onClick: startDraft } as MenuItem,
-                { label: 'Split scene here', disabled: !around.split, onClick: () => around.split?.() } as MenuItem] : []),
-              ...(move && !readOnly && perms.can('script.edit') ? [{ label: 'Move', sub: (close: () => void) => <MenuList onDone={close} items={[
-                { label: 'One cue above', disabled: !move.up, onClick: () => move.up?.() },
-                { label: 'One cue below', disabled: !move.down, onClick: () => move.down?.() },
-                { label: 'To previous scene', disabled: !move.prevScene, onClick: () => move.prevScene?.() },
-                { label: 'To next scene', onClick: () => void move.nextScene() },
+                { label: tr('Add cue above'), onClick: around.above } as MenuItem,
+                ...(around.recordAbove ? [{ label: tr('Record cue above'), disabled: !online, onClick: around.recordAbove } as MenuItem] : []),
+                { label: tr('Add cue below'), onClick: startDraft } as MenuItem,
+                { label: tr('Split scene here'), disabled: !around.split, onClick: () => around.split?.() } as MenuItem] : []),
+              ...(move && !readOnly && perms.can('script.edit') ? [{ label: tr('Move'), sub: (close: () => void) => <MenuList onDone={close} items={[
+                { label: tr('One cue above'), disabled: !move.up, onClick: () => move.up?.() },
+                { label: tr('One cue below'), disabled: !move.down, onClick: () => move.down?.() },
+                { label: tr('To previous scene'), disabled: !move.prevScene, onClick: () => move.prevScene?.() },
+                { label: tr('To next scene'), onClick: () => void move.nextScene() },
               ]} /> } as MenuItem] : []),
-              { label: 'Versions', disabled: !online, sub: (close: () => void) => <CueVersions cueId={cue.id} onPick={(text) => { close(); void patch({ text }); }} /> },
-              ...(readOnly ? [] : ['sep' as const, { label: 'Remove cue…', danger: true, onClick: askDelete } as MenuItem]),
+              { label: tr('Versions'), disabled: !online, sub: (close: () => void) => <CueVersions cueId={cue.id} onPick={(text) => { close(); void patch({ text }); }} /> },
+              ...(readOnly ? [] : ['sep' as const, { label: tr('Remove cue…'), danger: true, onClick: askDelete } as MenuItem]),
             ]}>⋯</MenuButton>}
             {removingCue && <RemoveCuesDialog n={1} cueId={cue.id} onRemove={(forever) => call('DELETE', `/api/cues/${cue.id}${forever ? '?forever=1' : ''}`)} onClose={() => setRemovingCue(false)} />}
           </>)}
@@ -720,9 +721,9 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
         <div className="side-center">
         <div className="side-row side-mid">
           {cue.type === 'speech' && !readOnly ?
-            <MenuButton className="name" items={charMenu} title="Character"><b style={nameStyle}>{name}</b></MenuButton> :
+            <MenuButton className="name" items={charMenu} title={tr('Character')}><b style={nameStyle}>{name}</b></MenuButton> :
             cue.type === 'music' && !readOnly ?
-            <MenuButton className="name" items={musicMenu} title="Music or lyrics"><b style={nameStyle}>{name}</b></MenuButton> :
+            <MenuButton className="name" items={musicMenu} title={tr('Music or lyrics')}><b style={nameStyle}>{name}</b></MenuButton> :
             <span className="name"><b style={nameStyle}>{name}</b></span>}
           {readOnly ? <span className="type-btn"><TypeIcon type={cue.type} /></span> :
             <MenuButton className="type-btn" items={typeMenu} title={TYPE_LABEL[cue.type]}><TypeIcon type={cue.type} /></MenuButton>}
@@ -730,14 +731,14 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
         <div className="side-row side-bot">
           {!editing && !drafting && place && <div className="tag-row"><CueNoteIcons cueId={cue.id} segmentId={place.segmentId} sceneId={place.sceneId} chapterId={place.chapterId} /></div>}
           <div className={'times' + (showAudio ? ' with-audio' : '')}>
-            <span className="start" title="Start within the scene">{formatClock(cue.startMs)}</span>
+            <span className="start" title={tr('Start within the scene')}>{formatClock(cue.startMs)}</span>
             <div className="len-row">
               {xlateMark && <span className="xlate-mobile">{xlateMark}</span>}
               {editLen !== null ? (
                 <input className="len-input" autoFocus value={editLen} onChange={(e) => setEditLen(e.target.value)} onBlur={commitLen}
                   onKeyDown={(e) => { if (e.key === 'Enter') commitLen(); if (e.key === 'Escape') setEditLen(null); }} />
               ) : drafting ? <span className="len">–</span> : readOnly ? <span className={'len' + estimated}>{formatTenths(cue.lengthMs)}</span> : (
-                <MenuButton className={'len' + estimated} items={lengthMenu} title={`${formatSeconds(cue.lengthMs)}${cue.lengthAuto ? ' · follows the text (auto)' : ''}`}>{formatTenths(cue.lengthMs)}</MenuButton>)}
+                <MenuButton className={'len' + estimated} items={lengthMenu} title={`${formatSeconds(cue.lengthMs)}${cue.lengthAuto ? ` ${tr('· follows the text (auto)')}` : ''}`}>{formatTenths(cue.lengthMs)}</MenuButton>)}
               {showAudio && (cue.lyrics ? <span className="audio-btn off" title={NO_LYRICS_AUDIO} aria-label={NO_LYRICS_AUDIO}><AudioIcon /></span> : !canTake ? <span className={audioClass} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></span> :
                 <MenuButton className={audioClass} items={audioMenu} title={audioName}><AudioIcon muted={cue.muted} shape={takeShape(chosenClip?.origin)} /></MenuButton>)}
             </div>
@@ -748,11 +749,11 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
       {ai.on && !drafting && <CueMark cueId={cue.id} />}
       {xlateMark}
       {markMenuEl}
-      {askDone && <span onClick={(e) => e.stopPropagation()}><Dialog title="Translation done?" onClose={() => answered(false)}>
-        <p>Is the translation of this cue finished, so it can be checked as translated?</p>
+      {askDone && <span onClick={(e) => e.stopPropagation()}><Dialog title={tr('Translation done?')} onClose={() => answered(false)}>
+        <p>{tr('Is the translation of this cue finished, so it can be checked as translated?')}</p>
         <div className="row end">
-          <button onClick={() => answered(false)}>No, not yet</button>
-          <button className="primary" autoFocus onClick={() => answered(true)}>Yes, translation done</button>
+          <button onClick={() => answered(false)}>{tr('No, not yet')}</button>
+          <button className="primary" autoFocus onClick={() => answered(true)}>{tr('Yes, translation done')}</button>
         </div>
       </Dialog></span>}
     </div>
@@ -774,11 +775,11 @@ function editNextCue(id: string) {
 function FlagDialog({ review, onFlag, onClose }: { review: Review; onFlag: (comment: string) => void; onClose: () => void }) {
   const [comment, setComment] = useState('');
   return (
-    <Dialog title={`Flag to review: ${REVIEW_LABEL[review]}`} onClose={onClose}>
+    <Dialog title={tr('Flag to review: {0}', trd(REVIEW_LABEL[review]))} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); onFlag(comment.trim()); }}>
-        <label>What should be looked at? (optional)<textarea rows={3} autoFocus value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)}
+        <label>{tr('What should be looked at? (optional)')}<textarea rows={3} autoFocus value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onFlag(comment.trim()); } }} /></label>
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary">Flag</button></div>
+        <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button><button className="primary">{tr('Flag')}</button></div>
       </form>
     </Dialog>);
 }

@@ -1,3 +1,4 @@
+import { tr, trd } from './i18n.ts';
 import { Fragment } from 'react';
 import { REVIEW_LABEL, type Review } from '../../src/shared/review.ts';
 import { formatClock, formatSeconds } from './format.ts';
@@ -7,16 +8,16 @@ import { Dialog } from './ui.tsx';
 /** The cues of a scene that still have a review flag. */
 export const flaggedCues = (cues: readonly Cue[]) => cues.filter((c) => c.review);
 
-const WHY: Record<string, string> = { text: 'the text changed', voice: 'the voice changed', character: 'the character changed', type: 'the type changed', 'source-take': "the source's take changed" };
+const WHY: Record<string, string> = { text: tr('the text changed'), voice: tr('the voice changed'), character: tr('the character changed'), type: tr('the type changed'), 'source-take': tr("the source's take changed") };
 
 /** What a cue's flag asks for, in one line: the nature, its cause, and a comment set by hand. */
 export function reviewLine(cue: Cue): string {
   if (!cue.review) return '';
   const info = (cue.reviewInfo ?? {}) as { changes?: string[]; why?: string; comment?: string; sourceText?: string };
-  const what = cue.review === 'translation' ? 'To translate'
-    : cue.review === 'removed' ? 'Removed in the source edition'
-    : cue.review === 'audio' ? `Check the take${info.why ? `: ${WHY[info.why] ?? info.why}` : ''}`
-    : `Check consistency${info.changes?.length ? `: ${info.changes.join(', ')} changed in the source` : ''}`;
+  const what = cue.review === 'translation' ? tr('To translate')
+    : cue.review === 'removed' ? tr('Removed in the source edition')
+    : cue.review === 'audio' ? tr('Check the take{0}', info.why ? `: ${WHY[info.why] ?? info.why}` : '')
+    : tr('Check consistency{0}', info.changes?.length ? tr(': {0} changed in the source', info.changes.map(trd).join(', ')) : '');
   return info.comment ? `${what} · “${info.comment}”` : what;
 }
 
@@ -44,11 +45,11 @@ export function focusCue(id: string) {
 /** One flagged cue in two lines: the flag, start, length and what it asks; the character and the cue's text. */
 export function ReviewEntry({ cue: c, who, onOpen }: { cue: Pick<Cue, 'review' | 'reviewInfo' | 'startMs' | 'lengthMs' | 'text'>; who: string; onOpen: () => void }) {
   return (
-    <button type="button" className={'review-entry r-' + c.review} title="Show this cue" onClick={onOpen}>
+    <button type="button" className={'review-entry r-' + c.review} title={tr('Show this cue')} onClick={onOpen}>
       <span className="re-line1"><span className="re-icon"><ReviewIcon review={c.review!} size={16} /></span>
         <span className="re-time">{formatClock(c.startMs)} · {formatSeconds(c.lengthMs)}</span>
-        <span className="re-what"><b className="re-nature">{REVIEW_LABEL[c.review!]}:</b> {reviewLine(c as Cue)}</span></span>
-      <span className="re-line2"><b>{who}</b> {c.text.replace(/\s+/g, ' ').trim() || '(no text)'}</span>
+        <span className="re-what"><b className="re-nature">{trd(REVIEW_LABEL[c.review!])}:</b> {reviewLine(c as Cue)}</span></span>
+      <span className="re-line2"><b>{who}</b> {c.text.replace(/\s+/g, ' ').trim() || tr('(no text)')}</span>
     </button>);
 }
 
@@ -68,18 +69,18 @@ export function ReviewExportDialog({ where, groups, characters, onGo, onClose, o
   const all = groups.map((g) => ({ ...g, cues: flaggedCues(g.cues) })).filter((g) => g.cues.length);
   const total = all.reduce((n, g) => n + g.cues.length, 0);
   const listed = all.map((g) => { const cues = g.cues.slice(0, room); room -= cues.length; return { ...g, cues }; }).filter((g) => g.cues.length);
-  const who = (c: Cue) => c.type === 'speech' ? characters.find((x) => x.id === c.characterId)?.name ?? 'No character' : c.type === 'sfx' ? 'SFX' : 'Music';
+  const who = (c: Cue) => c.type === 'speech' ? characters.find((x) => x.id === c.characterId)?.name ?? tr('No character') : c.type === 'sfx' ? 'SFX' : tr('Music');
   return (
-    <Dialog title="Export anyway?" onClose={onClose}>
-      <p>Are you sure? There {total === 1 ? 'is a point' : `are ${total} points`} to review in {where}.</p>
+    <Dialog title={tr('Export anyway?')} onClose={onClose}>
+      <p>{(total === 1 ? tr('Are you sure? There is a point to review in {0}.', where) : tr('Are you sure? There are {0} points to review in {1}.', total, where))}</p>
       <div className="review-table">{listed.map((g, i) => (
         <Fragment key={g.segmentId ?? i}>
           {g.title && <div className="review-group">{g.title}</div>}
           {g.cues.map((c) => (
             <ReviewEntry key={c.id} cue={c} who={who(c)} onOpen={() => { onClose(); if (onShow && g.segmentId) onShow(g.segmentId, c.id); else setTimeout(() => focusCue(c.id), 50); }} />))}
         </Fragment>))}
-        {total > MOST && <div className="review-group">and {total - MOST} more</div>}</div>
-      <div className="row end"><button onClick={onClose}>Cancel</button><button className="primary" autoFocus onClick={() => { onGo(); onClose(); }}>Export</button></div>
+        {total > MOST && <div className="review-group">{tr('and {0} more', total - MOST)}</div>}</div>
+      <div className="row end"><button onClick={onClose}>{tr('Cancel')}</button><button className="primary" autoFocus onClick={() => { onGo(); onClose(); }}>{tr('Export')}</button></div>
     </Dialog>
   );
 }

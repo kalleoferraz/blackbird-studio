@@ -1,6 +1,7 @@
 // The waves of a recording while it is made, drawn in the browser from the microphone's samples: they walk from the left
 // to the right and, once the width is full, scroll on. While paused they can be dragged sideways and clicked to mark a
 // place: its button plays from there, and what has been heard from the mark on turns red, as it will be recorded over.
+import { tr } from './i18n.ts';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { BAR, GAP, PLAYED, REST } from './WavePlayer.tsx';
 import { Icon, ICONS } from './NavBar.tsx';
@@ -108,7 +109,7 @@ export function LiveWave({ peaks, height, review }: { peaks: () => readonly numb
     const bar = Math.max(0, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left + view.current.left) / STEP));
     review.onPick(bar >= source.current().length - 2 ? null : bar);
   };
-  const action = review?.playing ? 'Pause listening' : 'Listen from the mark';
+  const action = review?.playing ? tr('Pause listening') : tr('Listen from the mark');
   return (
     <div ref={box} className={'record-wave' + (review ? ' review' : '')} style={{ height }}>
       <canvas ref={canvas} aria-hidden="true" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; }} />

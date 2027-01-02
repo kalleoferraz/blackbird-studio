@@ -3,6 +3,7 @@ import { asc, eq, and, ne, isNull } from 'drizzle-orm';
 import { withDb, type Db, type Q } from '../db/client.js';
 import { newUlid } from '../db/ids.js';
 import { membership, project, user } from '../db/schema.js';
+import { isAppLocale, type AppLocale } from '../shared/app-locales.js';
 import { checkPasswordRules, hashPassword } from './password.js';
 
 export const ROLES = ['author', 'narrator', 'translator', 'reader'] as const;
@@ -16,6 +17,8 @@ export interface Account {
   displayName: string;
   /** The profile picture's ID; null: the initials show. */
   pictureId: string | null;
+  /** The language of the app's interface; null: not chosen yet. */
+  locale: AppLocale | null;
   isAdmin: boolean;
   /** Sees what is for developing the app: the commit, and what goes to and comes from the AI providers. */
   developer: boolean;
@@ -49,6 +52,7 @@ export function toAccount(row: UserRow): Account {
     email: row.email,
     displayName: row.displayName,
     pictureId: row.pictureId,
+    locale: isAppLocale(row.locale) ? row.locale : null,
     isAdmin: isAdminEmail(row.email),
     developer: row.developer,
     mustChangePassword: row.mustChangePassword,
@@ -101,6 +105,7 @@ export async function createUser(
     passwordHash: await hashPassword(input.password),
     displayName: input.displayName,
     pictureId: null,
+    locale: null,
     disabledAt: null,
     mustChangePassword: input.mustChangePassword,
     developer: false,

@@ -1,5 +1,6 @@
 // What the user sees of offline work: the sign after the project's name (online or offline, and the edits waiting to be
 // sent), and the dialog for an edit the server refused (changed elsewhere meanwhile, or gone).
+import { tr, trd, trx } from '../i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { editionParam } from '../edition.ts';
@@ -18,8 +19,8 @@ export function OnlineSign() {
   const { ops } = useOutbox();
   const problem = ops.some((o) => o.problem);
   const n = ops.length;
-  const title = (online ? 'Online' : 'Offline: edits to the script and documents are saved in this browser')
-    + (n ? ` · ${n} edit${n === 1 ? '' : 's'} waiting to be sent${problem ? ', one needs your decision' : ''}` : online ? ' · everything is saved on the server' : '');
+  const title = (online ? tr('Online') : tr('Offline: edits to the script and documents are saved in this browser'))
+    + (n ? (n === 1 ? ` ${tr('· {0} edit waiting to be sent{1}', n, problem ? tr(', one needs your decision') : '')}` : ` ${tr('· {0} edits waiting to be sent{1}', n, problem ? tr(', one needs your decision') : '')}`) : online ? ` ${tr('· everything is saved on the server')}` : '');
   return (
     <button type="button" className={'online-sign' + (online ? '' : ' off') + (problem ? ' problem' : '')} title={title} aria-label={title} onClick={openList}>
       <svg viewBox="0 0 20 16" width="18" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -48,21 +49,21 @@ export function OfflinePanel() {
   const close = () => setOpen(false);
   if (problem) return <Refused op={problem} onClose={close} />;
   return (
-    <Dialog title={online ? 'Online' : 'Offline'} onClose={close}>
+    <Dialog title={online ? tr('Online') : tr('Offline')} onClose={close}>
       {ops.length ? <>
-        <p>{ops.length === 1 ? 'One edit waits' : `${ops.length} edits wait`} to be sent to the server{online ? '.' : ', when the connection is back.'}</p>
-        <ul className="offline-list">{ops.map((o) => <li key={o.seq}><span>{o.label}</span><span className="muted small">{ago(new Date(o.createdAt).toISOString())}</span></li>)}</ul>
-      </> : <p>{online ? 'Everything is saved on the server.' : 'You are offline. Edits to the script and documents are saved in this browser and sent when the connection is back.'}</p>}
+        <p>{(ops.length === 1 ? tr('One edit waits to be sent to the server') : tr('{0} edits wait to be sent to the server', ops.length))}{online ? '.' : tr(', when the connection is back.')}</p>
+        <ul className="offline-list">{ops.map((o) => <li key={o.seq}><span>{trd(o.label)}</span><span className="muted small">{ago(new Date(o.createdAt).toISOString())}</span></li>)}</ul>
+      </> : <p>{online ? tr('Everything is saved on the server.') : tr('You are offline. Edits to the script and documents are saved in this browser and sent when the connection is back.')}</p>}
       <div className="row end">
-        {ops.length > 0 && <button disabled={!online} onClick={() => void sync()}>Send now</button>}
-        <button className="primary" onClick={close}>Close</button>
+        {ops.length > 0 && <button disabled={!online} onClick={() => void sync()}>{tr('Send now')}</button>}
+        <button className="primary" onClick={close}>{tr('Close')}</button>
       </div>
     </Dialog>
   );
 }
 
-const FIELD: Record<string, string> = { text: 'Text', textMd: 'Text', title: 'Title', label: 'Title', type: 'Type', lyrics: 'Music', appendix: 'Chapter', characterId: 'Character', hidden: 'Scene' };
-const TYPE: Record<string, string> = { speech: 'Speech', sfx: 'Sound effect', music: 'Music' };
+const FIELD: Record<string, string> = { text: tr('Text'), textMd: tr('Text'), title: tr('Title'), label: tr('Title'), type: tr('Type'), lyrics: tr('Music'), appendix: tr('Chapter'), characterId: tr('Character'), hidden: tr('Scene') };
+const TYPE: Record<string, string> = { speech: tr('Speech'), sfx: tr('Sound effect'), music: tr('Music') };
 
 function Refused({ op, onClose }: { op: Op; onClose: () => void }) {
   const p = op.problem!;
@@ -83,36 +84,36 @@ function Refused({ op, onClose }: { op: Op; onClose: () => void }) {
         .then((k) => setNames(new Map((k?.data.characters ?? []).map((c) => [c.id, c.name]))));
     }
   }, [op.seq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const show = (f: string, v: unknown) => (v === null || v === undefined || v === '' ? '—' : f === 'hidden' ? (v ? 'Hidden' : 'Shown') : f === 'lyrics' ? (v ? 'Lyrics' : 'Music') : f === 'appendix' ? (v ? 'Appendix' : 'Numbered') : f === 'type' ? TYPE[String(v)] ?? String(v) : f === 'characterId' ? names.get(String(v)) ?? 'Another character' : String(v));
+  const show = (f: string, v: unknown) => (v === null || v === undefined || v === '' ? '—' : f === 'hidden' ? (v ? tr('Hidden') : tr('Shown')) : f === 'lyrics' ? (v ? tr('Lyrics') : tr('Music')) : f === 'appendix' ? (v ? tr('Appendix') : tr('Numbered')) : f === 'type' ? TYPE[String(v)] ?? String(v) : f === 'characterId' ? names.get(String(v)) ?? tr('Another character') : String(v));
   const act = async (fn: () => Promise<void>) => { setBusy(true); setError(''); try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
 
   if (p.kind === 'failed') return (
-    <Dialog title="An edit could not be sent" onClose={onClose}>
-      <p><b>{op.label}</b>, made {ago(new Date(op.createdAt).toISOString())}: {p.message}</p>
-      <p className="muted small">Often what it changed was deleted or moved elsewhere meanwhile. The edits after it wait until you choose.</p>
+    <Dialog title={tr('An edit could not be sent')} onClose={onClose}>
+      <p>{trx('{0}, made {1}: {2}', <b>{trd(op.label)}</b>, ago(new Date(op.createdAt).toISOString()), trd(p.message))}</p>
+      <p className="muted small">{tr('Often what it changed was deleted or moved elsewhere meanwhile. The edits after it wait until you choose.')}</p>
       {error && <p className="error">{error}</p>}
       <div className="row end">
-        <button onClick={onClose}>Later</button>
-        <button disabled={busy} onClick={() => void act(() => retry(op))}>Try again</button>
-        <button className="danger solid" disabled={busy} onClick={() => void act(() => discard(op))}>Discard this edit</button>
+        <button onClick={onClose}>{tr('Later')}</button>
+        <button disabled={busy} onClick={() => void act(() => retry(op))}>{tr('Try again')}</button>
+        <button className="danger solid" disabled={busy} onClick={() => void act(() => discard(op))}>{tr('Discard this edit')}</button>
       </div>
     </Dialog>
   );
   return (
-    <Dialog title="Changed elsewhere meanwhile" onClose={onClose} wide>
-      <p><b>{op.label}</b>: while you were offline, this was also changed on the server. Choose which version to keep.</p>
+    <Dialog title={tr('Changed elsewhere meanwhile')} onClose={onClose} wide>
+      <p>{trx('{0}: while you were offline, this was also changed on the server. Choose which version to keep.', <b>{trd(op.label)}</b>)}</p>
       <div className="offline-compare">
-        <div><h3>Yours (offline)</h3>{fields.map((f) => <div key={f} className="offline-field"><span className="muted small">{FIELD[f] ?? f}</span><div className="offline-value">{show(f, op.body?.[f])}</div></div>)}</div>
-        <div><h3>On the server</h3>{fields.map((f) => <div key={f} className="offline-field"><span className="muted small">{FIELD[f] ?? f}</span><div className="offline-value">{server ? show(f, server[f]) : '…'}</div></div>)}</div>
+        <div><h3>{tr('Yours (offline)')}</h3>{fields.map((f) => <div key={f} className="offline-field"><span className="muted small">{FIELD[f] ?? f}</span><div className="offline-value">{show(f, op.body?.[f])}</div></div>)}</div>
+        <div><h3>{tr('On the server')}</h3>{fields.map((f) => <div key={f} className="offline-field"><span className="muted small">{FIELD[f] ?? f}</span><div className="offline-value">{server ? show(f, server[f]) : '…'}</div></div>)}</div>
       </div>
-      {textField && <label className="offline-merge">Or write the version to keep
+      {textField && <label className="offline-merge">{tr('Or write the version to keep')}
         <textarea value={merged} rows={textField === 'textMd' ? 10 : 3} onChange={(e) => setMerged(e.target.value)} /></label>}
       {error && <p className="error">{error}</p>}
       <div className="row end">
-        <button onClick={onClose}>Later</button>
-        <button disabled={busy} onClick={() => void act(() => discard(op))}>Keep the server's</button>
-        {textField && merged !== String(op.body?.[textField] ?? '') && <button disabled={busy} onClick={() => void act(() => keepMine(op, { [textField]: merged }))}>Keep what I wrote here</button>}
-        <button className="primary" disabled={busy} onClick={() => void act(() => keepMine(op))}>Keep mine</button>
+        <button onClick={onClose}>{tr('Later')}</button>
+        <button disabled={busy} onClick={() => void act(() => discard(op))}>{tr("Keep the server's")}</button>
+        {textField && merged !== String(op.body?.[textField] ?? '') && <button disabled={busy} onClick={() => void act(() => keepMine(op, { [textField]: merged }))}>{tr('Keep what I wrote here')}</button>}
+        <button className="primary" disabled={busy} onClick={() => void act(() => keepMine(op))}>{tr('Keep mine')}</button>
       </div>
     </Dialog>
   );

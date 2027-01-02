@@ -1,4 +1,5 @@
 // The key file of the Integrations dialog: all of a person's keys in one encrypted file, saved and read again.
+import { tr } from './i18n.ts';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { api, startDownload } from './api.ts';
 import { KeysIcon } from './icons.tsx';
@@ -24,13 +25,13 @@ export function KeyFileButtons({ onFill }: { onFill: (v: KeyValues) => void }) {
       const v: unknown = JSON.parse(await f.text());
       if (typeof v !== 'object' || v === null) throw new Error();
       setFile(v);
-    } catch { setError('This is not a key file of Blackbird Studio.'); }
+    } catch { setError(tr('This is not a key file of Blackbird Studio.')); }
   };
   return <>
-    <div className="key-file" role="group" aria-label="Keys">
+    <div className="key-file" role="group" aria-label={tr('Keys')}>
       <KeysIcon />
-      <button type="button" title="Export keys to a file" onClick={() => setExporting(true)}>Export</button>
-      <button type="button" title="Import keys from a file" onClick={() => picker.current?.click()}>Import</button>
+      <button type="button" title={tr('Export keys to a file')} onClick={() => setExporting(true)}>{tr('Export')}</button>
+      <button type="button" title={tr('Import keys from a file')} onClick={() => picker.current?.click()}>{tr('Import')}</button>
     </div>
     <input ref={picker} type="file" hidden accept=".json,application/json" onChange={(e) => void read(e)} />
     {exporting && <ExportKeys onClose={() => setExporting(false)} />}
@@ -49,7 +50,7 @@ function ExportKeys({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (passphrase !== again) { setError('The two passphrases do not match.'); return; }
+    if (passphrase !== again) { setError(tr('The two passphrases do not match.')); return; }
     setBusy(true);
     try {
       const { file } = await api<{ file: { exportedAt: string } }>('POST', '/api/me/integrations/export', { password, passphrase, accounts });
@@ -60,18 +61,18 @@ function ExportKeys({ onClose }: { onClose: () => void }) {
     } catch (err) { setError(errorText(err)); setBusy(false); }
   };
   if (!accounts) {
-    if (!saved) return <Dialog title="Export keys" onClose={onClose}>{!unread && <Spinner />}<Message text={unread} onClose={onClose} /></Dialog>;
-    return <ChooseKeys title="Export keys" question="Which ones do you want to export?" none="No key is saved that could be exported." button="Continue"
+    if (!saved) return <Dialog title={tr('Export keys')} onClose={onClose}>{!unread && <Spinner />}<Message text={unread} onClose={onClose} /></Dialog>;
+    return <ChooseKeys title={tr('Export keys')} question={tr('Which ones do you want to export?')} none={tr('No key is saved that could be exported.')} button={tr('Continue')}
       values={saved} onChosen={(v) => setAccounts(filledIds(v))} onClose={onClose} />;
   }
   return (
-    <Dialog title="Export keys" onClose={onClose}>
+    <Dialog title={tr('Export keys')} onClose={onClose}>
       <form className="settings-form" onSubmit={(e) => void submit(e)}>
-        <p className="muted small">Your saved settings for {accounts.map(nameOf).join(', ')} go into one encrypted file. Without the passphrase nobody can open it, you included.</p>
-        <label>Your account password<PasswordInput autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-        <label>Passphrase for the file<PasswordInput autoComplete="new-password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /><span className="muted small">At least {MIN_PASSPHRASE} characters.</span></label>
-        <label>Passphrase again<PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !password || passphrase.length < MIN_PASSPHRASE || !again}>Export</button></div>
+        <p className="muted small">{tr('Your saved settings for {0} go into one encrypted file. Without the passphrase nobody can open it, you included.', accounts.map(nameOf).join(', '))}</p>
+        <label>{tr('Your account password')}<PasswordInput autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        <label>{tr('Passphrase for the file')}<PasswordInput autoComplete="new-password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /><span className="muted small">{tr('At least {0} characters.', MIN_PASSPHRASE)}</span></label>
+        <label>{tr('Passphrase again')}<PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+        <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button><button className="primary" disabled={busy || !password || passphrase.length < MIN_PASSPHRASE || !again}>{tr('Export')}</button></div>
       </form>
       <Message text={error} onClose={() => setError('')} />
     </Dialog>);
@@ -90,14 +91,14 @@ function ImportKeys({ file, onFill, onClose }: { file: unknown; onFill: (v: KeyV
   };
   const { saved } = useSavedKeys();
   const have = new Set(saved ? filledIds(saved) : []);
-  if (values) return <ChooseKeys title="Import keys" question="Which ones do you want to import?" none="The file holds no keys." button="Import" values={values}
-    mark={(id) => have.has(id) && 'replaces the saved one'} note="They are filled into their fields. Nothing is saved until you say so." onChosen={onFill} onClose={onClose} />;
+  if (values) return <ChooseKeys title={tr('Import keys')} question={tr('Which ones do you want to import?')} none={tr('The file holds no keys.')} button={tr('Import')} values={values}
+    mark={(id) => have.has(id) && tr('replaces the saved one')} note={tr('They are filled into their fields. Nothing is saved until you say so.')} onChosen={onFill} onClose={onClose} />;
   return (
-    <Dialog title="Import keys" onClose={onClose}>
+    <Dialog title={tr('Import keys')} onClose={onClose}>
       <form className="settings-form" onSubmit={(e) => void submit(e)}>
-        <label>Passphrase of the file<PasswordInput autoFocus autoComplete="off" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
-        <p className="muted small">Next, you choose which keys to import.</p>
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !passphrase}>Continue</button></div>
+        <label>{tr('Passphrase of the file')}<PasswordInput autoFocus autoComplete="off" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
+        <p className="muted small">{tr('Next, you choose which keys to import.')}</p>
+        <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button><button className="primary" disabled={busy || !passphrase}>{tr('Continue')}</button></div>
       </form>
       <Message text={error} onClose={() => setError('')} />
     </Dialog>);
@@ -139,7 +140,7 @@ function ChooseKeys({ title, question, none, note, button, values, mark, onChose
           </div>
           {note && <p className="muted small">{note}</p>}
         </>}
-        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!chosen.size}>{button}</button></div>
+        <div className="row end"><button type="button" onClick={onClose}>{tr('Cancel')}</button><button className="primary" disabled={!chosen.size}>{button}</button></div>
       </form>
     </Dialog>);
 }

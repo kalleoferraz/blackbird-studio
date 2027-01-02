@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type MutableRefObject } from 'react';
 import { api } from './api.ts';
 import { toNav } from './nav.ts';
@@ -266,14 +267,14 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
               <TitleEdit className="chapter-title" value={content.segment.chapterTitle} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('chapter', content.segment.chapterId, v)} />
               <div className={'title-field' + (readOnly ? '' : ' with-import')}>
                 <TitleEdit className="segment-title" value={content.segment.title} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('segment', content.segment.id, v)} />
-                {!readOnly && <MenuButton className="title-import" title="Import a scene before the first one" items={importItems(content.segment, 'start')}><ImportIcon size={20} /></MenuButton>}
-                {!readOnly && <MenuButton className="title-import title-export" title="Export this segment" items={exportItems((format) => onExport({ kind: 'segment', id: content.segment.id }, format))}><ExportIcon size={20} /></MenuButton>}
+                {!readOnly && <MenuButton className="title-import" title={tr('Import a scene before the first one')} items={importItems(content.segment, 'start')}><ImportIcon size={20} /></MenuButton>}
+                {!readOnly && <MenuButton className="title-import title-export" title={tr('Export this segment')} items={exportItems((format) => onExport({ kind: 'segment', id: content.segment.id }, format))}><ExportIcon size={20} /></MenuButton>}
               </div>
             </div>
             <Writing content={content} characters={characters} importItems={importItems} readOnly={readOnly} onContent={onContent} onError={onError}
               onNewCharacter={onNewCharacter} onOpenCharacter={onOpenCharacter} />
           </div>
-        ) : <p className="muted">Select or add a segment.</p>}
+        ) : <p className="muted">{tr('Select or add a segment.')}</p>}
       </main>
     </NavContext.Provider>
   );

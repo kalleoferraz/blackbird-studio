@@ -1,6 +1,7 @@
 // Records the microphone in the browser and writes the kept part as a 24-bit WAV (Bible: upload is WAV; the server derives the MP3).
 // The samples come from an AudioWorklet (recorder-worklet.js).
 
+import { tr } from './i18n.ts';
 import workletUrl from './recorder-worklet.js?url';
 
 const PEAK_FRAMES = 2048; // about 23 bars a second
@@ -28,7 +29,7 @@ export class MicRecorder {
 
   /** Asks for the microphone and gets ready; nothing is kept until `start`. */
   static async open(): Promise<MicRecorder> {
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser cannot record (it needs a secure https address).');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error(tr('This browser cannot record (it needs a secure https address).'));
     // Voice for a story: no automatic level or noise processing, which would colour the sound.
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     try {

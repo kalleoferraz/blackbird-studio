@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { Message } from './ui.tsx';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatDuration, formatTenths } from './format.ts';
@@ -69,7 +70,7 @@ export function WaveView({ peaks, total, frac, height, onSeek, onKeyDown }: {
     onSeek(Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)));
   };
   return (
-    <div className="wp-wave" ref={host} role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(frac * total)} tabIndex={0}
+    <div className="wp-wave" ref={host} role="slider" aria-label={tr('Playhead')} aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(frac * total)} tabIndex={0}
       onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); seekTo(e.clientX); }}
       onPointerMove={(e) => { if (e.buttons & 1) seekTo(e.clientX); }} onKeyDown={onKeyDown}>
       <canvas ref={canvas} style={{ width: '100%', height }} />

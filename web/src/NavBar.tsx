@@ -1,3 +1,4 @@
+import { tr, trx } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Story } from './types.ts';
 import { libraryPathCandidates, scriptPathCandidates, where, type Level } from './nav.ts';
@@ -22,12 +23,12 @@ export const ICONS = {
 export const Icon = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" aria-hidden="true">{children}</svg>;
 
 const BUTTONS: { icon: keyof typeof ICONS; label: string; keys: string; dir: 'prev' | 'next'; level: Level }[] = [
-  { icon: 'segPrev', label: 'Previous segment', keys: 'Alt+←', dir: 'prev', level: 'segment' },
-  { icon: 'scenePrev', label: 'Previous scene', keys: 'Shift+←', dir: 'prev', level: 'scene' },
-  { icon: 'cuePrev', label: 'Previous cue', keys: '←', dir: 'prev', level: 'cue' },
-  { icon: 'cueNext', label: 'Next cue', keys: '→', dir: 'next', level: 'cue' },
-  { icon: 'sceneNext', label: 'Next scene', keys: 'Shift+→', dir: 'next', level: 'scene' },
-  { icon: 'segNext', label: 'Next segment', keys: 'Alt+→', dir: 'next', level: 'segment' },
+  { icon: 'segPrev', label: tr('Previous segment'), keys: 'Alt+←', dir: 'prev', level: 'segment' },
+  { icon: 'scenePrev', label: tr('Previous scene'), keys: 'Shift+←', dir: 'prev', level: 'scene' },
+  { icon: 'cuePrev', label: tr('Previous cue'), keys: '←', dir: 'prev', level: 'cue' },
+  { icon: 'cueNext', label: tr('Next cue'), keys: '→', dir: 'next', level: 'cue' },
+  { icon: 'sceneNext', label: tr('Next scene'), keys: 'Shift+→', dir: 'next', level: 'scene' },
+  { icon: 'segNext', label: tr('Next segment'), keys: 'Alt+→', dir: 'next', level: 'segment' },
 ];
 
 /**
@@ -119,10 +120,10 @@ export function NavBar({ store, lib, onLeaveSound, libInfo, story, follow, onFol
       disabled={!store.can(b.level, b.dir)} onClick={() => store.move(b.level, b.dir)}><Icon>{ICONS[b.icon]}</Icon></button>
   );
   return (
-    <div className={'navbar' + (libOn ? ' lib' : '') + (mobile ? ' mobile' : '') + (hidden ? ' folded' : '') + (mobile && editing ? ' typing' : '')} role="toolbar" aria-label="Script navigation">
+    <div className={'navbar' + (libOn ? ' lib' : '') + (mobile ? ' mobile' : '') + (hidden ? ' folded' : '') + (mobile && editing ? ' typing' : '')} role="toolbar" aria-label={tr('Script navigation')}>
       {mobile && (
-        <button type="button" className="nav-fold" aria-expanded={!hidden} aria-label={hidden ? 'Show the navigation bar' : 'Hide the navigation bar'}
-          title={hidden ? 'Show the navigation bar' : 'Hide the navigation bar'} onClick={() => setFolded(!folded)}>
+        <button type="button" className="nav-fold" aria-expanded={!hidden} aria-label={hidden ? tr('Show the navigation bar') : tr('Hide the navigation bar')}
+          title={hidden ? tr('Show the navigation bar') : tr('Hide the navigation bar')} onClick={() => setFolded(!folded)}>
           <svg viewBox="0 0 24 12" width="24" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d={hidden ? 'M5 9l7-6 7 6' : 'M5 3l7 6 7-6'} /></svg>
         </button>)}
@@ -131,28 +132,28 @@ export function NavBar({ store, lib, onLeaveSound, libInfo, story, follow, onFol
         <div className="nav-ctrls">
           {BUTTONS.slice(0, 3).map(btn)}
           {libOn ? (
-            <button type="button" className="play" aria-label={libPlaying ? 'Pause' : 'Play'} title={libPlaying ? 'Pause (Space)' : 'Play (Space)'}
+            <button type="button" className="play" aria-label={libPlaying ? tr('Pause') : tr('Play')} title={libPlaying ? tr('Pause (Space)') : tr('Play (Space)')}
               onClick={() => lib.toggle()}><Icon>{libPlaying ? ICONS.pause : ICONS.play}</Icon></button>
           ) : (
-          <button type="button" className="play" disabled={!pos} aria-label={store.playing ? 'Pause' : 'Play'} title={store.playing ? 'Pause (Space)' : 'Play (Space)'}
+          <button type="button" className="play" disabled={!pos} aria-label={store.playing ? tr('Pause') : tr('Play')} title={store.playing ? tr('Pause (Space)') : tr('Play (Space)')}
             onClick={() => store.toggle()}><Icon>{store.playing ? ICONS.pause : ICONS.play}</Icon></button>)}
           {BUTTONS.slice(3).map(btn)}
           {libOn && <LibWave lib={lib} />}
         </div>
         <div className="nav-right">
           <div className="nav-extras">
-          {w && <span className="nav-clock"><b>{formatClock(w.sceneMs)}</b> / {formatClock(w.sceneLengthMs)} in scene</span>}
-          <MenuButton className="followbtn" title="Playback" items={[
-            { heading: 'Playback' },
-            { label: 'Script follows playback' + (editing ? ' (paused while you edit a cue)' : ''), checked: follow, onClick: () => onFollow(!follow) },
-            { label: 'Timeline window follows playhead', checked: windowFollows, onClick: () => onWindowFollows(!windowFollows) },
-            { label: 'Move to the next scene when the current one ends', checked: autoNext, onClick: () => onAutoNext(!autoNext) },
+          {w && <span className="nav-clock">{trx('{0} / {1} in scene', <b>{formatClock(w.sceneMs)}</b>, formatClock(w.sceneLengthMs))}</span>}
+          <MenuButton className="followbtn" title={tr('Playback')} items={[
+            { heading: tr('Playback') },
+            { label: tr('Script follows playback') + (editing ? ` ${tr('(paused while you edit a cue)')}` : ''), checked: follow, onClick: () => onFollow(!follow) },
+            { label: tr('Timeline window follows playhead'), checked: windowFollows, onClick: () => onWindowFollows(!windowFollows) },
+            { label: tr('Move to the next scene when the current one ends'), checked: autoNext, onClick: () => onAutoNext(!autoNext) },
           ]}>
-            <svg viewBox="0 0 20 20" aria-label="Playback options"><path d="M3 5v10l7-5z" /><path d="M12.5 5h5M12.5 10h5M12.5 15h5" /></svg>
+            <svg viewBox="0 0 20 20" aria-label={tr('Playback options')}><path d="M3 5v10l7-5z" /><path d="M12.5 5h5M12.5 10h5M12.5 15h5" /></svg>
           </MenuButton>
           {timeline && (
             <button type="button" className={'tlbtn' + (timeline.open ? ' on' : '')} aria-pressed={timeline.open} data-testid="timeline-toggle"
-              title={timeline.open ? 'Hide the timeline' : 'Show the timeline'} onClick={timeline.onToggle}>
+              title={timeline.open ? tr('Hide the timeline') : tr('Show the timeline')} onClick={timeline.onToggle}>
               <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
                 <path d="M2.5 5.5h8M13.5 5.5h4M2.5 10h4M9.5 10h8M2.5 14.5h10M15.5 14.5h2" />
                 <rect x="10.5" y="3.8" width="3" height="3.4" rx=".6" fill="currentColor" stroke="none" />
@@ -163,13 +164,13 @@ export function NavBar({ store, lib, onLeaveSound, libInfo, story, follow, onFol
           )}
           </div>
           {libOn && libInfo && (
-            <button type="button" className={'lib-return' + (libInfo.open ? ' on' : '')} aria-pressed={libInfo.open} aria-label="File info" title="File info" onClick={libInfo.onToggle}>
+            <button type="button" className={'lib-return' + (libInfo.open ? ' on' : '')} aria-pressed={libInfo.open} aria-label={tr('File info')} title={tr('File info')} onClick={libInfo.onToggle}>
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><circle cx="12" cy="7.8" r=".6" fill="currentColor" />
               </svg>
             </button>)}
           {libOn && (
-            <button type="button" className="lib-return" aria-label="Return" title={mobile ? 'Return' : 'Return (Esc)'} onClick={onLeaveSound}>
+            <button type="button" className="lib-return" aria-label={tr('Return')} title={mobile ? tr('Return') : tr('Return (Esc)')} onClick={onLeaveSound}>
               <Icon>{ICONS.back}</Icon>
             </button>)}
         </div>

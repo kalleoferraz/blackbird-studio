@@ -1,5 +1,6 @@
 // The script's Integrations dialog: one tab each for ElevenLabs, the AI providers and GitHub snapshots. The accounts are the ones
 // of the project's owner, who alone sets them (decision log 2026-12-25); from the account menu, the signed-in person's own; the speech model and output format are the media project's.
+import { numberLocale, tr, trd } from './i18n.ts';
 import { Spinner } from './Spinner.tsx';
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { api } from './api.ts';
@@ -37,17 +38,17 @@ const Link = ({ href, children }: { href?: string | null; children: ReactNode })
 /** A quota as a bar: used of limit, turning orange from 80% and red when full. */
 function Quota({ label, used, limit, unit = '' }: { label: string; used: number; limit: number; unit?: string }) {
   const share = limit > 0 ? Math.min(1, used / limit) : 0;
-  const n = (v: number) => v.toLocaleString();
+  const n = (v: number) => v.toLocaleString(numberLocale());
   return (
     <div className="quota">
-      <div className="quota-head"><span>{label}</span><span className="muted small">{n(used)} of {n(limit)}{unit} · {n(Math.max(0, limit - used))} left</span></div>
+      <div className="quota-head"><span>{label}</span><span className="muted small">{tr('{0} of {1}{2} · {3} left', n(used), n(limit), unit, n(Math.max(0, limit - used)))}</span></div>
       <div className="quota-bar" role="progressbar" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={used} aria-label={label}>
         <div className={'quota-fill' + (share >= 1 ? ' full' : share >= 0.8 ? ' high' : '')} style={{ width: `${share * 100}%` }} />
       </div>
     </div>);
 }
 
-const TABS = [{ id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'ai', label: 'AI providers' }, { id: 'github', label: 'GitHub snapshots' }] as const;
+const TABS = [{ id: 'elevenlabs', label: tr('ElevenLabs') }, { id: 'ai', label: tr('AI providers') }, { id: 'github', label: tr('GitHub snapshots') }] as const;
 
 type Tab = (typeof TABS)[number]['id'];
 const tabOf = (id: IntegrationId): Tab => (id === 'elevenlabs' || id === 'github' ? id : 'ai');
@@ -83,12 +84,12 @@ export function IntegrationsDialog({ projectId, check, onClose }: { projectId?: 
   const mine = !projectId || !!info?.owner?.me, whose = info?.owner && !info.owner.me ? info.owner.name : null;
   const changes = g?.dirtySince ? Math.max(1, g.revision - (g.lastSnapshot?.revision ?? 0)) : 0;
   return (
-    <Dialog title="Integrations" wide onClose={onClose}>
+    <Dialog title={tr('Integrations')} wide onClose={onClose}>
       {!info && !error && <Spinner />}
       <Message text={error} onClose={() => { if (info) setError(''); else onClose(); }} />
       {found && (found.none || found.problems.length > 0) && <div className="integ-notice" role="alert">
-        {found.none ? <p>No key is saved yet. The projects you own need yours for voices, AI assistants and snapshots. Enter them here, or import a key file.</p>
-          : <><p>{found.problems.length === 1 ? 'A saved key does not work:' : 'Some saved keys do not work:'}</p><ul>{found.problems.map((p) => <li key={p.id}><button type="button" onClick={() => setTab(tabOf(p.id))}>{p.name}</button>: {p.message}</li>)}</ul></>}
+        {found.none ? <p>{tr('No key is saved yet. The projects you own need yours for voices, AI assistants and snapshots. Enter them here, or import a key file.')}</p>
+          : <><p>{found.problems.length === 1 ? tr('A saved key does not work:') : tr('Some saved keys do not work:')}</p><ul>{found.problems.map((p) => <li key={p.id}><button type="button" onClick={() => setTab(tabOf(p.id))}>{p.name}</button>: {trd(p.message)}</li>)}</ul></>}
       </div>}
       <div className="tabs integ-tabs" role="tablist">
         {TABS.map((t) => <button key={t.id} type="button" role="tab" id={`integ-tab-${t.id}`} aria-controls={`integ-${t.id}`} aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}</button>)}
@@ -96,24 +97,24 @@ export function IntegrationsDialog({ projectId, check, onClose }: { projectId?: 
       {/* Both tabs stay in the page, so that what was typed in one is still there after a look at the other. */}
       <div className="integrations" role="tabpanel" id="integ-elevenlabs" aria-labelledby="integ-tab-elevenlabs" hidden={tab !== 'elevenlabs'}>
         <section className="integ-panel">
-          <h3>{whose ? 'Account' : 'Your account'}</h3>
+          <h3>{whose ? tr('Account') : tr('Your account')}</h3>
           {mine && <VoiceAccount project={!!projectId} fill={fill} saves={saves} onSaved={() => { saved('elevenlabs'); refreshVoiceStatus(); void load(); }} />}
-          {whose && e && <OwnerAccount name={whose} what="ElevenLabs account" ok={e.configured} />}
+          {whose && e && <OwnerAccount name={whose} what={tr('ElevenLabs account')} ok={e.configured} />}
         </section>
         <section className="integ-panel">
-          <h3>Plan</h3>
+          <h3>{tr('Plan')}</h3>
           {info && e && <>
-            {!e.configured ? <p className="muted small">{whose ? `The plan and what is left of it show here once ${whose} has saved an API key.` : 'Your plan and what is left of it show here once your API key is saved.'}</p> : <>
+            {!e.configured ? <p className="muted small">{whose ? tr('The plan and what is left of it show here once {0} has saved an API key.', whose) : tr('Your plan and what is left of it show here once your API key is saved.')}</p> : <>
               <dl className="integ-list">
-                <Row k="Plan">{e.plan ? `${e.plan.tier || '—'}${e.plan.status ? ` · ${e.plan.status}` : ''}` : '—'}</Row>
-                {e.plan && <Row k="Quota resets">{e.plan.nextResetUnix ? formatDateTime(e.plan.nextResetUnix * 1000) : '—'}</Row>}
-                {e.plan && <Row k="Voice cloning">{e.plan.canClone ? 'allowed' : 'not in this plan'}</Row>}
+                <Row k={tr('Plan')}>{e.plan ? `${e.plan.tier || '—'}${e.plan.status ? ` · ${e.plan.status}` : ''}` : '—'}</Row>
+                {e.plan && <Row k={tr('Quota resets')}>{e.plan.nextResetUnix ? formatDateTime(e.plan.nextResetUnix * 1000) : '—'}</Row>}
+                {e.plan && <Row k={tr('Voice cloning')}>{e.plan.canClone ? tr('allowed') : tr('not in this plan')}</Row>}
               </dl>
               {e.plan && <>
-                <Quota label="Credits" used={e.plan.characterCount} limit={e.plan.characterLimit} />
-                <Quota label="Voice slots" used={e.plan.voiceSlotsUsed} limit={e.plan.voiceLimit} />
+                <Quota label={tr('Credits')} used={e.plan.characterCount} limit={e.plan.characterLimit} />
+                <Quota label={tr('Voice slots')} used={e.plan.voiceSlotsUsed} limit={e.plan.voiceLimit} />
               </>}
-              <p className="small"><Link href="https://elevenlabs.io/app/subscription">Billing page</Link></p>
+              <p className="small"><Link href="https://elevenlabs.io/app/subscription">{tr('Billing page')}</Link></p>
               {e.planError && <p className="error small">{e.planError}</p>}
             </>}
           </>}
@@ -124,49 +125,50 @@ export function IntegrationsDialog({ projectId, check, onClose }: { projectId?: 
       <div className="integrations one" role="tabpanel" id="integ-ai" aria-labelledby="integ-tab-ai" hidden={tab !== 'ai'}>
         {mine ? <AiProviders project={!!projectId} fill={fill} saves={saves} refreshed={refreshed} onSaved={saved} /> : info && (
           <section className="integ-panel">
-            <h3>AI providers</h3>
-            <p>{info.ai?.some((p) => p.ready) ? `This project works with the AI accounts of ${whose}, its owner.` : `${whose}, the owner of this project, has not set up an AI provider yet.`}</p>
-            {info.ai?.some((p) => p.ready) && <dl className="integ-list">{info.ai.filter((p) => p.ready).map((p) => <Row key={p.id} k={p.name}>{p.models.join(', ') || <span className="muted">no model available</span>}</Row>)}</dl>}
-            <p className="muted small">You need none of your own here. Yours, set in the account menu, serve the projects you own.</p>
+            <h3>{tr('AI providers')}</h3>
+            <p>{info.ai?.some((p) => p.ready) ? tr('This project works with the AI accounts of {0}, its owner.', whose) : tr('{0}, the owner of this project, has not set up an AI provider yet.', whose)}</p>
+            {info.ai?.some((p) => p.ready) && <dl className="integ-list">{info.ai.filter((p) => p.ready).map((p) => <Row key={p.id} k={p.name}>{p.models.join(', ') || <span className="muted">{tr('no model available')}</span>}</Row>)}</dl>}
+            <p className="muted small">{tr('You need none of your own here. Yours, set in the account menu, serve the projects you own.')}</p>
           </section>)}
       </div>
       <div className={'integrations' + (projectId ? '' : ' one')} role="tabpanel" id="integ-github" aria-labelledby="integ-tab-github" hidden={tab !== 'github'}>
         <section className="integ-panel">
-          <h3>{whose ? 'Repository' : 'Your repository'}</h3>
+          <h3>{whose ? tr('Repository') : tr('Your repository')}</h3>
           {mine && <SnapshotAccount project={!!projectId} fill={fill} saves={saves} onSaved={() => { saved('github'); void load(); }} />}
-          {whose && g && <OwnerAccount name={whose} what="GitHub repository" ok={g.configured} />}
+          {whose && g && <OwnerAccount name={whose} what={tr('GitHub repository')} ok={g.configured} />}
         </section>
         {projectId && <section className="integ-panel">
-          <h3>This project</h3>
+          <h3>{tr('This project')}</h3>
           {info && g && <>
-            {!g.configured ? <p className="muted small">The project's folder and last snapshot show here once {whose ? `${whose} has` : 'you have'} saved a repository and a token.</p> : (
+            {!g.configured ? <p className="muted small">{tr("The project's folder and last snapshot show here once {0} saved a repository and a token.", whose ? tr('{0} has', whose) : tr('you have'))}</p> : (
               <dl className="integ-list">
-                <Row k="Repository"><Link href={`https://github.com/${g.repo}`}>{g.repo}</Link></Row>
-                <Row k="Branch">{g.head?.branch ?? g.branch ?? 'default'}</Row>
-                <Row k="Project folder">{g.folder ? <Link href={g.folderUrl}>{g.folder}</Link> : <span className="muted">set at the first snapshot</span>}</Row>
-                <Row k="Last snapshot">{g.lastSnapshot
-                  ? <><Link href={g.lastSnapshot.url}><code>{short(g.lastSnapshot.sha)}</code></Link> {ago(g.lastSnapshot.at)}{g.lastSnapshot.by ? ` by ${g.lastSnapshot.by}` : ''}{g.lastSnapshot.label ? <div className="muted small">{g.lastSnapshot.label}</div> : null}</>
-                  : <span className="muted">none yet</span>}</Row>
-                <Row k="Branch head">{g.head
-                  ? <><Link href={g.head.url}><code>{short(g.head.sha)}</code></Link> {g.head.date ? ago(g.head.date) : ''}<div className="muted small">{g.head.message}{g.lastSnapshot && g.head.sha !== g.lastSnapshot.sha ? ' (a later commit, possibly another project\'s)' : ''}</div></>
-                  : <span className="error small">{g.headError ?? 'unknown'}</span>}</Row>
-                <Row k="Not in a snapshot">{g.dirtySince ? <span className="dirty">{changes} saved change{changes === 1 ? '' : 's'}, the first {ago(g.dirtySince)}</span> : <span className="muted">no changes</span>}</Row>
-                <Row k="Since last snapshot">{g.lastSnapshot ? ago(g.lastSnapshot.at) : '—'}</Row>
+                <Row k={tr('Repository')}><Link href={`https://github.com/${g.repo}`}>{g.repo}</Link></Row>
+                <Row k={tr('Branch')}>{g.head?.branch ?? g.branch ?? tr('default')}</Row>
+                <Row k={tr('Project folder')}>{g.folder ? <Link href={g.folderUrl}>{g.folder}</Link> : <span className="muted">{tr('set at the first snapshot')}</span>}</Row>
+                <Row k={tr('Last snapshot')}>{g.lastSnapshot
+                  ? <><Link href={g.lastSnapshot.url}><code>{short(g.lastSnapshot.sha)}</code></Link> {ago(g.lastSnapshot.at)}{g.lastSnapshot.by ? ` ${tr('by {0}', g.lastSnapshot.by)}` : ''}{g.lastSnapshot.label ? <div className="muted small">{g.lastSnapshot.label}</div> : null}</>
+                  : <span className="muted">{tr('none yet')}</span>}</Row>
+                <Row k={tr('Branch head')}>{g.head
+                  ? <><Link href={g.head.url}><code>{short(g.head.sha)}</code></Link> {g.head.date ? ago(g.head.date) : ''}<div className="muted small">{g.head.message}{g.lastSnapshot && g.head.sha !== g.lastSnapshot.sha ? ` ${tr("(a later commit, possibly another project's)")}` : ''}</div></>
+                  : <span className="error small">{trd(g.headError ?? '') || tr('unknown')}</span>}</Row>
+                <Row k={tr('Not in a snapshot')}>{g.dirtySince ? <span className="dirty">{(changes === 1 ? tr('{0} saved change, the first {1}', changes, ago(g.dirtySince)) : tr('{0} saved changes, the first {1}', changes, ago(g.dirtySince)))}</span> : <span className="muted">{tr('no changes')}</span>}</Row>
+                <Row k={tr('Since last snapshot')}>{g.lastSnapshot ? ago(g.lastSnapshot.at) : '—'}</Row>
               </dl>)}
           </>}
         </section>}
       </div>
-      {fill && <div className="integ-filled" role="status"><span className="grow">Filled in from the file, not saved yet: {filledIds(fill).map(nameOf).join(', ') || 'nothing, the file is empty'}.</span>
-        <button type="button" className="primary" disabled={busy || !filledIds(fill).length} onClick={() => void saveFilled()}>Save all</button></div>}
-      <div className="row end integ-foot">{mine && <><KeyFileButtons onFill={setFill} /><span className="grow" /></>}<button type="button" disabled={busy} onClick={() => { setRefreshed((n) => n + 1); void load(); }}>Refresh</button><button type="button" className="primary" onClick={onClose}>Close</button></div>
+      {fill && <div className="integ-filled" role="status"><span className="grow">{tr('Filled in from the file, not saved yet: {0}.', filledIds(fill).map(nameOf).join(', ') || tr('nothing, the file is empty'))}</span>
+        <button type="button" className="primary" disabled={busy || !filledIds(fill).length} onClick={() => void saveFilled()}>{tr('Save all')}</button></div>}
+      <div className="row end integ-foot">{mine && <><KeyFileButtons onFill={setFill} /><span className="grow" /></>}<button type="button" disabled={busy} onClick={() => { setRefreshed((n) => n + 1); void load(); }}>{tr('Refresh')}</button><button type="button" className="primary" onClick={onClose}>{tr('Close')}</button></div>
     </Dialog>);
 }
 
 /** What a member who is not the owner sees in place of the account's form. */
 function OwnerAccount({ name, what, ok }: { name: string; what: string; ok: boolean }) {
   return <>
-    <p>{ok ? `This project works with the ${what} of ${name}, its owner.` : `${name}, the owner of this project, has not set up ${what.startsWith('E') ? 'an' : 'a'} ${what} yet.`}</p>
-    <p className="muted small">You need none of your own here. Yours, set in the account menu, serves the projects you own.</p>
+    <p>{what === 'ElevenLabs account' ? ok ? tr('This project works with the ElevenLabs account of {0}, its owner.', name) : tr('{0}, the owner of this project, has not set up an ElevenLabs account yet.', name)
+      : ok ? tr('This project works with the GitHub repository of {0}, its owner.', name) : tr('{0}, the owner of this project, has not set up a GitHub repository yet.', name)}</p>
+    <p className="muted small">{tr('You need none of your own here. Yours, set in the account menu, serves the projects you own.')}</p>
   </>;
 }
 
@@ -202,22 +204,22 @@ function VoiceAccount({ project, fill, saves, onSaved }: FormProps & { onSaved: 
   const show = (c: VoiceAccountInfo) => { setCfg(c); setApiUrl(c.apiUrl ?? ''); setKey(''); };
   const put = async (body: object, text: string) => { show(await api<VoiceAccountInfo>('PUT', '/api/me/integrations/voices', body)); onSaved(); return { ok: true, text }; };
   useEffect(() => { void run(async () => show(await api<VoiceAccountInfo>('GET', '/api/me/integrations/voices'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = () => run(() => put({ apiUrl, ...(key ? { key } : {}) }, 'Saved.'));
+  const save = () => run(() => put({ apiUrl, ...(key ? { key } : {}) }, tr('Saved.')));
   useEffect(() => { saves.current.set('elevenlabs', save); });
   useEffect(() => { const v = fill?.elevenlabs; if (v) { setApiUrl(v.apiUrl ?? ''); setKey(v.key ?? ''); } }, [fill]);
   return (
     <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <p className="muted small">Used, and charged, for all audio generated in {project ? 'this project and every other you own' : 'the projects you own'}, by any member.</p>
-      <label>API key<PasswordInput placeholder={cfg?.keySet ? '•••••••• saved (type to replace)' : 'Paste an ElevenLabs API key'} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" />
-        <span className="muted small">Stored encrypted and never shown again.</span></label>
-      <label>API URL (optional)<input placeholder={cfg?.defaults.apiUrl ?? 'https://api.elevenlabs.io'} value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} autoComplete="off" />
-        <span className="muted small">Only for a regional ElevenLabs address, without a version.</span></label>
-      {cfg?.keyUnreadable && <p className="error small">The saved key can no longer be read: enter it again.</p>}
-      {cfg && !cfg.canStoreKey && <p className="error small">A key cannot be stored: SESSION_SECRET is missing on this server.</p>}
+      <p className="muted small">{tr('Used, and charged, for all audio generated in {0}, by any member.', project ? tr('this project and every other you own') : tr('the projects you own'))}</p>
+      <label>{tr('API key')}<PasswordInput placeholder={cfg?.keySet ? tr('•••••••• saved (type to replace)') : tr('Paste an ElevenLabs API key')} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" />
+        <span className="muted small">{tr('Stored encrypted and never shown again.')}</span></label>
+      <label>{tr('API URL (optional)')}<input placeholder={cfg?.defaults.apiUrl ?? tr('https://api.elevenlabs.io')} value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} autoComplete="off" />
+        <span className="muted small">{tr('Only for a regional ElevenLabs address, without a version.')}</span></label>
+      {cfg?.keyUnreadable && <p className="error small">{tr('The saved key can no longer be read: enter it again.')}</p>}
+      {cfg && !cfg.canStoreKey && <p className="error small">{tr('A key cannot be stored: SESSION_SECRET is missing on this server.')}</p>}
       <div className="row">
-        <button className="primary" disabled={busy || !cfg}>Save</button>
-        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/voices/test', { apiUrl: apiUrl || undefined, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: r.message, tested: true })))}>Test key</button>
-        {(cfg?.keySet || cfg?.keyUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, 'The saved key was removed.'))}>Remove key</button>}
+        <button className="primary" disabled={busy || !cfg}>{tr('Save')}</button>
+        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/voices/test', { apiUrl: apiUrl || undefined, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: trd(r.message), tested: true })))}>{tr('Test key')}</button>
+        {(cfg?.keySet || cfg?.keyUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, tr('The saved key was removed.')))}>{tr('Remove key')}</button>}
       </div>
       {shown}
     </form>);
@@ -228,20 +230,20 @@ function VoicePrices({ project }: { project: boolean }) {
   const [typed, setTyped] = useState<Record<string, string> | null>(null);
   const { busy, run, shown } = useAccountForm();
   const show = (r: { prices: Prices }) => setTyped(Object.fromEntries(VOICE_PRICED.map((p) => [p.key, p.key in r.prices ? String(r.prices[p.key]) : ''])));
-  const save = async () => { show(await api('PUT', '/api/me/integrations/voices/prices', { prices: Object.fromEntries(VOICE_PRICED.map((p) => [p.key, Number(typed![p.key])])) })); return { ok: true, text: 'Saved.' }; };
+  const save = async () => { show(await api('PUT', '/api/me/integrations/voices/prices', { prices: Object.fromEntries(VOICE_PRICED.map((p) => [p.key, Number(typed![p.key])])) })); return { ok: true, text: tr('Saved.') }; };
   useEffect(() => { void run(async () => show(await api('GET', '/api/me/integrations/voices/prices'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const wrong = !typed || VOICE_PRICED.some((p) => !(typed[p.key]?.trim() && Number(typed[p.key]) >= 0));
   const group = (unit: string, title: string) => (
     <div><h4>{title}</h4>{VOICE_PRICED.filter((p) => p.unit === unit).map((p) => (
-      <label key={p.key}><span>{p.name}</span><span className="muted">$</span>
+      <label key={p.key}><span>{trd(p.name)}</span><span className="muted">$</span>
         <input type="number" min={0} step="any" inputMode="decimal" value={typed?.[p.key] ?? ''} disabled={busy || !typed} onChange={(e) => setTyped({ ...typed, [p.key]: e.target.value })} /></label>))}</div>);
   return (
     <section className="integ-panel voice-prices">
-      <h3>Prices for the estimates</h3>
+      <h3>{tr('Prices for the estimates')}</h3>
       <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void run(save); }}>
-        <p className="muted small">In US dollars, shown by the coin beside each Generate button in {project ? 'this project and every other you own' : 'the projects you own'}. Look them up at <Link href={VOICE_PRICES_FROM}>ElevenLabs' API prices</Link>. Credits are not set here: they are measured on the takes already made.</p>
-        <div className="voice-price-groups">{group('1,000 characters', 'Speech, per 1,000 characters')}{group('minute', 'Per minute')}</div>
-        <div className="row"><button className="primary" disabled={busy || wrong}>Save</button></div>
+        <p className="muted small">{tr('In US dollars, shown by the coin beside each Generate button in {0}. Look them up at', project ? tr('this project and every other you own') : tr('the projects you own'))}{' '}<Link href={VOICE_PRICES_FROM}>{tr("ElevenLabs' API prices")}</Link>{tr('. Credits are not set here: they are measured on the takes already made.')}</p>
+        <div className="voice-price-groups">{group('1,000 characters', tr('Speech, per 1,000 characters'))}{group('minute', tr('Per minute'))}</div>
+        <div className="row"><button className="primary" disabled={busy || wrong}>{tr('Save')}</button></div>
         {shown}
       </form>
     </section>);
@@ -267,11 +269,11 @@ function AiProviders({ project, fill, saves, refreshed, onSaved }: FormProps & {
   const shown: ProviderView[] = info ? LLM_PROVIDERS.flatMap((p) => info.providers.find((x) => x.id === p.id) ?? (fill?.ai?.[p.id] ? [{ id: p.id, name: p.name, keySet: false, keyUnreadable: false, models: [] }] : [])) : [];
   const choose = async (id: string, on: boolean) => { setError(''); try { setInfo(await api<AiInfo>('PUT', `/api/me/integrations/ai/models/${id}`, { on })); } catch (e) { setError(errorText(e)); } };
   return <>
-    <p className="muted small">The assistants of {project ? 'this project and every other you own' : 'the projects you own'} work with these accounts, which pay for the prompts of every member.</p>
+    <p className="muted small">{tr('The assistants of {0} work with these accounts, which pay for the prompts of every member.', project ? tr('this project and every other you own') : tr('the projects you own'))}</p>
     <Message text={error} onClose={() => setError('')} />
-    {info && !info.canStoreKey && <p className="error small">A key cannot be stored: SESSION_SECRET is missing on this server.</p>}
+    {info && !info.canStoreKey && <p className="error small">{tr('A key cannot be stored: SESSION_SECRET is missing on this server.')}</p>}
     {shown.map((p) => <AiProvider key={p.id} p={p} fill={fill} saves={saves} credit={credits?.[p.id]} asking={!credits} onInfo={(i) => { setInfo(i); setChanges((n) => n + 1); onSaved(p.id); }} onChoose={choose} />)}
-    {info && !shown.length && <p className="muted">The admin has not added any AI model yet.</p>}
+    {info && !shown.length && <p className="muted">{tr('The admin has not added any AI model yet.')}</p>}
   </>;
 }
 
@@ -280,19 +282,19 @@ type Credits = Partial<Record<ProviderView['id'], Credit | { error: string }>>;
 /** What is left to spend with a saved key. Claude, OpenAI and Gemini tell it to no key, only on their billing pages. */
 function CreditLine({ p, credit, asking }: { p: ProviderView; credit?: Credit | { error: string }; asking: boolean }) {
   const page = LLM_PROVIDERS.find((x) => x.id === p.id)?.billing;
-  if (p.id !== 'openrouter') return <p className="small ai-credit"><b>Credits</b> <Link href={page}>See the billing page</Link></p>;
+  if (p.id !== 'openrouter') return <p className="small ai-credit"><b>{tr('Credits')}</b> <Link href={page}>{tr('See the billing page')}</Link></p>;
   const text = asking ? '…' : !credit ? 'unknown' : 'error' in credit ? credit.error
-    : credit.of === 'account' ? `${formatMoney(credit.left ?? 0, 'USD')} left`
-    : credit.left !== null ? `${formatMoney(credit.left, 'USD')} left of this key's own limit${credit.limit !== null ? ` of ${formatRate(credit.limit)}` : ''}${credit.resets ? ` (${credit.resets})` : ''}`
-    : 'OpenRouter tells the balance only to a management key, and this key has no limit of its own';
-  return <p className="small ai-credit"><b>Credits</b> <span className={credit && 'error' in credit ? 'error' : 'muted'}>{text}</span> · <Link href={page}>Billing page</Link></p>;
+    : credit.of === 'account' ? tr('{0} left', formatMoney(credit.left ?? 0, 'USD'))
+    : credit.left !== null ? tr("{0} left of this key's own limit{1}{2}", formatMoney(credit.left, 'USD'), credit.limit !== null ? ` ${tr('of {0}', formatRate(credit.limit))}` : '', credit.resets ? ` (${trd(credit.resets)})` : '')
+    : tr('OpenRouter tells the balance only to a management key, and this key has no limit of its own');
+  return <p className="small ai-credit"><b>{tr('Credits')}</b> <span className={credit && 'error' in credit ? 'error' : 'muted'}>{text}</span> · <Link href={page}>{tr('Billing page')}</Link></p>;
 }
 
 function AiProvider({ p, fill, saves, credit, asking, onInfo, onChoose }: Omit<FormProps, 'project'> & { p: ProviderView; credit?: Credit | { error: string }; asking: boolean; onInfo: (i: AiInfo) => void; onChoose: (id: string, on: boolean) => Promise<void> }) {
   const [key, setKey] = useState('');
   const { busy, run, shown } = useAccountForm();
   const put = async (body: object, text: string) => { onInfo(await api<AiInfo>('PUT', '/api/me/integrations/ai', { provider: p.id, ...body })); setKey(''); return { ok: true, text }; };
-  const save = async () => !key || run(() => put({ key }, 'Saved.'));
+  const save = async () => !key || run(() => put({ key }, tr('Saved.')));
   useEffect(() => { saves.current.set(p.id, save); });
   useEffect(() => { const v = fill?.ai?.[p.id]; if (v) setKey(v); }, [fill]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -300,19 +302,19 @@ function AiProvider({ p, fill, saves, credit, asking, onInfo, onChoose }: Omit<F
       <h3>{p.name}</h3>
       <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {p.keySet && <CreditLine p={p} credit={credit} asking={asking} />}
-        <label>API key<PasswordInput placeholder={p.keySet ? '•••••••• saved (type to replace)' : LLM_PROVIDERS.find((x) => x.id === p.id)?.keyHint} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" /></label>
-        {p.keyUnreadable && <p className="error small">The saved key can no longer be read: enter it again.</p>}
+        <label>{tr('API key')}<PasswordInput placeholder={p.keySet ? tr('•••••••• saved (type to replace)') : LLM_PROVIDERS.find((x) => x.id === p.id)?.keyHint} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="new-password" /></label>
+        {p.keyUnreadable && <p className="error small">{tr('The saved key can no longer be read: enter it again.')}</p>}
         <div className="row">
-          <button className="primary" disabled={busy || !key}>Save</button>
-          <button type="button" disabled={busy || (!key && !p.keySet)} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/ai/test', { provider: p.id, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: r.message, tested: true })))}>Test key</button>
-          {(p.keySet || p.keyUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, 'The saved key was removed.'))}>Remove key</button>}
+          <button className="primary" disabled={busy || !key}>{tr('Save')}</button>
+          <button type="button" disabled={busy || (!key && !p.keySet)} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/ai/test', { provider: p.id, ...(key ? { key } : {}) }).then((r) => ({ ok: r.ok, text: trd(r.message), tested: true })))}>{tr('Test key')}</button>
+          {(p.keySet || p.keyUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearKey: true }, tr('The saved key was removed.')))}>{tr('Remove key')}</button>}
         </div>
         {shown}
       </form>
-      <div className="ai-models"><div className="ai-models-head"><h4>Models</h4>{p.models.length > 0 && <span className="muted small">Prices per million tokens.</span>}</div>
-        {!p.models.length && <p className="muted small">The admin offers no model of this provider.</p>}
+      <div className="ai-models"><div className="ai-models-head"><h4>{tr('Models')}</h4>{p.models.length > 0 && <span className="muted small">{tr('Prices per million tokens.')}</span>}</div>
+        {!p.models.length && <p className="muted small">{tr('The admin offers no model of this provider.')}</p>}
         {p.models.map((m) => <label key={m.id}><input type="checkbox" checked={m.on} onChange={(e) => void onChoose(m.id, e.target.checked)} /><span className="grow">{m.name}</span>
-          {m.price && <span className="muted small">{formatRate(m.price.input, m.price.currency)} in, {formatRate(m.price.output, m.price.currency)} out</span>}</label>)}</div>
+          {m.price && <span className="muted small">{tr('{0} in, {1} out', formatRate(m.price.input, m.price.currency), formatRate(m.price.output, m.price.currency))}</span>}</label>)}</div>
     </section>);
 }
 
@@ -328,22 +330,22 @@ function SnapshotAccount({ project, fill, saves, onSaved }: FormProps & { onSave
   const show = (c: SnapshotAccountInfo) => { setCfg(c); setRepo(c.repo ?? ''); setBranch(c.branch ?? ''); setToken(''); };
   const put = async (body: object, text: string) => { show(await api<SnapshotAccountInfo>('PUT', '/api/me/integrations/snapshots', body)); onSaved(); return { ok: true, text }; };
   useEffect(() => { void run(async () => show(await api<SnapshotAccountInfo>('GET', '/api/me/integrations/snapshots'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = () => run(() => put({ repo, branch, ...(token ? { token } : {}) }, 'Saved.'));
+  const save = () => run(() => put({ repo, branch, ...(token ? { token } : {}) }, tr('Saved.')));
   useEffect(() => { saves.current.set('github', save); });
   useEffect(() => { const v = fill?.github; if (v) { setRepo(v.repo ?? ''); setBranch(v.branch ?? ''); setToken(v.token ?? ''); } }, [fill]);
   return (
     <form className="settings-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <p className="muted small">The snapshots of {project ? 'this project and every other you own' : 'the projects you own'}, saved by any member, are committed to this private repository. They include the assistants, the threads and your own private chats, so anyone who can read the repository can read those.</p>
-      <label>Repository<input placeholder="owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} autoComplete="off" /></label>
-      <label>Branch (optional)<input placeholder="the repository's default branch" value={branch} onChange={(e) => setBranch(e.target.value)} autoComplete="off" /></label>
-      <label>Access token<PasswordInput placeholder={cfg?.tokenSet ? '•••••••• saved (type to replace)' : 'Paste a GitHub token'} value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" />
-        <span className="muted small">A fine-grained token with access to that repository and Contents: Read and write. Stored encrypted and never shown again.</span></label>
-      {cfg?.tokenUnreadable && <p className="error small">The saved token can no longer be read: enter it again.</p>}
-      {cfg && !cfg.canStoreToken && <p className="error small">A token cannot be stored: SESSION_SECRET is missing on this server.</p>}
+      <p className="muted small">{tr('The snapshots of {0}, saved by any member, are committed to this private repository. They include the assistants, the threads and your own private chats, so anyone who can read the repository can read those.', project ? tr('this project and every other you own') : tr('the projects you own'))}</p>
+      <label>{tr('Repository')}<input placeholder={tr('owner/name')} value={repo} onChange={(e) => setRepo(e.target.value)} autoComplete="off" /></label>
+      <label>{tr('Branch (optional)')}<input placeholder={tr("the repository's default branch")} value={branch} onChange={(e) => setBranch(e.target.value)} autoComplete="off" /></label>
+      <label>{tr('Access token')}<PasswordInput placeholder={cfg?.tokenSet ? tr('•••••••• saved (type to replace)') : tr('Paste a GitHub token')} value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" />
+        <span className="muted small">{tr('A fine-grained token with access to that repository and Contents: Read and write. Stored encrypted and never shown again.')}</span></label>
+      {cfg?.tokenUnreadable && <p className="error small">{tr('The saved token can no longer be read: enter it again.')}</p>}
+      {cfg && !cfg.canStoreToken && <p className="error small">{tr('A token cannot be stored: SESSION_SECRET is missing on this server.')}</p>}
       <div className="row">
-        <button className="primary" disabled={busy || !cfg}>Save</button>
-        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/snapshots/test', { repo, branch, ...(token ? { token } : {}) }).then((r) => ({ ok: r.ok, text: r.message, tested: true })))}>Test connection</button>
-        {(cfg?.tokenSet || cfg?.tokenUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearToken: true }, 'The saved token was removed.'))}>Remove token</button>}
+        <button className="primary" disabled={busy || !cfg}>{tr('Save')}</button>
+        <button type="button" disabled={busy || !cfg} onClick={() => void run(() => api<{ ok: boolean; message: string }>('POST', '/api/me/integrations/snapshots/test', { repo, branch, ...(token ? { token } : {}) }).then((r) => ({ ok: r.ok, text: trd(r.message), tested: true })))}>{tr('Test connection')}</button>
+        {(cfg?.tokenSet || cfg?.tokenUnreadable) && <button type="button" className="danger solid" disabled={busy} onClick={() => void run(() => put({ clearToken: true }, tr('The saved token was removed.')))}>{tr('Remove token')}</button>}
       </div>
       {shown}
     </form>);
@@ -369,23 +371,23 @@ function ProjectVoiceSettings({ projectId, onSaved }: { projectId: string; onSav
     setBusy(true); setNote(null);
     try {
       await api('PATCH', `/api/projects/${projectId}/voices/settings`, { model: model.trim() || null, outputFormat: format || null });
-      show(await api<VoiceSettingsInfo>('GET', `/api/projects/${projectId}/voices/settings`)); setNote({ ok: true, text: 'Saved.' }); onSaved();
+      show(await api<VoiceSettingsInfo>('GET', `/api/projects/${projectId}/voices/settings`)); setNote({ ok: true, text: tr('Saved.') }); onSaved();
     } catch (e) { setNote({ ok: false, text: errorText(e) }); }
     setBusy(false);
   };
   const groups = (['MP3', 'PCM', 'WAV'] as const).map((g) => ({ g, items: v.formats.filter((f) => f.id.startsWith(g.toLowerCase())) }));
-  const label = (id: string) => { const f = v.formats.find((x) => x.id === id); return f ? f.label : id; };
+  const label = (id: string) => { const f = v.formats.find((x) => x.id === id); return f ? trd(f.label) : id; };
   return (
     <div className="integ-settings">
-      <h4>This project</h4>
-      <label>Speech model<input list="project-voice-models" value={model} disabled={!v.canEdit || busy} placeholder={`${v.defaults.model} (default)`} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+      <h4>{tr('This project')}</h4>
+      <label>{tr('Speech model')}<input list="project-voice-models" value={model} disabled={!v.canEdit || busy} placeholder={tr('{0} (default)', v.defaults.model)} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
         <datalist id="project-voice-models">{v.models.map((m) => <option key={m} value={m} />)}</datalist></label>
-      <label>Output format<select value={format} disabled={!v.canEdit || busy} onChange={(e) => setFormat(e.target.value)}>
-        <option value="">{label(v.defaults.outputFormat)} (default)</option>
-        {groups.map(({ g, items }) => <optgroup key={g} label={g}>{items.map((f) => <option key={f.id} value={f.id}>{f.label}{f.plan ? ` (${f.plan} plan or higher)` : ''}</option>)}</optgroup>)}
+      <label>{tr('Output format')}<select value={format} disabled={!v.canEdit || busy} onChange={(e) => setFormat(e.target.value)}>
+        <option value="">{tr('{0} (default)', label(v.defaults.outputFormat))}</option>
+        {groups.map(({ g, items }) => <optgroup key={g} label={g}>{items.map((f) => <option key={f.id} value={f.id}>{trd(f.label)}{f.plan ? ` ${tr('({0} plan or higher)', f.plan)}` : ''}</option>)}</optgroup>)}
       </select></label>
-      <p className="muted small">A format the plan does not include is refused by ElevenLabs when audio is generated, and the studio shows why. Music has no WAV output, so WAV is asked for as PCM there.</p>
-      {v.canEdit && <div className="row end"><button type="button" className="primary" disabled={busy || !changed} onClick={() => void save()}>Save</button></div>}
+      <p className="muted small">{tr('A format the plan does not include is refused by ElevenLabs when audio is generated, and the studio shows why. Music has no WAV output, so WAV is asked for as PCM there.')}</p>
+      {v.canEdit && <div className="row end"><button type="button" className="primary" disabled={busy || !changed} onClick={() => void save()}>{tr('Save')}</button></div>}
       {note?.ok && <p className="muted small">{note.text}</p>}
       <Message text={note && !note.ok ? note.text : ''} onClose={() => setNote(null)} />
     </div>);

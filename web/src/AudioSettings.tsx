@@ -1,5 +1,6 @@
 // The audio settings of a cue's chosen take: speed (the pitch kept), pitch (the speed kept) and level as sliders, shown in the audio menu,
 // in the timeline's floating panel and in the phone's panel. Each has a button that shows its envelope on the cue (see Timeline.tsx).
+import { tr } from './i18n.ts';
 import { useEffect, useState } from 'react';
 import type { Clip } from './types.ts';
 import { Dialog, Slider } from './ui.tsx';
@@ -8,7 +9,7 @@ import { LEVEL_MAX_DB, LEVEL_MIN_DB, PITCH_MAX_CENTS, SPEED_MAX, SPEED_MIN, type
 const EDIT = 'rs-edit-audio';
 /** What is being edited on a cue: its envelope of one setting. */
 export interface AudioEdit { cueId: string; kind: EnvelopeKind }
-export const ENVELOPE_NAME: Record<EnvelopeKind, string> = { level: 'Level', pitch: 'Pitch', speed: 'Speed' };
+export const ENVELOPE_NAME: Record<EnvelopeKind, string> = { level: tr('Level'), pitch: tr('Pitch'), speed: tr('Speed') };
 /** The clip field of a setting and of its envelope, for resetting both together. */
 const VALUE_FIELD = { level: 'gainDb', pitch: 'pitchCents', speed: 'speed' } as const;
 const POINTS_FIELD = { level: 'volumePoints', pitch: 'pitchPoints', speed: 'speedPoints' } as const;
@@ -41,37 +42,37 @@ export function AudioSliders({ clip, run, env, onEnv }: { clip: Clip; run: Run; 
         onPointerUp={(e) => commit(Number(e.currentTarget.value))} onKeyUp={(e) => commit(Number(e.currentTarget.value))} />
       <output>{text}</output>
       {onEnv && (
-        <button type="button" className={'as-env' + (env === kind ? ' on' : '') + (has[kind] ? ' has' : '')} title={`Edit the ${ENVELOPE_NAME[kind].toLowerCase()} envelope on the cue`} aria-label={`Edit the ${ENVELOPE_NAME[kind].toLowerCase()} envelope`} onClick={() => onEnv(kind)}>
+        <button type="button" className={'as-env' + (env === kind ? ' on' : '') + (has[kind] ? ' has' : '')} title={tr(`Edit the ${kind} envelope on the cue`)} aria-label={tr(`Edit the ${kind} envelope`)} onClick={() => onEnv(kind)}>
           <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M2 14 L7 6 L12 12 L18 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" /><circle cx="7" cy="6" r="2" fill="currentColor" /><circle cx="12" cy="12" r="2" fill="currentColor" /><circle cx="18" cy="4" r="2" fill="currentColor" /></svg>
         </button>
       )}
-      <button type="button" className="as-reset" title={has[kind] ? 'Reset (and ask about its envelope)' : 'Reset'} disabled={value === reset && !has[kind]}
+      <button type="button" className="as-reset" title={has[kind] ? tr('Reset (and ask about its envelope)') : tr('Reset')} disabled={value === reset && !has[kind]}
         onClick={() => { if (has[kind]) setAskReset({ kind, set, reset, commit }); else { set(reset); commit(reset); } }}>↺</button>
     </div>
   );
   return (
     <div className="as-sliders">
-      {row('speed', 'Faster or slower, the pitch stays', speed, SPEED_MIN, SPEED_MAX, 0.05, setSpeed, `${speed.toFixed(2)}×`, 1, (v) => { if (v !== clip.speed) send({ speed: v }); })}
-      {row('pitch', 'Higher or lower, the speed stays', semi, -PITCH_MAX_CENTS / 100, PITCH_MAX_CENTS / 100, 0.5, setSemi, `${semi > 0 ? '+' : ''}${semi.toFixed(1)} st`, 0, (v) => { if (Math.round(v * 100) !== clip.pitchCents) send({ pitchCents: Math.round(v * 100) }); })}
-      {row('level', 'The whole take, in dB', level, LEVEL_MIN_DB, LEVEL_MAX_DB, 0.5, setLevel, `${level > 0 ? '+' : ''}${level.toFixed(1)} dB`, 0, (v) => { if (v !== clip.gainDb) send({ gainDb: v }); })}
+      {row('speed', tr('Faster or slower, the pitch stays'), speed, SPEED_MIN, SPEED_MAX, 0.05, setSpeed, `${speed.toFixed(2)}×`, 1, (v) => { if (v !== clip.speed) send({ speed: v }); })}
+      {row('pitch', tr('Higher or lower, the speed stays'), semi, -PITCH_MAX_CENTS / 100, PITCH_MAX_CENTS / 100, 0.5, setSemi, tr('{0}{1} st', semi > 0 ? '+' : '', semi.toFixed(1)), 0, (v) => { if (Math.round(v * 100) !== clip.pitchCents) send({ pitchCents: Math.round(v * 100) }); })}
+      {row('level', tr('The whole take, in dB'), level, LEVEL_MIN_DB, LEVEL_MAX_DB, 0.5, setLevel, tr('{0}{1} dB', level > 0 ? '+' : '', level.toFixed(1)), 0, (v) => { if (v !== clip.gainDb) send({ gainDb: v }); })}
       {askReset && (
         <div style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
-          <Dialog title={`Reset ${ENVELOPE_NAME[askReset.kind].toLowerCase()}`} onClose={() => setAskReset(null)}>
-            <p>This take has a {ENVELOPE_NAME[askReset.kind].toLowerCase()} envelope ({clip[POINTS_FIELD[askReset.kind]]?.length} points, drawn by hand or made by Automate Compression). Remove it as well?</p>
+          <Dialog title={tr(`Reset ${askReset.kind}`)} onClose={() => setAskReset(null)}>
+            <p>{tr(`This take has a ${askReset.kind} envelope ({0} points, drawn by hand or made by Automate Compression). Remove it as well?`, clip[POINTS_FIELD[askReset.kind]]?.length)}</p>
             <div className="row end">
-              <button onClick={() => setAskReset(null)}>Cancel</button>
-              <button onClick={() => { const a = askReset; setAskReset(null); a.set(a.reset); a.commit(a.reset); }}>Reset the value only</button>
+              <button onClick={() => setAskReset(null)}>{tr('Cancel')}</button>
+              <button onClick={() => { const a = askReset; setAskReset(null); a.set(a.reset); a.commit(a.reset); }}>{tr('Reset the value only')}</button>
               <button className="primary" autoFocus onClick={() => {
                 const a = askReset; setAskReset(null);
                 a.set(a.reset);
                 send({ [VALUE_FIELD[a.kind]]: a.kind === 'pitch' ? a.reset * 100 : a.reset, [POINTS_FIELD[a.kind]]: null });
-              }}>Reset and remove the envelope</button>
+              }}>{tr('Reset and remove the envelope')}</button>
             </div>
           </Dialog>
         </div>)}
       {clip.levelAuto && level === clip.gainDb && (
         <div className="as-note muted small" data-testid="level-auto">
-          {clip.levelAuto === 'auto' ? 'Level set automatically to the target loudness.' : 'Level set automatically, but held back so the take does not clip or get boosted too much.'}
+          {clip.levelAuto === 'auto' ? tr('Level set automatically to the target loudness.') : tr('Level set automatically, but held back so the take does not clip or get boosted too much.')}
         </div>
       )}
     </div>

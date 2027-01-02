@@ -1,9 +1,10 @@
+import type { AppLocale } from '../../src/shared/app-locales.ts';
 import type { CostView } from '../../src/shared/costs.ts';
 import type { Review } from '../../src/shared/review.ts';
 import type { CoverCrop } from '../../src/shared/cover.ts';
 import type { Permission, Role } from '../../src/shared/permissions.ts';
 export interface Me {
-  user: { id: string; email: string; displayName: string; pictureId: string | null; isAdmin: boolean; developer: boolean; mustChangePassword: boolean };
+  user: { id: string; email: string; displayName: string; pictureId: string | null; /** The interface's language; null: not chosen yet. */ locale: AppLocale | null; isAdmin: boolean; developer: boolean; mustChangePassword: boolean };
   /** Chosen in Account settings: prices show, wherever a project leaves it to the person. */
   showCosts: boolean;
 }

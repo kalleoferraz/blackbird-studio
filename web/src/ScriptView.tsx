@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { CostsContext, costsShown } from './costs.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
@@ -409,7 +410,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
   /** Puts the script on a scene. */
   const openScene = (id: string, sceneId: string) => {
-    if (playback.rec) { setError('Stop the recording first.'); return; }
+    if (playback.rec) { setError(tr('Stop the recording first.')); return; }
     setJumping({ tabId: viewsRef.current.lastScript, segmentId: id, sceneId });
     if (id !== segmentId || docId) openSegment(id);
     showView('script');
@@ -461,7 +462,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   // A citation the open document is asked to show; n makes asking twice for the same one count.
   const [spot, setSpot] = useState<(DocSpot & { docId: string; n: number }) | null>(null);
   const openDocument = (id: string, at?: DocSpot) => {
-    if (playback.rec) { setError('Stop the recording first.'); return; }
+    if (playback.rec) { setError(tr('Stop the recording first.')); return; }
     setSpot(at ? { ...at, docId: id, n: Date.now() } : null);
     showView('script'); // the centre panel
     if (!isMobile) { go(`/p/${projectId}/d/${id}`); return; }
@@ -511,7 +512,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
   // Showing another view, or turning to one that stands beside the one in use.
   const switchTo = (id: string, from: Views = viewsRef.current) => {
-    if (playback.rec) { setError('Stop the recording first.'); return; }
+    if (playback.rec) { setError(tr('Stop the recording first.')); return; }
     (document.activeElement as HTMLElement | null)?.blur?.();
     const next = activate(from, id);
     if (next.lastScript !== from.lastScript) setAudioEdit(null);
@@ -531,15 +532,15 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const switchRef = useRef(switchTo); switchRef.current = switchTo;
   const closeDocument = () => switchTo(viewsRef.current.lastScript);
   const closeView = (t: ViewTab) => {
-    if (t.kind === 'script' && t.id === views.lastScript && playback.rec) { setError('Stop the recording first.'); return; }
-    if (t.kind === 'doc' && dirtyDocs.has(t.docId) && !window.confirm('This document has unsaved changes. Close it and lose them?')) return;
+    if (t.kind === 'script' && t.id === views.lastScript && playback.rec) { setError(tr('Stop the recording first.')); return; }
+    if (t.kind === 'doc' && dirtyDocs.has(t.docId) && !window.confirm(tr('This document has unsaved changes. Close it and lose them?'))) return;
     if (t.kind === 'doc') visitedDocs.current.delete(t.docId);
     const next = closeTabs(viewsRef.current, [t.id]);
     if (next.active === viewsRef.current.active) setViews(next); else switchTo(next.active, next);
   };
   const addView = () => {
     if (!canAddScript(viewsRef.current)) return;
-    if (playback.rec) { setError('Stop the recording first.'); return; }
+    if (playback.rec) { setError(tr('Stop the recording first.')); return; }
     const from = scriptTab(viewsRef.current), id = newTabId();
     const copy: ScriptTab = { ...from, id };
     if (playback.pos) savedPos.current[id] = playback.pos;
@@ -556,7 +557,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const soundFrom = useRef<'library' | 'characters' | null>(null);
   // A document in front does not stop the script: what is playing goes on, and the bar stays.
   const playLib = useCallback((t: LibTrack, startFrac?: number) => {
-    if (playback.rec) { setError('Stop the recording first.'); return; } // the sound would go into the microphone
+    if (playback.rec) { setError(tr('Stop the recording first.')); return; } // the sound would go into the microphone
     playbacks.pauseAll();
     const from = currentSection();
     soundFrom.current = from === 'library' || from === 'characters' ? from : null;
@@ -577,7 +578,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   const capture = useCaptureController({
     // Nothing else may sound or record while the microphone is open.
     prepare: () => {
-      if (playbackNow.current.rec) { setError('Stop the recording first.'); return false; }
+      if (playbackNow.current.rec) { setError(tr('Stop the recording first.')); return false; }
       lib.close(); playbacks.pauseAll(); return true;
     },
     onContent: (c) => { if (segmentsRef.current[c.segment.id]) onContentRef.current(c); else refreshAfterEdit(); },
@@ -590,7 +591,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     const store = playbackNow.current, c = contentRef.current;
     const si = c ? c.scenes.findIndex((s) => s.cues.some((q) => q.id === cueId)) : -1;
     if (!c || si < 0) return;
-    if (store.rec) { setError('Stop the recording first.'); return; }
+    if (store.rec) { setError(tr('Stop the recording first.')); return; }
     lib.close();
     playbacks.pauseAll(fromTimeline ? store : undefined); // anything else would be heard in the take
     const q = c.scenes[si]!.cues.find((x) => x.id === cueId)!;
@@ -745,7 +746,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
   const undoTools = viewOnly ? null : (
     <UndoButtons projectId={projectId} editionId={editionNow ?? null} onDone={undone} onError={setError}
-      blocked={!online ? 'Undo and redo need a connection.' : waitingOps.length ? 'Undo and redo wait until the offline edits are sent.' : recNow ? 'Stop the recording first.' : editing ? 'Save or discard the text you are editing first.' : null} />);
+      blocked={!online ? tr('Undo and redo need a connection.') : waitingOps.length ? tr('Undo and redo wait until the offline edits are sent.') : recNow ? tr('Stop the recording first.') : editing ? tr('Save or discard the text you are editing first.') : null} />);
 
   const [integrations, setIntegrations] = useState(false);
   // The burger's counter: authors and editors see the changes since the last snapshot; a voice actor the speeches
@@ -760,15 +761,15 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       .then((r) => { if (live) setWorkLeft(r.cues.length + (r.characters?.length ?? 0)); }).catch(() => undefined);
     return () => { live = false; };
   }, [workKind, editionNow, story]);
-  const workTitle = workKind === 'record' ? `${workLeft} speech${workLeft === 1 ? '' : 'es'} to record` : `${workLeft} to translate`;
+  const workTitle = workKind === 'record' ? (workLeft === 1 ? tr('{0} speech to record', workLeft) : tr('{0} speeches to record', workLeft)) : tr('{0} to translate', workLeft);
   const workHint = workKind && workLeft > 0 ? <WorkCount n={workLeft} kind={workKind} title={workTitle} /> : undefined;
   const changes = project?.dirtySince ? project.changesSinceSnapshot : 0;
-  const burgerBadge = staff ? (changes > 0 && <span className="burger-badge" title={`${changes} saved change${changes === 1 ? '' : 's'} since the last snapshot`}>{changes > 99 ? '99+' : changes}</span>)
+  const burgerBadge = staff ? (changes > 0 && <span className="burger-badge" title={(changes === 1 ? tr('{0} saved change since the last snapshot', changes) : tr('{0} saved changes since the last snapshot', changes))}>{changes > 99 ? '99+' : changes}</span>)
     : workKind && workLeft > 0 ? <span className="burger-badge" title={workTitle}>{workLeft > 99 ? '99+' : workLeft}</span> : null;
   const saveSnapshot = async () => {
     setSaving(true); setSaved(''); setError('');
-    try { await api('POST', `/api/projects/${projectId}/snapshot`, {}); setSaved('Snapshot saved.'); await loadProject(); }
-    catch (e: any) { setError(e.status === 404 ? 'Snapshots are not available yet.' : errorText(e)); }
+    try { await api('POST', `/api/projects/${projectId}/snapshot`, {}); setSaved(tr('Snapshot saved.')); await loadProject(); }
+    catch (e: any) { setError(e.status === 404 ? tr('Snapshots are not available yet.') : errorText(e)); }
     finally { setSaving(false); }
   };
 
@@ -801,12 +802,12 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     <div className={'script' + (isMobile && landscape ? ' m-land' : '') + (isMobile && landscape && fullTimeline && transport ? ' tl-on' : '')}>
       {isMobile ? (
         <header className="topbar mobile-top" ref={headerRef}>
-          <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
+          <a href="#/" className="brand" title={tr('Projects')}><BlackbirdIcon /></a>
           <div className={'m-title' + (mview === 'characters' && dialog ? ' tap' : '')} onClick={() => { if (mview === 'characters' && dialog) closeEditor(!!dialog.then); }}><div className="m-line"><b>{mview === 'script' ? project.title : MOBILE_VIEWS.find((v) => v.id === mview)!.label}</b>{mview === 'script' && <OnlineSign />}</div>
-            {(mview !== 'script' || viewOnly) && <span>{mview === 'script' ? (viewOnly ? 'view only' : perms.role.replace('_', ' ')) : project.title + (viewOnly ? ' · view only' : '')}</span>}</div>
+            {(mview !== 'script' || viewOnly) && <span>{mview === 'script' ? (viewOnly ? tr('view only') : tr(perms.role.replace('_', ' '))) : project.title + (viewOnly ? ` ${tr('· view only')}` : '')}</span>}</div>
           {mview === 'script' && undoTools}
           {editionPicker}
-          <MenuButton className="m-menu" title="Menu" items={mobileMenu(mview, (v) => {
+          <MenuButton className="m-menu" title={tr('Menu')} items={mobileMenu(mview, (v) => {
               if (v === 'characters' && mview === 'characters' && dialog) closeEditor(!!dialog.then);
               else { showView(v); if (v === 'script' && docId) closeDocument(); }
             }, {
@@ -818,17 +819,17 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         </header>
       ) : (
       <header className="topbar" ref={headerRef}>
-        <a href="#/" className="brand" title="Projects"><BlackbirdIcon /></a>
+        <a href="#/" className="brand" title={tr('Projects')}><BlackbirdIcon /></a>
         <a className="topbar-title" href={`#/p/${projectId}`} title={project.title}>{project.title}</a><OnlineSign />{undoTools}
         <span className="grow" />
-        {viewOnly && <span className="muted small">view only</span>}
+        {viewOnly && <span className="muted small">{tr('view only')}</span>}
         {editionPicker}
-        <MenuButton className="m-menu" title="Menu" items={[
-          { label: 'Project Overview', hint: workHint, onClick: () => go(`/p/${projectId}`) },
-          { label: 'All projects', onClick: () => go('/') },
+        <MenuButton className="m-menu" title={tr('Menu')} items={[
+          { label: tr('Project Overview'), hint: workHint, onClick: () => go(`/p/${projectId}`) },
+          { label: tr('All projects'), onClick: () => go('/') },
           'sep',
-          ...(!staff ? [] : [{ label: saving ? 'Saving…' : 'Save snapshot', hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving || !online, onClick: () => void saveSnapshot() } as MenuItem,
-            { label: 'Integrations', onClick: () => setIntegrations(true) } as MenuItem, 'sep' as const]),
+          ...(!staff ? [] : [{ label: saving ? tr('Saving…') : tr('Save snapshot'), hint: project.dirtySince ? <ChangeCount n={project.changesSinceSnapshot} /> : ago(project.lastSnapshotAt), disabled: saving || !online, onClick: () => void saveSnapshot() } as MenuItem,
+            { label: tr('Integrations'), onClick: () => setIntegrations(true) } as MenuItem, 'sep' as const]),
           ...accountItems(onAccount, onLogout),
         ]}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
@@ -837,7 +838,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       </header>)}
       {capture.target && <RecordCuePanel {...capture.panel} />}
       {integrations && <IntegrationsDialog projectId={projectId} onClose={() => { setIntegrations(false); window.dispatchEvent(new Event('ai-changed')); }} />}
-      <Message title="Snapshot" text={saved} onClose={() => setSaved('')} />
+      <Message title={tr('Snapshot')} text={saved} onClose={() => setSaved('')} />
       <Message text={error} onClose={() => setError('')} />
       {sceneImport.dialog}
       {scriptExport.dialogs}
@@ -848,12 +849,12 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         <div className={'story' + (foldLeft ? ' folded' : '')}>
           {foldLeft && (
             <div className="panel-strip">
-              <button type="button" className="fold" aria-label="Expand the left panel" title="Expand" onClick={() => setLeftFolded(false)}><ChevronIcon right /></button>
-              {(['script', 'documents'] as const).map((t) => <button key={t} type="button" className={leftShown === t ? 'on' : ''} aria-label={t === 'script' ? 'Script' : 'Documents'} title={t === 'script' ? 'Script' : 'Documents'}
+              <button type="button" className="fold" aria-label={tr('Expand the left panel')} title={tr('Expand')} onClick={() => setLeftFolded(false)}><ChevronIcon right /></button>
+              {(['script', 'documents'] as const).map((t) => <button key={t} type="button" className={leftShown === t ? 'on' : ''} aria-label={t === 'script' ? tr('Script') : tr('Documents')} title={t === 'script' ? tr('Script') : tr('Documents')}
                 onClick={() => { setLeftTab(t); setLeftFolded(false); }}>{t === 'script' ? <QuillIcon /> : <PageIcon />}</button>)}
             </div>)}
-          <PanelTabs tabs={[{ id: 'script', name: 'Script', icon: <QuillIcon /> }, { id: 'documents', name: 'Documents', icon: <PageIcon /> }]} current={leftShown} onPick={setLeftTab}
-            after={!isMobile && <button type="button" className="fold" aria-label="Collapse the left panel" title="Collapse" onClick={() => setLeftFolded(true)}><ChevronIcon /></button>} />
+          <PanelTabs tabs={[{ id: 'script', name: tr('Script'), icon: <QuillIcon /> }, { id: 'documents', name: tr('Documents'), icon: <PageIcon /> }]} current={leftShown} onPick={setLeftTab}
+            after={!isMobile && <button type="button" className="fold" aria-label={tr('Collapse the left panel')} title={tr('Collapse')} onClick={() => setLeftFolded(true)}><ChevronIcon /></button>} />
           {leftShown === 'script' ? <StoryIndex projectId={projectId} story={story} currentSegmentId={covered ? undefined : segmentId} currentSceneId={covered ? null : curScene} scenesOf={(s) => segments[s.id]?.scenes ?? s.scenes ?? []} readOnly={!!readOnly}
             onOpenScene={openScene}
             onPick={() => showView('script')}
@@ -874,11 +875,11 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
         {/* Dragging needs the groups as they are: not while a narrow window shows them as one. */}
         <ViewTabs views={views} groups={splitOn ? groups : [views.tabs]} style={columnsStyle} visible={visible} story={tabsStory!} editions={editions} segments={segments}
           onSegment={(t, id) => {
-            if (storeOf(t).rec) { setError('Stop the recording first.'); return; }
+            if (storeOf(t).rec) { setError(tr('Stop the recording first.')); return; }
             if (t.segmentId !== id) openSegment(id);
             else centreEl?.querySelector(`[data-view-id="${t.id}"]`)?.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          onScene={(t, sceneId) => { if (storeOf(t).rec) setError('Stop the recording first.'); else setJumping({ tabId: t.id, segmentId: t.segmentId!, sceneId }); }}
+          onScene={(t, sceneId) => { if (storeOf(t).rec) setError(tr('Stop the recording first.')); else setJumping({ tabId: t.id, segmentId: t.segmentId!, sceneId }); }}
           documents={documents} dirty={dirtyDocs} storeOf={storeOf} onClose={closeView} onAdd={addView}
           split={isMobile ? undefined : { room, onSplit: (id) => rearrange(splitAt(viewsRef.current, id)), onJoin: () => rearrange(joinGroups(viewsRef.current)) }}
           onMove={isMobile || (groups.length > 1 && !splitOn) ? undefined : (id, group, before) => {
@@ -956,8 +957,8 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
 
 type MobileView = 'script' | 'index' | 'documents' | 'assistants' | 'characters' | 'flagged' | 'library' | 'notes';
 const MOBILE_VIEWS: { id: MobileView; label: string; icon: ReactNode }[] = [
-  { id: 'index', label: 'Index', icon: <IndexIcon /> }, { id: 'script', label: 'Script', icon: <QuillIcon /> }, { id: 'documents', label: 'Documents', icon: <PageIcon /> },
-  { id: 'assistants', label: 'Assistants', icon: <AssistantIcon /> }, { id: 'characters', label: 'Characters', icon: <PersonIcon /> }, { id: 'flagged', label: 'Flagged', icon: <FlagIcon /> }, { id: 'library', label: 'Library', icon: <FolderIcon /> }, { id: 'notes', label: 'Notes', icon: <NoteIcon /> },
+  { id: 'index', label: tr('Index'), icon: <IndexIcon /> }, { id: 'script', label: tr('Script'), icon: <QuillIcon /> }, { id: 'documents', label: tr('Documents'), icon: <PageIcon /> },
+  { id: 'assistants', label: tr('Assistants'), icon: <AssistantIcon /> }, { id: 'characters', label: tr('Characters'), icon: <PersonIcon /> }, { id: 'flagged', label: tr('Flagged'), icon: <FlagIcon /> }, { id: 'library', label: tr('Library'), icon: <FolderIcon /> }, { id: 'notes', label: tr('Notes'), icon: <NoteIcon /> },
 ];
 
 /** The phone's menu: which panel fills the screen, then the actions the desktop top bar has. */
@@ -968,11 +969,11 @@ function mobileMenu(current: MobileView, show: (v: MobileView) => void, o: {
     // The texts first, then the panels beside them.
     ...MOBILE_VIEWS.filter((v) => v.id !== 'assistants' || o.assists).flatMap((v): MenuItem[] => [{ label: v.label, icon: v.icon, current: v.id === current, onClick: () => show(v.id) }, ...(v.id === 'documents' ? ['sep' as const] : [])]),
     'sep',
-    { label: 'Project Overview', hint: o.workHint, onClick: o.onProject },
-    { label: 'All projects', onClick: o.onProjects },
+    { label: tr('Project Overview'), hint: o.workHint, onClick: o.onProject },
+    { label: tr('All projects'), onClick: o.onProjects },
     'sep',
-    ...(o.readOnly ? [] : [{ label: o.saving ? 'Saving…' : 'Save snapshot', hint: o.status, disabled: o.saving || !isOnline(), onClick: o.onSnapshot } as MenuItem,
-      { label: 'Integrations', onClick: o.onIntegrations } as MenuItem, 'sep' as const]),
+    ...(o.readOnly ? [] : [{ label: o.saving ? tr('Saving…') : tr('Save snapshot'), hint: o.status, disabled: o.saving || !isOnline(), onClick: o.onSnapshot } as MenuItem,
+      { label: tr('Integrations'), onClick: o.onIntegrations } as MenuItem, 'sep' as const]),
     ...accountItems(o.onAccount, o.onLogout),
   ];
 }
@@ -1019,7 +1020,7 @@ function ColumnDivider({ at, onChange }: { at: number; onChange: (shares: number
     handle.addEventListener('lostpointercapture', up);
   };
   return <div className="col-split" role="separator" aria-orientation="vertical" style={{ gridColumn: at + 1 }}
-    onPointerDown={start} onDoubleClick={() => onChange(null)} title="Drag to resize (double-click to even out)" />;
+    onPointerDown={start} onDoubleClick={() => onChange(null)} title={tr('Drag to resize (double-click to even out)')} />;
 }
 
 /** A draggable divider between a side panel and the writing panel; the width is remembered in the browser. */
@@ -1040,7 +1041,7 @@ function Splitter({ side, width, onChange }: { side: 'left' | 'right'; width: nu
     window.addEventListener('pointerup', up);
   };
   return <div className={'splitter sp-' + side} style={side === 'left' ? { left: `calc(var(--lw) - 3px)` } : { right: `calc(var(--rw) - 3px)` }}
-    onPointerDown={start} onDoubleClick={() => onChange(side === 'left' ? 280 : 320)} title="Drag to resize (double-click to reset)" />;
+    onPointerDown={start} onDoubleClick={() => onChange(side === 'left' ? 280 : 320)} title={tr('Drag to resize (double-click to reset)')} />;
 }
 
 /** A count of work left, as a small badge: a microphone for speeches to record, a pencil for what is to translate. */

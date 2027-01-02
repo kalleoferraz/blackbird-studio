@@ -2,6 +2,7 @@
 // speech cue without a character from the take and has its words written into the cue; a take for an existing cue is only
 // added to it. Recording from the timeline runs the playhead along. Every recording ends with the review dialog, to trim
 // the take (2026-12-02; before, only one started from the timeline).
+import { tr } from './i18n.ts';
 import { holdUpdates } from './updates.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -67,7 +68,7 @@ export function useCaptureController(o: { prepare: () => boolean; onContent: (c:
     mark(true);
     api<SegmentContent>('POST', `/api/cues/${cueId}/transcribe`, {})
       .then((c) => { latest.current.onContent(c); if ((c as { renamedTakes?: number }).renamedTakes) window.dispatchEvent(new Event('library-changed')); })
-      .catch((e) => latest.current.onError(`The recording is saved, but it could not be transcribed: ${errorText(e)}`))
+      .catch((e) => latest.current.onError(tr('The recording is saved, but it could not be transcribed: {0}', errorText(e))))
       .finally(() => mark(false));
   }, []);
   const record = useCallback((sceneId: string, afterCueId: string | null) => {
@@ -86,7 +87,7 @@ export function useCaptureController(o: { prepare: () => boolean; onContent: (c:
       isolate: target && voice?.enabled && perms.can('ai.generate') ? async (wav: Blob) => {
         const q = 'cueId' in target ? `cueId=${target.cueId}` : `sceneId=${target.sceneId}`;
         const res = await fetch(`/api/audio-isolation?${q}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream' }, body: wav });
-        if (!res.ok) { const b = await res.json().catch(() => null) as { message?: string } | null; throw new Error(b?.message ?? `Error ${res.status}`); }
+        if (!res.ok) { const b = await res.json().catch(() => null) as { message?: string } | null; throw new Error(b?.message ?? tr('Error {0}', res.status)); }
         return res.arrayBuffer();
       } : undefined,
     },
@@ -152,7 +153,7 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
     MicRecorder.open().then((m) => {
       if (gone) { m.close(); return; }
       mic.current = m; m.start(); setPhase('recording'); along.current?.run(0);
-    }).catch((e) => { if (!gone) setMessage(`The microphone is not available: ${errorText(e)}`); });
+    }).catch((e) => { if (!gone) setMessage(tr('The microphone is not available: {0}', errorText(e))); });
     const leaving = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', leaving);
     return () => { gone = true; mic.current?.close(); along.current?.end(); window.removeEventListener('beforeunload', leaving); };
@@ -164,7 +165,7 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
       const m = mic.current;
       if (!m) return;
       setMs(m.keptMs);
-      if ((m.keptMs / 1000) * m.sampleRate * 3 >= MAX_BYTES) { m.pause(); along.current?.hold(); setPhase('paused'); setMessage('This is the longest take the server accepts. Save it and record another.'); }
+      if ((m.keptMs / 1000) * m.sampleRate * 3 >= MAX_BYTES) { m.pause(); along.current?.hold(); setPhase('paused'); setMessage(tr('This is the longest take the server accepts. Save it and record another.')); }
     }, 200);
     return () => clearInterval(t);
   }, [phase]);
@@ -200,7 +201,7 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
     try {
       // Kept until the upload has worked, so a failed save can be tried again.
       take.current ??= await mic.current!.stop();
-      if (take.current.durationMs < MIN_TAKE_MS) { take.current = null; setPhase('unsaved'); setMessage('That recording was too short to keep.'); return; }
+      if (take.current.durationMs < MIN_TAKE_MS) { take.current = null; setPhase('unsaved'); setMessage(tr('That recording was too short to keep.')); return; }
       const whole = take.current;
       let keep: Keep | null = { fromMs: 0, toMs: whole.durationMs };
       if (review) {
@@ -210,14 +211,14 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
       if (keep) await save(keep.take ?? whole, keep); // otherwise the take was thrown away in the review
       onClose();
     } catch (e) {
-      setPhase('unsaved'); setMessage(`The take could not be saved: ${errorText(e)}`);
+      setPhase('unsaved'); setMessage(tr('The take could not be saved: {0}', errorText(e)));
     }
   };
 
   const active = phase === 'recording' || phase === 'paused';
   const saveable = active || (phase === 'unsaved' && !!take.current);
-  const state = phase === 'opening' ? 'Waiting for the microphone…' : phase === 'recording' ? 'Recording' : phase === 'paused' ? 'Paused' : phase === 'saving' ? 'Saving…' : 'Not saved';
-  const toggle = phase === 'recording' ? 'Pause' : mark === null ? 'Resume' : 'Record over from the mark';
+  const state = phase === 'opening' ? tr('Waiting for the microphone…') : phase === 'recording' ? tr('Recording') : phase === 'paused' ? tr('Paused') : phase === 'saving' ? tr('Saving…') : tr('Not saved');
+  const toggle = phase === 'recording' ? tr('Pause') : mark === null ? tr('Resume') : tr('Record over from the mark');
   // The bar takes the player bar's place and size (measured again when the window changes). The backdrop keeps the script still.
   const [place, setPlace] = useState(playerPlace);
   useEffect(() => {
@@ -259,16 +260,16 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
   };
   return createPortal(
     <div className="backdrop sheet-backdrop">
-      <div className="navbar record-bar" role="dialog" aria-label={transcription ? 'Record cue' : 'Record a take'} style={place}>
+      <div className="navbar record-bar" role="dialog" aria-label={transcription ? tr('Record cue') : tr('Record a take')} style={place}>
         <div className={'record-grid' + (transcription ? '' : ' plain')}>
           <div className="record-top">
             {transcription && <div className={'record-cc' + (told ? ' told' : '')}>
-              <button type="button" role="switch" aria-checked={send} aria-label="Transcribe the recording" aria-describedby="record-cc-tip" className={send ? 'on' : ''}
+              <button type="button" role="switch" aria-checked={send} aria-label={tr('Transcribe the recording')} aria-describedby="record-cc-tip" className={send ? 'on' : ''}
                 aria-disabled={!transcription.available || phase === 'saving'} onClick={toggleText} onBlur={() => setTold(0)}><Icon>{CC}</Icon></button>
               <div className="record-tip" id="record-cc-tip" role="tooltip">
                 <span className="record-tip-label">
-                  <b>{send ? 'Transcribe speech' : 'Audio only'}</b>
-                  <small>{send ? 'Sent to ElevenLabs when saved' : transcription.available ? 'Saved without text, not sent' : 'No ElevenLabs key: saved without text'}</small>
+                  <b>{send ? tr('Transcribe speech') : tr('Audio only')}</b>
+                  <small>{send ? tr('Sent to ElevenLabs when saved') : transcription.available ? tr('Saved without text, not sent') : tr('No ElevenLabs key: saved without text')}</small>
                 </span>
                 <span className={'record-check' + (send ? ' on' : '')}><Icon>{send ? CHECK : null}</Icon></span>
               </div>
@@ -280,11 +281,11 @@ export function RecordCuePanel({ onClose, save, transcription, sync, review }: {
             <span className={'record-dot' + (phase === 'recording' ? ' on' : '')} />{state}
           </div>
           <div className="nav-ctrls">
-            <button type="button" className="side" aria-label="Discard" title="Discard the recording (Esc)" disabled={phase === 'saving'} onClick={onClose}><Icon>{CROSS}</Icon></button>
-            <button type="button" className="play rec" aria-label={active ? toggle : 'Record'} title={active ? `${toggle} (Space)` : state} disabled={!active} onClick={pauseResume}>
+            <button type="button" className="side" aria-label={tr('Discard')} title={tr('Discard the recording (Esc)')} disabled={phase === 'saving'} onClick={onClose}><Icon>{CROSS}</Icon></button>
+            <button type="button" className="play rec" aria-label={active ? toggle : tr('Record')} title={active ? tr('{0} (Space)', toggle) : state} disabled={!active} onClick={pauseResume}>
               {phase === 'saving' ? <span className="rec-count">…</span> : <Icon>{phase === 'recording' ? ICONS.pause : ICONS.rec}</Icon>}
             </button>
-            <button type="button" className="side" aria-label="Save" title="Save the recording (Enter)" disabled={!saveable} onClick={() => void finish()}><Icon>{CHECK}</Icon></button>
+            <button type="button" className="side" aria-label={tr('Save')} title={tr('Save the recording (Enter)')} disabled={!saveable} onClick={() => void finish()}><Icon>{CHECK}</Icon></button>
           </div>
           <div className="record-time">{formatClock(ms)}</div>
         </div>

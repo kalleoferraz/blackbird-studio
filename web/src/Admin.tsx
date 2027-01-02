@@ -1,15 +1,18 @@
+import { tr, trd, trx } from './i18n.ts';
 import { CopyIcon, copyText } from './copy.tsx';
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api.ts';
 import type { Me } from './types.ts';
 import { AdminModels } from './AdminModels.tsx';
+import { AdminTranslations } from './AdminTranslations.tsx';
+import { go } from './App.tsx';
 import { Brand } from './Brand.tsx';
 import { Confirm, Dialog, errorText, MenuButton, Message } from './ui.tsx';
 
 interface AdminUser { id: string; email: string; displayName: string; isAdmin: boolean; developer: boolean; disabled: boolean; mustChangePassword: boolean; memberships: { projectId: string; title: string; role: string }[] }
 interface AdminTeam { id: string; name: string; members: { id: string; email: string; displayName: string }[] }
 
-export function Admin({ me, onLogout, onAccount }: { me: Me; onLogout: () => void; onAccount: () => void }) {
+export function Admin({ me, tab, onLogout, onAccount }: { me: Me; tab: '' | 'translations'; onLogout: () => void; onAccount: () => void }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [teams, setTeams] = useState<AdminTeam[]>([]);
   const [message, setMessage] = useState<string>('');
@@ -73,63 +76,65 @@ export function Admin({ me, onLogout, onAccount }: { me: Me; onLogout: () => voi
     setBatchBusy(false); setBatch(null);
     if (fromSelection) setSelected(new Set());
     if (done.length) setSecrets(done);
-    if (failed.length) setFailures({ title: `Could not ${{ reset: 'reset passwords', disable: 'disable', enable: 'enable', remove: 'remove' }[kind]}`, items: failed });
+    if (failed.length) setFailures({ title: { reset: tr('Could not reset passwords'), disable: tr('Could not disable'), enable: tr('Could not enable'), remove: tr('Could not remove') }[kind], items: failed });
     try { await load(); } catch (e) { setMessage(errorText(e)); }
   };
   const editKeys = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); saveEdit(); } else if (e.key === 'Escape') setEditing(null); };
 
   return (
     <div className="page">
-      <header className="topbar"><Brand /><span className="muted">Administration</span><span className="grow" />
-        <span className="muted">{me.user.email}</span><button onClick={onAccount}>Account settings</button><button onClick={onLogout}>Sign out</button></header>
+      <header className="topbar"><Brand /><span className="muted">{tr('Administration')}</span><span className="grow" />
+        <span className="muted">{me.user.email}</span><button onClick={onAccount}>{tr('Account settings')}</button><button onClick={onLogout}>{tr('Sign out')}</button></header>
+      <div className="tabs integ-tabs" role="tablist">{([['', tr('Accounts and AI models')], ['translations', tr('Translations')]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => go(id ? `/admin/${id}` : '/')}>{label}</button>)}</div>
+      {tab === 'translations' ? <AdminTranslations /> : <>
       <Message text={message} onClose={() => setMessage('')} />
       <section className="card">
-        <h2 className="card-head accounts-head"><span>Accounts</span>
+        <h2 className="card-head accounts-head"><span>{tr('Accounts')}</span>
           <span className="grow" />
-          <MenuButton className={'icon-btn filter-toggle' + (filter.password !== 'all' ? ' on' : '')} title="Filter by password status" items={[
-            { label: 'See only with temporary passwords reset', checked: filter.password === 'temporary', onClick: () => setFilter({ ...filter, password: 'temporary' }) },
-            { label: 'See only with own defined passwords', checked: filter.password === 'own', onClick: () => setFilter({ ...filter, password: 'own' }) },
-            { label: 'See all accounts regardless of password status', checked: filter.password === 'all', onClick: () => setFilter({ ...filter, password: 'all' }) },
+          <MenuButton className={'icon-btn filter-toggle' + (filter.password !== 'all' ? ' on' : '')} title={tr('Filter by password status')} items={[
+            { label: tr('See only with temporary passwords reset'), checked: filter.password === 'temporary', onClick: () => setFilter({ ...filter, password: 'temporary' }) },
+            { label: tr('See only with own defined passwords'), checked: filter.password === 'own', onClick: () => setFilter({ ...filter, password: 'own' }) },
+            { label: tr('See all accounts regardless of password status'), checked: filter.password === 'all', onClick: () => setFilter({ ...filter, password: 'all' }) },
           ]}>{filter.password === 'temporary' ? <TempPassIcon /> : <KeyIcon />}</MenuButton>
-          <MenuButton className={'icon-btn filter-toggle' + (filter.status !== 'all' ? ' on' : '')} title="Filter by account status" items={[
-            { label: 'See only enabled users (default)', checked: filter.status === 'enabled', onClick: () => setFilter({ ...filter, status: 'enabled' }) },
-            { label: 'See only disabled users', checked: filter.status === 'disabled', onClick: () => setFilter({ ...filter, status: 'disabled' }) },
-            { label: 'See all users', checked: filter.status === 'all', onClick: () => setFilter({ ...filter, status: 'all' }) },
+          <MenuButton className={'icon-btn filter-toggle' + (filter.status !== 'all' ? ' on' : '')} title={tr('Filter by account status')} items={[
+            { label: tr('See only enabled users (default)'), checked: filter.status === 'enabled', onClick: () => setFilter({ ...filter, status: 'enabled' }) },
+            { label: tr('See only disabled users'), checked: filter.status === 'disabled', onClick: () => setFilter({ ...filter, status: 'disabled' }) },
+            { label: tr('See all users'), checked: filter.status === 'all', onClick: () => setFilter({ ...filter, status: 'all' }) },
           ]}>{filter.status === 'enabled' ? <EnableIcon /> : <DisableIcon />}</MenuButton>
         </h2>
         <table className="table accounts-table">
-          <thead><tr><th className="check-col"><input type="checkbox" aria-label="Select all" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={() => setSelected(allPicked ? new Set() : new Set(listed.map((u) => u.id)))} /></th><th>Name</th><th>Email</th><th>Teams</th><th className="acc-dev">Developer</th>
+          <thead><tr><th className="check-col"><input type="checkbox" aria-label={tr('Select all')} checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={() => setSelected(allPicked ? new Set() : new Set(listed.map((u) => u.id)))} /></th><th>{tr('Name')}</th><th>{tr('Email')}</th><th>{tr('Teams')}</th><th className="acc-dev">{tr('Developer')}</th>
             <th className="actions"><div className="row end bulk-tools">
-              <button className="small-btn" disabled={batchBusy || !picked.length} title="Clear the selection" onClick={() => setSelected(new Set())}>Clear</button>
-              <button className="icon-btn" disabled={batchBusy || !picked.length} title="Reset passwords of the selected" aria-label="Reset passwords of the selected" onClick={() => setBatch('reset')}><KeyIcon /></button>
-              <button className="icon-btn" disabled={batchBusy || !picked.length} title="Disable the selected" aria-label="Disable the selected" onClick={() => setBatch('disable')}><DisableIcon /></button>
-              {picked.some((u) => u.disabled) && <button className="icon-btn enable" disabled={batchBusy} title="Enable the selected" aria-label="Enable the selected" onClick={() => setBatch('enable')}><EnableIcon /></button>}
-              <button className="icon-btn danger" disabled={batchBusy || !picked.length} title="Remove the selected" aria-label="Remove the selected" onClick={() => setBatch('remove')}><TrashIcon /></button>
+              <button className="small-btn" disabled={batchBusy || !picked.length} title={tr('Clear the selection')} onClick={() => setSelected(new Set())}>{tr('Clear')}</button>
+              <button className="icon-btn" disabled={batchBusy || !picked.length} title={tr('Reset passwords of the selected')} aria-label={tr('Reset passwords of the selected')} onClick={() => setBatch('reset')}><KeyIcon /></button>
+              <button className="icon-btn" disabled={batchBusy || !picked.length} title={tr('Disable the selected')} aria-label={tr('Disable the selected')} onClick={() => setBatch('disable')}><DisableIcon /></button>
+              {picked.some((u) => u.disabled) && <button className="icon-btn enable" disabled={batchBusy} title={tr('Enable the selected')} aria-label={tr('Enable the selected')} onClick={() => setBatch('enable')}><EnableIcon /></button>}
+              <button className="icon-btn danger" disabled={batchBusy || !picked.length} title={tr('Remove the selected')} aria-label={tr('Remove the selected')} onClick={() => setBatch('remove')}><TrashIcon /></button>
             </div></th></tr></thead>
           <tbody>{listed.map((u) => editing?.id === u.id ? (
             <tr key={u.id} className="editing">
-              <td className="check-col"><input type="checkbox" aria-label={`Select ${u.displayName}`} checked={selected.has(u.id)} onChange={() => toggle(u.id)} /></td>
-              <td className="acc-name"><input className="cell-input" size={1} aria-label="Name" autoFocus value={editing.displayName} maxLength={100} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} onKeyDown={editKeys} /></td>
-              <td className="acc-email"><input className="cell-input" size={1} aria-label="Email" type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} onKeyDown={editKeys} /></td>
+              <td className="check-col"><input type="checkbox" aria-label={tr('Select {0}', u.displayName)} checked={selected.has(u.id)} onChange={() => toggle(u.id)} /></td>
+              <td className="acc-name"><input className="cell-input" size={1} aria-label={tr('Name')} autoFocus value={editing.displayName} maxLength={100} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} onKeyDown={editKeys} /></td>
+              <td className="acc-email"><input className="cell-input" size={1} aria-label={tr('Email')} type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} onKeyDown={editKeys} /></td>
               <td className="acc-teams">{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
-              <td className="acc-dev"><label title="Sees the commit and what goes to and comes from the AI providers, in the live app too"><input type="checkbox" aria-label={`${u.displayName} is a developer`} checked={u.developer} onChange={(e) => { const developer = e.target.checked; void act(async () => { await api('POST', `/api/admin/users/${u.id}/developer`, { developer }); })(); }} /><span>Developer</span></label></td>
+              <td className="acc-dev"><label title={tr('Sees the commit and what goes to and comes from the AI providers, in the live app too')}><input type="checkbox" aria-label={tr('{0} is a developer', u.displayName)} checked={u.developer} onChange={(e) => { const developer = e.target.checked; void act(async () => { await api('POST', `/api/admin/users/${u.id}/developer`, { developer }); })(); }} /><span>{tr('Developer')}</span></label></td>
               <td className="actions"><div className="row end">
-                <button className="icon-btn" title="Save" aria-label="Save" disabled={!editing.displayName.trim() || !editing.email.trim()} onClick={saveEdit}><SaveIcon /></button>
-                <button className="icon-btn" title="Cancel" aria-label="Cancel" onClick={() => setEditing(null)}><CancelIcon /></button>
+                <button className="icon-btn" title={tr('Save')} aria-label={tr('Save')} disabled={!editing.displayName.trim() || !editing.email.trim()} onClick={saveEdit}><SaveIcon /></button>
+                <button className="icon-btn" title={tr('Cancel')} aria-label={tr('Cancel')} onClick={() => setEditing(null)}><CancelIcon /></button>
               </div></td>
             </tr>
           ) : (
             <tr key={u.id} className={u.disabled ? 'disabled-row' : ''}>
-              <td className="check-col"><input type="checkbox" aria-label={`Select ${u.displayName}`} checked={selected.has(u.id)} onChange={() => toggle(u.id)} /></td>
-              <td className="acc-name">{u.displayName}{u.mustChangePassword && <span className="temp-pass" title="Temporary password: must be changed at the next sign-in" aria-label="Temporary password"><TempPassIcon /></span>}</td>
+              <td className="check-col"><input type="checkbox" aria-label={tr('Select {0}', u.displayName)} checked={selected.has(u.id)} onChange={() => toggle(u.id)} /></td>
+              <td className="acc-name">{u.displayName}{u.mustChangePassword && <span className="temp-pass" title={tr('Temporary password: must be changed at the next sign-in')} aria-label={tr('Temporary password')}><TempPassIcon /></span>}</td>
               <td className="acc-email">{u.email}</td>
               <td className="acc-teams">{teams.filter((t) => t.members.some((m) => m.id === u.id)).map((t) => t.name).join(', ') || '—'}</td>
-              <td className="acc-dev"><label title="Sees the commit and what goes to and comes from the AI providers, in the live app too"><input type="checkbox" aria-label={`${u.displayName} is a developer`} checked={u.developer} onChange={(e) => { const developer = e.target.checked; void act(async () => { await api('POST', `/api/admin/users/${u.id}/developer`, { developer }); })(); }} /><span>Developer</span></label></td>
+              <td className="acc-dev"><label title={tr('Sees the commit and what goes to and comes from the AI providers, in the live app too')}><input type="checkbox" aria-label={tr('{0} is a developer', u.displayName)} checked={u.developer} onChange={(e) => { const developer = e.target.checked; void act(async () => { await api('POST', `/api/admin/users/${u.id}/developer`, { developer }); })(); }} /><span>{tr('Developer')}</span></label></td>
               <td className="actions"><div className="row end">
-                <button className="icon-btn" title="Edit name and email" aria-label="Edit name and email" onClick={() => { setMessage(''); setEditing({ id: u.id, displayName: u.displayName, email: u.email }); }}><EditIcon /></button>
-                <button className="icon-btn" title="Reset password" aria-label="Reset password" onClick={() => void runOn('reset', [u])}><KeyIcon /></button>
-                <button className={'icon-btn' + (u.disabled ? ' enable' : '')} title={u.disabled ? 'Enable' : 'Disable'} aria-label={u.disabled ? 'Enable' : 'Disable'} onClick={() => void runOn(u.disabled ? 'enable' : 'disable', [u])}>{u.disabled ? <EnableIcon /> : <DisableIcon />}</button>
-                <button className="icon-btn danger" title="Remove" aria-label="Remove" onClick={() => setRemovingUser(u)}><TrashIcon /></button>
+                <button className="icon-btn" title={tr('Edit name and email')} aria-label={tr('Edit name and email')} onClick={() => { setMessage(''); setEditing({ id: u.id, displayName: u.displayName, email: u.email }); }}><EditIcon /></button>
+                <button className="icon-btn" title={tr('Reset password')} aria-label={tr('Reset password')} onClick={() => void runOn('reset', [u])}><KeyIcon /></button>
+                <button className={'icon-btn' + (u.disabled ? ' enable' : '')} title={u.disabled ? tr('Enable') : tr('Disable')} aria-label={u.disabled ? tr('Enable') : tr('Disable')} onClick={() => void runOn(u.disabled ? 'enable' : 'disable', [u])}>{u.disabled ? <EnableIcon /> : <DisableIcon />}</button>
+                <button className="icon-btn danger" title={tr('Remove')} aria-label={tr('Remove')} onClick={() => setRemovingUser(u)}><TrashIcon /></button>
               </div></td>
             </tr>))}</tbody>
         </table>
@@ -137,71 +142,72 @@ export function Admin({ me, onLogout, onAccount }: { me: Me; onLogout: () => voi
           const r = await api<{ temporaryPassword: string; email: string }>('POST', '/api/admin/users', newUser);
           setSecrets([{ email: r.email, password: r.temporaryPassword }]); setNewUser({ email: '', displayName: '' });
         })(); }}>
-          <input placeholder="Name" value={newUser.displayName} onChange={(e) => setNewUser({ ...newUser, displayName: e.target.value })} />
-          <input placeholder="Email" type="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
-          <button className="primary" disabled={!newUser.email || !newUser.displayName}>Create account</button>
+          <input placeholder={tr('Name')} value={newUser.displayName} onChange={(e) => setNewUser({ ...newUser, displayName: e.target.value })} />
+          <input placeholder={tr('Email')} type="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
+          <button className="primary" disabled={!newUser.email || !newUser.displayName}>{tr('Create account')}</button>
         </form>
       </section>
 
       <section className="card">
-        <h2>Teams</h2>
-        <p className="muted">Authors can only add people who share a team with them.</p>
+        <h2>{tr('Teams')}</h2>
+        <p className="muted">{tr('Authors can only add people who share a team with them.')}</p>
         {teams.map((t) => (
           <div key={t.id} className="team">
             <div className="row"><strong>{t.name}</strong><span className="grow" />
-              <button onClick={() => setRename(t)}>Rename</button>
-              <button className="danger" onClick={() => setConfirmTeam(t)}>Delete</button></div>
+              <button onClick={() => setRename(t)}>{tr('Rename')}</button>
+              <button className="danger" onClick={() => setConfirmTeam(t)}>{tr('Delete')}</button></div>
             <div className="chips">
               {t.members.map((m) => (
                 <span key={m.id} className="chip">{m.displayName}
-                  <button title="Remove" onClick={act(() => api('DELETE', `/api/admin/teams/${t.id}/members/${m.id}`))}>×</button></span>))}
+                  <button title={tr('Remove')} onClick={act(() => api('DELETE', `/api/admin/teams/${t.id}/members/${m.id}`))}>×</button></span>))}
               <select value="" onChange={(e) => { if (e.target.value) void act(() => api('PUT', `/api/admin/teams/${t.id}/members/${e.target.value}`))(); }}>
-                <option value="">Add member…</option>
+                <option value="">{tr('Add member…')}</option>
                 {users.filter((u) => !u.isAdmin && !u.disabled && !t.members.some((m) => m.id === u.id)).map((u) => <option key={u.id} value={u.id}>{u.displayName}</option>)}
               </select>
             </div>
           </div>))}
         <form className="row" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('POST', '/api/admin/teams', { name: newTeam }); setNewTeam(''); })(); }}>
-          <input placeholder="New team name" value={newTeam} onChange={(e) => setNewTeam(e.target.value)} />
-          <button className="primary" disabled={!newTeam.trim()}>Create team</button>
+          <input placeholder={tr('New team name')} value={newTeam} onChange={(e) => setNewTeam(e.target.value)} />
+          <button className="primary" disabled={!newTeam.trim()}>{tr('Create team')}</button>
         </form>
       </section>
 
       <AdminModels />
+      </>}
 
       {secrets && (
-        <Dialog title={secrets.length === 1 ? 'Temporary password' : 'Temporary passwords'} onClose={() => setSecrets(null)}>
+        <Dialog title={secrets.length === 1 ? tr('Temporary password') : tr('Temporary passwords')} onClose={() => setSecrets(null)}>
           {secrets.length === 1 ? (<>
-            <p>For <strong>{secrets[0]!.email}</strong>. It is shown only now; the person must choose their own at first sign-in.</p>
+            <p>{trx('For {0}. It is shown only now; the person must choose their own at first sign-in.', <strong>{secrets[0]!.email}</strong>)}</p>
             <div className="copy-row"><code className="secret">{secrets[0]!.password}</code><CopyButton text={secrets[0]!.password} /></div>
           </>) : (<>
-            <p>{secrets.length} passwords. They are shown only now; each person must choose their own at first sign-in.</p>
+            <p>{tr('{0} passwords. They are shown only now; each person must choose their own at first sign-in.', secrets.length)}</p>
             <table className="table secrets-table"><tbody>{secrets.map((x) => (
               <tr key={x.email}><td>{x.email}</td><td><code>{x.password}</code></td><td className="actions"><div className="row end"><CopyButton text={x.password} /></div></td></tr>))}</tbody></table>
-            <div className="row"><CopyButton text={secrets.map((x) => `${x.email}\t${x.password}`).join('\n')} /><span className="muted small">all, one per line (email, tab, password)</span></div>
+            <div className="row"><CopyButton text={secrets.map((x) => `${x.email}\t${x.password}`).join('\n')} /><span className="muted small">{tr('all, one per line (email, tab, password)')}</span></div>
           </>)}
-          <div className="row end"><button className="primary" onClick={() => setSecrets(null)}>Done</button></div>
+          <div className="row end"><button className="primary" onClick={() => setSecrets(null)}>{tr('Done')}</button></div>
         </Dialog>)}
       {failures && (
         <Dialog title={failures.title} onClose={() => setFailures(null)}>
-          <p>{failures.items.length === 1 ? 'This account was left unchanged:' : `These ${failures.items.length} accounts were left unchanged:`}</p>
+          <p>{failures.items.length === 1 ? tr('This account was left unchanged:') : tr('These {0} accounts were left unchanged:', failures.items.length)}</p>
           <ul className="failure-list">{failures.items.map((f) => (
-            <li key={f.email}><strong>{f.name}</strong> <span className="muted small">{f.email}</span><div className="muted">{f.reason}</div></li>))}</ul>
-          <div className="row end"><button className="primary" onClick={() => setFailures(null)}>OK</button></div>
+            <li key={f.email}><strong>{f.name}</strong> <span className="muted small">{f.email}</span><div className="muted">{trd(f.reason)}</div></li>))}</ul>
+          <div className="row end"><button className="primary" onClick={() => setFailures(null)}>{tr('OK')}</button></div>
         </Dialog>)}
-      {batch && <Confirm title={{ reset: 'Reset passwords', disable: 'Disable accounts', enable: 'Enable accounts', remove: 'Remove accounts' }[batch]} danger={batch === 'remove'}
-        confirmLabel={{ reset: 'Reset', disable: 'Disable', enable: 'Enable', remove: 'Remove' }[batch]}
+      {batch && <Confirm title={{ reset: tr('Reset passwords'), disable: tr('Disable accounts'), enable: tr('Enable accounts'), remove: tr('Remove accounts') }[batch]} danger={batch === 'remove'}
+        confirmLabel={{ reset: tr('Reset'), disable: tr('Disable'), enable: tr('Enable'), remove: tr('Remove') }[batch]}
         message={batch === 'reset'
-          ? `Give ${picked.length} account(s) a new temporary password? Their current passwords stop working and they are signed out: ${picked.map((u) => u.displayName).join(', ')}.`
+          ? tr('Give {0} account(s) a new temporary password? Their current passwords stop working and they are signed out: {1}.', picked.length, picked.map((u) => u.displayName).join(', '))
           : batch === 'enable'
-          ? `Enable ${picked.filter((u) => u.disabled).length} account(s)? They can sign in again: ${picked.filter((u) => u.disabled).map((u) => u.displayName).join(', ')}.`
+          ? tr('Enable {0} account(s)? They can sign in again: {1}.', picked.filter((u) => u.disabled).length, picked.filter((u) => u.disabled).map((u) => u.displayName).join(', '))
           : batch === 'disable'
-          ? `Disable ${picked.filter((u) => !u.disabled).length} account(s)? They are signed out and cannot sign in until enabled again: ${picked.filter((u) => !u.disabled).map((u) => u.displayName).join(', ')}.`
-          : `Remove ${picked.length} account(s) for good? They lose every project and team; their notes stay, without an author. This cannot be undone: ${picked.map((u) => u.displayName).join(', ')}.`}
+          ? tr('Disable {0} account(s)? They are signed out and cannot sign in until enabled again: {1}.', picked.filter((u) => !u.disabled).length, picked.filter((u) => !u.disabled).map((u) => u.displayName).join(', '))
+          : tr('Remove {0} account(s) for good? They lose every project and team; their notes stay, without an author. This cannot be undone: {1}.', picked.length, picked.map((u) => u.displayName).join(', '))}
         onConfirm={() => runOn(batch, picked, true)} onClose={() => setBatch(null)} />}
-      {removingUser && <Confirm title="Remove account" danger confirmLabel="Remove" message={`Remove the account of ${removingUser.displayName} (${removingUser.email}) for good? They lose every project and team; their notes stay, without an author. This cannot be undone.`}
+      {removingUser && <Confirm title={tr('Remove account')} danger confirmLabel={tr('Remove')} message={tr('Remove the account of {0} ({1}) for good? They lose every project and team; their notes stay, without an author. This cannot be undone.', removingUser.displayName, removingUser.email)}
         onConfirm={() => runOn('remove', [removingUser])} onClose={() => setRemovingUser(null)} />}
-      {confirmTeam && <Confirm title="Delete team" danger confirmLabel="Delete" message={`Delete "${confirmTeam.name}"? Existing project members keep their access.`}
+      {confirmTeam && <Confirm title={tr('Delete team')} danger confirmLabel={tr('Delete')} message={tr('Delete "{0}"? Existing project members keep their access.', confirmTeam.name)}
         onConfirm={act(() => api('DELETE', `/api/admin/teams/${confirmTeam.id}`))} onClose={() => setConfirmTeam(null)} />}
       {rename && <RenameTeam team={rename} onClose={() => setRename(null)} onSave={(n) => act(() => api('PATCH', `/api/admin/teams/${rename.id}`, { name: n }))()} />}
     </div>
@@ -215,8 +221,8 @@ function CopyButton({ text }: { text: string }) {
     setDone(true); setTimeout(() => setDone(false), 2000);
   };
   return (
-    <button type="button" className="copy-btn" onClick={() => void copy()} title="Copy to clipboard">
-      <CopyIcon done={done} />{done ? 'Copied' : 'Copy'}
+    <button type="button" className="copy-btn" onClick={() => void copy()} title={tr('Copy to clipboard')}>
+      <CopyIcon done={done} />{done ? tr('Copied') : tr('Copy')}
     </button>
   );
 }
@@ -224,10 +230,10 @@ function CopyButton({ text }: { text: string }) {
 function RenameTeam({ team, onSave, onClose }: { team: AdminTeam; onSave: (n: string) => void; onClose: () => void }) {
   const [name, setName] = useState(team.name);
   return (
-    <Dialog title="Rename team" onClose={onClose}>
+    <Dialog title={tr('Rename team')} onClose={onClose}>
       <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-      <div className="row end"><button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={!name.trim()} onClick={() => { onSave(name.trim()); onClose(); }}>Save</button></div>
+      <div className="row end"><button onClick={onClose}>{tr('Cancel')}</button>
+        <button className="primary" disabled={!name.trim()} onClick={() => { onSave(name.trim()); onClose(); }}>{tr('Save')}</button></div>
     </Dialog>
   );
 }
@@ -239,8 +245,8 @@ const EnableIcon = () => svg(<><path d="M12 3v8" /><path d="M7.1 6.3a8 8 0 1 0 9
 const SaveIcon = () => svg(<path d="M5 12.5l4.5 4.5L19 7" />);
 /** Why an account that is the only author of some projects cannot be removed. */
 function lastAuthorReason(titles: string[]): string {
-  const list = titles.length > 3 ? `${titles.slice(0, 3).join(', ')} and ${titles.length - 3} more` : titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}` : titles[0];
-  return `Only author of ${titles.length === 1 ? 'the project' : `${titles.length} projects`}: ${list}. Add another author first.`;
+  const list = titles.length > 3 ? tr('{0} and {1} more', titles.slice(0, 3).join(', '), titles.length - 3) : titles.length > 1 ? tr('{0} and {1}', titles.slice(0, -1).join(', '), titles.at(-1)) : titles[0];
+  return (titles.length === 1 ? tr('Only author of the project: {0}. Add another author first.', list) : tr('Only author of {0} projects: {1}. Add another author first.', titles.length, list));
 }
 const EditIcon = () => svg(<><path d="M4 20h4L19 9l-4-4L4 16v4z" /><path d="M13.5 6.5l4 4" /></>);
 const CancelIcon = () => svg(<path d="M6 6l12 12M18 6L6 18" />);

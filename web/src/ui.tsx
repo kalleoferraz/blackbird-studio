@@ -1,3 +1,4 @@
+import { tr, trd } from './i18n.ts';
 import { EyeClosedIcon, EyeOpenIcon } from './icons.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type RefObject, type InputHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
@@ -101,7 +102,7 @@ function ItemRow({ item, onClose, ...fly }: { item: Extract<MenuItem, { onClick:
         <span className="menu-check">{item.checked ? '✓' : item.icon ?? ''}</span>{item.color ? <span style={{ color: item.color }}>{item.label}</span> : item.label}
         {item.hint && <span className="menu-hint">{item.hint}</span>}
       </button>
-      {item.info && <button className={'menu-info' + (fly.open ? ' open' : '')} aria-label={`Info: ${item.label}`} aria-expanded={fly.open} {...hover} {...press}>
+      {item.info && <button className={'menu-info' + (fly.open ? ' open' : '')} aria-label={tr('Info: {0}', item.label)} aria-expanded={fly.open} {...hover} {...press}>
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3" /><path d="M8 7.4v3.8M8 4.9h.01" /></svg></button>}
       {item.info && fly.open && <Flyout host={host} className="take-pop">{item.info(onClose)}</Flyout>}
     </div>
@@ -150,7 +151,7 @@ export function Menu({ anchor, items, onClose, children, className, place, style
 /** The number of saves since the last snapshot, as a small badge with a pencil (Bible, decision log 2026-11-20). */
 export function ChangeCount({ n }: { n: number }) {
   return (
-    <span className="change-count" title={`${n} saved change${n === 1 ? '' : 's'} since the last snapshot`} aria-label={`${n} changes since the last snapshot`}>
+    <span className="change-count" title={(n === 1 ? tr('{0} saved change since the last snapshot', n) : tr('{0} saved changes since the last snapshot', n))} aria-label={tr('{0} changes since the last snapshot', n)}>
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" /></svg>
       {n > 999 ? '999+' : n}
     </span>);
@@ -171,7 +172,7 @@ export function MenuButton({ items, children, className, title }: { items: MenuI
  * One button with two clickable areas: the label does the default action, the "v" beside it opens a menu.
  * `disabled` turns off only the default action; the menu stays reachable.
  */
-export function DropdownButton({ label, onClick, items, className, title, disabled, menuTitle = 'More options' }: {
+export function DropdownButton({ label, onClick, items, className, title, disabled, menuTitle = tr('More options') }: {
   label: ReactNode; onClick: () => void; items: MenuItem[]; className?: string; title?: string; disabled?: boolean; menuTitle?: string;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -232,7 +233,7 @@ export function Confirm({ title, message, confirmLabel, danger, onConfirm, onClo
       <p>{message}</p>
       {extra}
       <div className="row end">
-        <button onClick={onClose}>Cancel</button>
+        <button onClick={onClose}>{tr('Cancel')}</button>
         <button className={danger ? 'danger solid' : 'primary'} disabled={busy}
           onClick={async () => { setBusy(true); try { await onConfirm(); } finally { onClose(); } }}>{confirmLabel}</button>
       </div>
@@ -241,7 +242,7 @@ export function Confirm({ title, message, confirmLabel, danger, onConfirm, onClo
 }
 
 /** A message for the user (an error unless a title says otherwise); nothing while it is empty. */
-export function Message({ text, title = 'Something went wrong', onClose }: { text: string; title?: string; onClose: () => void }) {
+export function Message({ text, title = tr('Something went wrong'), onClose }: { text: string; title?: string; onClose: () => void }) {
   if (!text) return null;
   // A portal's events still reach the React parents: keep clicks and Escape from acting on what is underneath.
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
@@ -249,7 +250,7 @@ export function Message({ text, title = 'Something went wrong', onClose }: { tex
     <div style={{ display: 'contents' }} onClick={stop} onMouseDown={stop} onPointerDown={stop} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <Dialog title={title} onClose={onClose}>
         <p className="message-text" role="alert">{text}</p>
-        <div className="row end"><button type="button" className="primary" autoFocus onClick={onClose}>OK</button></div>
+        <div className="row end"><button type="button" className="primary" autoFocus onClick={onClose}>{tr('OK')}</button></div>
       </Dialog>
     </div>
   );
@@ -276,11 +277,11 @@ export function ColourPicker({ value, onChange }: { value: string; onChange: (he
   return (
     <div className="palette">
       {PALETTE.map((p) => (
-        <button key={p.hex} type="button" title={p.name}
+        <button key={p.hex} type="button" title={trd(p.name)}
           className={'swatch' + (p.hex.toLowerCase() === value.toLowerCase() ? ' on' : '') + (p.hex === '#000000' ? ' outlined' : '')}
           style={{ background: p.hex }} onClick={() => onChange(p.hex)} />
       ))}
-      <label className={'swatch custom' + (!inPalette ? ' on' : '')} title="Custom colour"
+      <label className={'swatch custom' + (!inPalette ? ' on' : '')} title={tr('Custom colour')}
         style={!inPalette ? { background: value } : undefined}>
         <input type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} />
         {inPalette && <PlusIcon />}
@@ -316,7 +317,7 @@ export function useLocalState<T>(key: string, initial: T): [T, (v: T) => void] {
 }
 
 export function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  return trd(e instanceof Error ? e.message : String(e));
 }
 
 /** Drag type of a character tile from the Characters tab; the data is the character's id. Dropped on a cue it makes the cue that character's speech. */
@@ -408,7 +409,7 @@ export function PasswordInput(props: Omit<InputHTMLAttributes<HTMLInputElement>,
   return (
     <span className="pw-field">
       <input {...props} type={shown ? 'text' : 'password'} />
-      <button type="button" className="pw-eye" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} title={shown ? 'Hide password' : 'Show password'}
+      <button type="button" className="pw-eye" aria-label={shown ? tr('Hide password') : tr('Show password')} aria-pressed={shown} title={shown ? tr('Hide password') : tr('Show password')}
         onClick={() => setShown(!shown)}>
         {shown ? <EyeOpenIcon /> : <EyeClosedIcon />}
       </button>

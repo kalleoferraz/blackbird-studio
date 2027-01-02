@@ -1,4 +1,5 @@
 // Shows that a newer version of the app is there, and changes to it: the blackbird spinner over the whole page, then a reload.
+import { tr, trx } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Spinner, spinnerPicture } from './Spinner.tsx';
 import { isNewVersion, mustWait, type Version } from './updates.ts';
@@ -63,7 +64,7 @@ export function UpdateWatch({ who, busy }: { /** Asked again for someone else: o
   }, [next, now]);
 
   if (!next) return null;
-  return now ? <Updating from={next.from} to={next.to} /> : <div className="update-note" role="status">New version ready. It opens when you are done here.</div>;
+  return now ? <Updating from={next.from} to={next.to} /> : <div className="update-note" role="status">{tr('New version ready. It opens when you are done here.')}</div>;
 }
 
 function Updating({ from, to }: { from: Version; to: Version }) {
@@ -95,10 +96,10 @@ function Updating({ from, to }: { from: Version; to: Version }) {
   }, []);
   const same = !from.commit || !target.commit || from.commit === target.commit;
   return (
-    <div className="updating" ref={box} tabIndex={-1} role="alertdialog" aria-modal="true" aria-label="Updating" onKeyDown={(e) => e.stopPropagation()}>
+    <div className="updating" ref={box} tabIndex={-1} role="alertdialog" aria-modal="true" aria-label={tr('Updating')} onKeyDown={(e) => e.stopPropagation()}>
       <Spinner size="page" px={240} />
-      <p>{same ? 'Updating to a new build' : <>Updating from commit <code>{from.commit!.slice(0, 7)}</code> to <code className="new">{target.commit!.slice(0, 7)}</code></>}</p>
-      {late && <p className="late">The server is taking long to answer. <button type="button" onClick={() => location.reload()}>Reload now</button></p>}
+      <p>{same ? tr('Updating to a new build') : <>{trx('Updating from commit {0} to {1}', <code>{from.commit!.slice(0, 7)}</code>, <code className="new">{target.commit!.slice(0, 7)}</code>)}</>}</p>
+      {late && <p className="late">{tr('The server is taking long to answer.')}{' '}<button type="button" onClick={() => location.reload()}>{tr('Reload now')}</button></p>}
     </div>
   );
 }

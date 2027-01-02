@@ -1,5 +1,6 @@
 // The master level meter beside the timeline: two bars (left, right) for everything that plays together, in dBFS.
 // Green is comfortable, yellow is loud, red is past the -1 dBFS ceiling; the square on top lights up when the sum reached 0 dBFS (it clips) until it is clicked.
+import { tr } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { PlaybackStore } from './playback.ts';
 
@@ -53,13 +54,13 @@ export function MasterMeterView({ store, showRegions, onShowRegions, note }: { s
     return () => cancelAnimationFrame(raf);
   }, [store]);
   return (
-    <div className={'tl-meter' + (onShowRegions ? '' : ' no-regions')} title="Output level of all lanes together (dBFS)">
-      <button className={'tl-meter-clip' + (lit ? ' on' : '')} aria-label="Clip indicator" title={lit ? 'The sum clipped (reached 0 dBFS). Click to reset' : 'Lights up when the sum of all lanes clips'}
+    <div className={'tl-meter' + (onShowRegions ? '' : ' no-regions')} title={tr('Output level of all lanes together (dBFS)')}>
+      <button className={'tl-meter-clip' + (lit ? ' on' : '')} aria-label={tr('Clip indicator')} title={lit ? tr('The sum clipped (reached 0 dBFS). Click to reset') : tr('Lights up when the sum of all lanes clips')}
         onClick={() => { clipped.current = false; setLit(false); }} />
       <canvas ref={cv} />
       {note && <div className="tl-meter-note" role="status">{note}</div>}
-      {onShowRegions && <button type="button" role="switch" aria-checked={showRegions} className={'tl-meter-regions' + (showRegions ? ' on' : '')} aria-label="Show where the lanes together may clip"
-        title={showRegions ? 'Hide the regions where the sum may reach the red zone' : 'Show on the timeline the regions where the sum of the lanes may reach the red zone (-1 dBFS) (an estimate from the waveforms, with levels, automation and fades)'}
+      {onShowRegions && <button type="button" role="switch" aria-checked={showRegions} className={'tl-meter-regions' + (showRegions ? ' on' : '')} aria-label={tr('Show where the lanes together may clip')}
+        title={showRegions ? tr('Hide the regions where the sum may reach the red zone') : tr('Show on the timeline the regions where the sum of the lanes may reach the red zone (-1 dBFS) (an estimate from the waveforms, with levels, automation and fades)')}
         onClick={() => onShowRegions?.(!showRegions)}>
         <svg viewBox="0 0 24 14" width="24" height="14" aria-hidden="true"><path d="M1 7h3l2-4 3 8 3-10 3 12 2-6h6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>}

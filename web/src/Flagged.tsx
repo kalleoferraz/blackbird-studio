@@ -1,3 +1,4 @@
+import { tr, trd } from './i18n.ts';
 import { Spinner } from './Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { REVIEWS, REVIEW_LABEL, type Review } from '../../src/shared/review.ts';
@@ -15,7 +16,7 @@ interface Group<T> { key: string; title: string; cues: FlaggedCue[]; children: T
 /** How many flags of each nature, as small icons with counts. */
 function Summary({ cues }: { cues: FlaggedCue[] }) {
   const counts = REVIEWS.map((r) => [r, cues.filter((c) => c.review === r).length] as const).filter(([, n]) => n > 0);
-  return <span className="fl-sum">{counts.map(([r, n]) => <span key={r} className={'fl-count r-' + r} title={`${n} × ${REVIEW_LABEL[r]}`}><ReviewIcon review={r} size={13} />{n}</span>)}</span>;
+  return <span className="fl-sum">{counts.map(([r, n]) => <span key={r} className={'fl-count r-' + r} title={`${n} × ${trd(REVIEW_LABEL[r])}`}><ReviewIcon review={r} size={13} />{n}</span>)}</span>;
 }
 
 /**
@@ -33,7 +34,7 @@ export function FlaggedPanel({ editionId, characters, story, onOpenCue }: { edit
   }, [editionId, story]);
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   if (!cues) return <div className="panel-body"><Spinner /></div>;
-  if (!cues.length) return <div className="panel-body"><p className="muted">Nothing flagged in this edition.</p></div>;
+  if (!cues.length) return <div className="panel-body"><p className="muted">{tr('Nothing flagged in this edition.')}</p></div>;
 
   const chapters: Group<Group<Group<never>>>[] = [];
   for (const c of cues) {
@@ -42,10 +43,10 @@ export function FlaggedPanel({ editionId, characters, story, onOpenCue }: { edit
     let sg = ch.children.find((x) => x.key === c.segmentId);
     if (!sg) { sg = { key: c.segmentId, title: c.segment, cues: [], children: [] }; ch.children.push(sg); }
     let sc = sg.children.find((x) => x.key === c.sceneId);
-    if (!sc) { sc = { key: c.sceneId, title: `Scene ${c.scene}${c.sceneLabel ? ` · ${c.sceneLabel}` : ''}`, cues: [], children: [] }; sg.children.push(sc); }
+    if (!sc) { sc = { key: c.sceneId, title: tr('Scene {0}{1}', c.scene, c.sceneLabel && !/^Scene \d+$/.test(c.sceneLabel) ? ` · ${c.sceneLabel}` : ''), cues: [], children: [] }; sg.children.push(sc); }
     ch.cues.push(c); sg.cues.push(c); sc.cues.push(c);
   }
-  const who = (c: FlaggedCue) => c.type === 'speech' ? characters.find((x) => x.id === c.characterId)?.name ?? 'No character' : c.type === 'sfx' ? 'SFX' : c.lyrics ? 'Lyrics' : 'Music';
+  const who = (c: FlaggedCue) => c.type === 'speech' ? characters.find((x) => x.id === c.characterId)?.name ?? tr('No character') : c.type === 'sfx' ? 'SFX' : c.lyrics ? tr('Lyrics') : tr('Music');
   const head = (g: Group<unknown>, level: number) => (
     <button type="button" className={'fl-head l' + level} aria-expanded={open.has(g.key)} onClick={() => toggle(g.key)}>
       <span className={'xl-caret' + (open.has(g.key) ? ' open' : '')} aria-hidden="true">▸</span>

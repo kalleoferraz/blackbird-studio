@@ -1,5 +1,6 @@
 // Two script views side by side that show linked segments of two editions can be locked: the one not in use then follows the
 // playhead of the other, cue by cue and into the next segments (Bible, section 5, Editions).
+import { tr } from './i18n.ts';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api } from './api.ts';
 import { flatCues, posKey, type NavSegment, type Pos } from './nav.ts';
@@ -62,9 +63,9 @@ export function useLinkedViews(lead: LinkedView, other: (LinkedView & { editionI
 
 /** The lock on the line between two linked views; `column` is the grid column right of that line. */
 export function ViewLock({ column, locked, onToggle }: { column: number; locked: boolean; onToggle: () => void }) {
-  const title = locked ? 'Unlock: each view moves on its own' : 'Lock: the linked segments move together';
+  const title = locked ? tr('Unlock: each view moves on its own') : tr('Lock: the linked segments move together');
   return (
-    <button type="button" className={'view-lock' + (locked ? ' on' : '')} style={{ gridColumn: column }} aria-pressed={locked} aria-label="Move the linked segments together" title={title}
+    <button type="button" className={'view-lock' + (locked ? ' on' : '')} style={{ gridColumn: column }} aria-pressed={locked} aria-label={tr('Move the linked segments together')} title={title}
       onMouseDown={(e) => e.preventDefault() /* the keyboard stays in the script */} onClick={onToggle}>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor" /><path d={locked ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V6a4 4 0 0 1 7.7-1.5'} />

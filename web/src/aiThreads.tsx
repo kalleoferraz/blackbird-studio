@@ -1,5 +1,6 @@
 // What the whole Script View knows of the shared threads with assistants: their list, the marks on cues and notes, the cues
 // chosen for a new one, and opening them in the right panel (Assistants.tsx).
+import { tr, trx } from './i18n.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { CueChange, CueMention, ThreadView } from '../../src/server/threads.ts';
@@ -85,12 +86,12 @@ export function useAiThreads(projectId: string, editionId: string | null, on: bo
   }, [on, threads, others, editions, failed, changes, picked, request, reload, projectId]);
 }
 
-export const threadName = (t: Pick<ThreadView, 'title' | 'opening'>): string => t.title || (t.opening.length > 60 ? `${t.opening.slice(0, 58).trimEnd()}…` : t.opening) || 'Thread';
+export const threadName = (t: Pick<ThreadView, 'title' | 'opening'>): string => t.title || (t.opening.length > 60 ? `${t.opening.slice(0, 58).trimEnd()}…` : t.opening) || tr('Thread');
 
 /** In a talk, where another thread began or is: its name (without one, its first words) and the way there. */
 export function ThreadEvent({ what, thread }: { what: string; thread: { id: string; title: string | null } }) {
-  const ai = useAi(), known = ai.threads.find((t) => t.id === thread.id) ?? ai.others.find((t) => t.id === thread.id), name = thread.title || (known ? threadName(known) : 'without a name');
-  return <div className="ai-event small"><div>{what}: <b>{name}</b></div><button type="button" aria-label={`Open the thread ${name}`} onClick={() => ai.open(thread.id)}>Open it</button></div>;
+  const ai = useAi(), known = ai.threads.find((t) => t.id === thread.id) ?? ai.others.find((t) => t.id === thread.id), name = thread.title || (known ? threadName(known) : tr('without a name'));
+  return <div className="ai-event small"><div>{what}: <b>{name}</b></div><button type="button" aria-label={tr('Open the thread {0}', name)} onClick={() => ai.open(thread.id)}>{tr('Open it')}</button></div>;
 }
 
 /** The mark on a cue or note that is discussed in threads: opens the thread, or a list of them. */
@@ -98,16 +99,16 @@ export function ThreadMark({ threads, words }: { threads: ThreadView[] | undefin
   const ai = useAi();
   const [at, setAt] = useState<HTMLElement | null>(null);
   if (!threads?.length) return null;
-  const label = threads.length === 1 ? `Thread: ${threadName(threads[0]!)}` : `${threads.length} threads`;
+  const label = threads.length === 1 ? tr('Thread: {0}', threadName(threads[0]!)) : tr('{0} threads', threads.length);
   return <>
     <button type="button" className={words ? 'linklike small' : 'notes-btn ind ai-mark' + (threads.some((t) => t.unread) ? ' new' : '')} title={label} aria-label={label}
-      onClick={(e) => { e.stopPropagation(); if (threads.length === 1) ai.open(threads[0]!.id); else setAt(at ? null : e.currentTarget); }}>{words ? (threads.length === 1 ? 'Open thread' : `${threads.length} threads`) : <AssistantIcon />}</button>
+      onClick={(e) => { e.stopPropagation(); if (threads.length === 1) ai.open(threads[0]!.id); else setAt(at ? null : e.currentTarget); }}>{words ? (threads.length === 1 ? tr('Open thread') : tr('{0} threads', threads.length)) : <AssistantIcon />}</button>
     {at && <Menu anchor={at} onClose={() => setAt(null)} items={threads.map((t): MenuItem => ({ label: threadName(t), onClick: () => ai.open(t.id) }))} />}
   </>;
 }
 
-const SUGGESTED = { add: 'New cue suggested', edit: 'Change suggested', move: 'Move suggested', remove: 'Removal suggested' }, SPOKEN = { named: 'Mentioned', seen: 'Talked about', about: 'Thread started' };
-const LEFT = 'someone who left';
+const SUGGESTED = { add: tr('New cue suggested'), edit: tr('Change suggested'), move: tr('Move suggested'), remove: tr('Removal suggested') }, SPOKEN = { named: tr('Mentioned'), seen: tr('Talked about'), about: tr('Thread started') };
+const LEFT = tr('someone who left');
 /**
  * The mark on a cue: the state of the suggestion about it, or that threads are about it; a click goes there. Pointing at it
  * (or reaching it with the keyboard) shows who, where and why; without a suggestion that is asked for only then.
@@ -116,7 +117,7 @@ export function CueMark({ cueId }: { cueId: string }) {
   const ai = useAi(), made = ai.changeOf(cueId), threads = ai.byCue.get(cueId);
   const [at, setAt] = useState<CSSProperties | null>(null), [spoken, setSpoken] = useState<CueMention | null>(null);
   if (!made && !threads?.length) return null;
-  const title = (id: string) => { const t = ai.threads.find((x) => x.id === id); return t ? threadName(t) : 'a thread'; };
+  const title = (id: string) => { const t = ai.threads.find((x) => x.id === id); return t ? threadName(t) : tr('a thread'); };
   const show = (el: HTMLElement) => {
     const r = el.getBoundingClientRect(), up = r.top > window.innerHeight / 2;
     setAt({ right: Math.max(8, window.innerWidth - r.right), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
@@ -124,17 +125,17 @@ export function CueMark({ cueId }: { cueId: string }) {
   };
   const shut = () => setAt(null);
   const lines = (what: string, by: string | null, when: string, thread: string, rest?: ReactNode) => <>
-    <p><b>{what}</b> by {by ?? LEFT} on {formatDateTime(when)}</p><p>in <i>{thread}</i></p>{rest}</>;
+    <p>{trx('{0} by {1} on {2}', <b>{what}</b>, by ?? LEFT, formatDateTime(when))}</p><p>{trx('in {0}', <i>{thread}</i>)}</p>{rest}</>;
   const d = made?.decided;
   return <>
-    <button type="button" className={'notes-btn ind ai-mark' + (threads?.some((t) => t.unread) ? ' new' : '')} aria-label={made ? `${SUGGESTED[made.kind]}${made.state === 'open' ? '' : `, ${made.state}`}` : `In threads: ${threads!.map(threadName).join(', ')}`}
+    <button type="button" className={'notes-btn ind ai-mark' + (threads?.some((t) => t.unread) ? ' new' : '')} aria-label={made ? `${SUGGESTED[made.kind]}${made.state === 'open' ? '' : `, ${tr(made.state)}`}` : tr('In threads: {0}', threads!.map(threadName).join(', '))}
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(e.currentTarget); }} onPointerLeave={shut} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) show(e.currentTarget); }} onBlur={shut}
       onClick={(e) => { e.stopPropagation(); shut(); ai.openMention(cueId); }}>{made ? <SuggestionIcon state={made.state} /> : <AssistantIcon />}</button>
     {at && createPortal(<div className="ai-mark-pop" role="tooltip" style={at}>
       {made ? lines(SUGGESTED[made.kind], made.by, made.at, title(made.threadId), <>
         {made.reason && <p className="ai-pop-long">{made.reason}</p>}
-        {d && <p className={`ai-pop-long ${made.state}`}><b>{made.state === 'accepted' ? 'Accepted' : 'Rejected'}</b> by {d.by ?? LEFT} on {formatDateTime(d.at)}{d.why && `. Reason: ${d.why}`}</p>}</>)
-        : spoken ? lines(SPOKEN[spoken.how], spoken.by, spoken.at, title(spoken.threadId)) : <p>in <i>{threadName(threads![0]!)}</i></p>}
+        {d && <p className={`ai-pop-long ${made.state}`}>{trx('{0} by {1} on {2}', <b>{made.state === 'accepted' ? tr('Accepted') : tr('Rejected')}</b>, d.by ?? LEFT, formatDateTime(d.at))}{d.why && tr('. Reason: {0}', d.why)}</p>}</>)
+        : spoken ? lines(SPOKEN[spoken.how], spoken.by, spoken.at, title(spoken.threadId)) : <p>{trx('in {0}', <i>{threadName(threads![0]!)}</i>)}</p>}
     </div>, document.body)}
   </>;
 }
@@ -143,9 +144,9 @@ export function CueMark({ cueId }: { cueId: string }) {
 export function PickBar() {
   const ai = useAi(), n = ai.picked?.size ?? 0, online = useOnline();
   if (!n) return null;
-  const about = `${n} cue${n === 1 ? '' : 's'}`;
+  const about = (n === 1 ? tr('{0} cue', n) : tr('{0} cues', n));
   return (
-    <div className="ai-pickbar" role="toolbar" aria-label="Chosen cues"><span>{about} chosen</span>
-      <button type="button" className="primary" {...needsOnline(online)} onClick={() => ai.start({ cueIds: [...ai.picked!], about })}>Start a thread</button>
-      <button type="button" onClick={ai.stopPicking}>Cancel</button></div>);
+    <div className="ai-pickbar" role="toolbar" aria-label={tr('Chosen cues')}><span>{tr('{0} chosen', about)}</span>
+      <button type="button" className="primary" {...needsOnline(online)} onClick={() => ai.start({ cueIds: [...ai.picked!], about })}>{tr('Start a thread')}</button>
+      <button type="button" onClick={ai.stopPicking}>{tr('Cancel')}</button></div>);
 }

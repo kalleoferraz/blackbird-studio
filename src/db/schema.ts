@@ -84,6 +84,7 @@ export const user = mysqlTable(
     passwordHash: varchar('password_hash', { length: 255 }).notNull(), // scrypt string with its parameters
     displayName: varchar('display_name', { length: 100 }).notNull(),
     disabledAt: ts('disabled_at'), // set: the user cannot log in and every session cookie stops working
+    locale: varchar('locale', { length: 5 }), // the language of the app's interface (shared/app-locales.ts); null: not chosen yet
     pictureId: ulid('picture_id'), // the row of user_picture; null: the initials show
     mustChangePassword: boolean('must_change_password').notNull().default(false), // set after a temporary password
   developer: boolean('developer').notNull().default(false), // set by the admin: sees what is for developing the app, in the live app too

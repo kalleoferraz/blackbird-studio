@@ -1,4 +1,5 @@
 // Automate Compression: the lane gives way (ducks) while the lanes it listens to play. The result is the gain envelope of the lane's takes.
+import { tr } from './i18n.ts';
 import { useState } from 'react';
 import { Dialog, useLocalState } from './ui.tsx';
 import type { Lane, SegmentContent } from './types.ts';
@@ -9,10 +10,10 @@ export interface DuckResult { takes: number; points: number; cleared: number }
 export type DuckRun = (listenLaneIds: string[], settings: DuckSettings) => Promise<(SegmentContent & { ducked?: DuckResult }) | null>;
 
 const FIELDS: { key: keyof DuckSettings; name: string; unit: string; hint: string }[] = [
-  { key: 'depthDb', name: 'Reduction', unit: 'dB', hint: 'How far this lane is lowered while the others play' },
-  { key: 'attackMs', name: 'Attack', unit: 'ms', hint: 'How long it takes to get down, ending where the other sound starts' },
-  { key: 'releaseMs', name: 'Release', unit: 'ms', hint: 'How long it takes to come back after the other sound ends' },
-  { key: 'mergeMs', name: 'Bridge gaps', unit: 'ms', hint: 'Pauses shorter than this do not let the lane come back up' },
+  { key: 'depthDb', name: tr('Reduction'), unit: 'dB', hint: tr('How far this lane is lowered while the others play') },
+  { key: 'attackMs', name: tr('Attack'), unit: 'ms', hint: tr('How long it takes to get down, ending where the other sound starts') },
+  { key: 'releaseMs', name: tr('Release'), unit: 'ms', hint: tr('How long it takes to come back after the other sound ends') },
+  { key: 'mergeMs', name: tr('Bridge gaps'), unit: 'ms', hint: tr('Pauses shorter than this do not let the lane come back up') },
 ];
 
 export function DuckDialog({ lane, content, sceneId, run, onClose }: { lane: Lane; content: SegmentContent; /** The scene shown in the timeline. */ sceneId: string; run: DuckRun; onClose: () => void }) {
@@ -38,22 +39,22 @@ export function DuckDialog({ lane, content, sceneId, run, onClose }: { lane: Lan
   };
   if (done) {
     return (
-      <Dialog title="Automate Compression" onClose={onClose}>
-        <p>{done.takes === 0 ? 'No take of this lane needed lowering.' : `${done.takes} take${done.takes === 1 ? '' : 's'} of ${lane.title} now give way (${done.points} envelope points).`}</p>
-        {done.cleared > 0 && <p className="muted small">{done.cleared} take{done.cleared === 1 ? ' has' : 's have'} no other sound playing and no envelope now.</p>}
-        <div className="row end"><button className="primary" autoFocus onClick={onClose}>Close</button></div>
+      <Dialog title={tr('Automate Compression')} onClose={onClose}>
+        <p>{done.takes === 0 ? tr('No take of this lane needed lowering.') : (done.takes === 1 ? tr('{0} take of {1} now give way ({2} envelope points).', done.takes, lane.title, done.points) : tr('{0} takes of {1} now give way ({2} envelope points).', done.takes, lane.title, done.points))}</p>
+        {done.cleared > 0 && <p className="muted small">{(done.cleared === 1 ? tr('{0} take has no other sound playing and no envelope now.', done.cleared) : tr('{0} takes have no other sound playing and no envelope now.', done.cleared))}</p>}
+        <div className="row end"><button className="primary" autoFocus onClick={onClose}>{tr('Close')}</button></div>
       </Dialog>
     );
   }
   return (
-    <Dialog title="Automate Compression" onClose={onClose}>
-      <p className="muted small">{lane.title} gives way while the lanes below play. This replaces the level envelope of its takes.</p>
-      {others.length === 0 ? <p className="muted">There is no other lane in this scene.</p> : (
-        <div className="duck-lanes" role="group" aria-label="Lanes to listen to">
+    <Dialog title={tr('Automate Compression')} onClose={onClose}>
+      <p className="muted small">{tr('{0} gives way while the lanes below play. This replaces the level envelope of its takes.', lane.title)}</p>
+      {others.length === 0 ? <p className="muted">{tr('There is no other lane in this scene.')}</p> : (
+        <div className="duck-lanes" role="group" aria-label={tr('Lanes to listen to')}>
           {others.map((l) => (
             <label key={l.id} className="duck-lane">
               <input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((i) => i !== l.id))} />
-              <i style={{ background: l.colour }} />{l.title}{!sounds(l) && <span className="muted small"> · no audio yet</span>}
+              <i style={{ background: l.colour }} />{l.title}{!sounds(l) && <span className="muted small">{' '}{tr('· no audio yet')}</span>}
             </label>
           ))}
         </div>
@@ -61,14 +62,14 @@ export function DuckDialog({ lane, content, sceneId, run, onClose }: { lane: Lan
       {FIELDS.map((f) => (
         <label key={f.key} className="as-row bal" title={f.hint}>
           <span className="as-name">{f.name}</span>
-          <input type="text" autoComplete="off" value={text[f.key]} aria-label={`${f.name} in ${f.unit}`} aria-invalid={!ok(f.key)}
+          <input type="text" autoComplete="off" value={text[f.key]} aria-label={tr('{0} in {1}', f.name, f.unit)} aria-invalid={!ok(f.key)}
             onChange={(e) => setText({ ...text, [f.key]: e.target.value })} />
           <span className="muted small">{f.unit}</span>
         </label>
       ))}
       <div className="row end">
-        <button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={!valid || busy || picked.length === 0} onClick={() => void apply()}>{busy ? 'Working…' : 'Apply'}</button>
+        <button onClick={onClose}>{tr('Cancel')}</button>
+        <button className="primary" disabled={!valid || busy || picked.length === 0} onClick={() => void apply()}>{busy ? tr('Working…') : tr('Apply')}</button>
       </div>
     </Dialog>
   );

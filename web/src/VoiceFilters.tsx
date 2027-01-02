@@ -1,5 +1,6 @@
 // The voice picker's filters (Bible, decision log 2026-11-21): one icon per group (quality, voice, use, sort, more),
 // each opening its own small panel with exactly the filters the ElevenLabs list accepts. Active groups show a count.
+import { tr, trd } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useKeepInView } from './ui.tsx';
@@ -9,14 +10,14 @@ export type FilterValues = Record<string, string | number | boolean | string[]>;
 type Group = FilterDef['group'];
 
 const GROUPS: { id: Group; title: string; icon: ReactNode }[] = [
-  { id: 'quality', title: 'Quality', icon: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /> },
-  { id: 'voice', title: 'Voice traits', icon: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></> },
-  { id: 'use', title: 'Use cases', icon: <><path d="M4 7h16v12H4z" /><path d="M9 7V5h6v2" /></> },
-  { id: 'sort', title: 'Sort', icon: <path d="M8 4v16M8 20l-3-3M8 20l3-3M16 20V4M16 4l-3 3M16 4l3 3" /> },
-  { id: 'more', title: 'More filters', icon: <><circle cx="5" cy="12" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="19" cy="12" r="1.3" /></> },
+  { id: 'quality', title: tr('Quality'), icon: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /> },
+  { id: 'voice', title: tr('Voice traits'), icon: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></> },
+  { id: 'use', title: tr('Use cases'), icon: <><path d="M4 7h16v12H4z" /><path d="M9 7V5h6v2" /></> },
+  { id: 'sort', title: tr('Sort'), icon: <path d="M8 4v16M8 20l-3-3M8 20l3-3M16 20V4M16 4l-3 3M16 4l3 3" /> },
+  { id: 'more', title: tr('More filters'), icon: <><circle cx="5" cy="12" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="19" cy="12" r="1.3" /></> },
 ];
 
-const label = (v: string) => FILTER_VALUE_LABEL[v] ?? v.replace(/_/g, ' ');
+const label = (v: string) => trd(FILTER_VALUE_LABEL[v] ?? v.replace(/_/g, ' '));
 const isSet = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length) && v !== false;
 
 /** The icon bar. `onChange` gets the whole set; the list reloads when a panel closes with changes. */
@@ -38,15 +39,15 @@ export function VoiceFilterBar({ defs, value, onChange }: { defs: FilterDef[]; v
             {n > 0 && <span className="vf-n">{n}</span>}
           </button>);
       })}
-      {total > 0 && <button type="button" className="vf-clear" title="Clear all filters" onClick={() => { setOpen(null); onChange({}); }}>Clear</button>}
+      {total > 0 && <button type="button" className="vf-clear" title={tr('Clear all filters')} onClick={() => { setOpen(null); onChange({}); }}>{tr('Clear')}</button>}
       {open && (
         <Popover anchor={open.el} onClose={close}>
           <div className="vf-title">{GROUPS.find((g) => g.id === open.group)!.title}</div>
           {defs.filter((d) => d.group === open.group).map((d) => (
             <FilterControl key={d.key} def={d} value={draft[d.key]} onChange={(v) => setDraft({ ...draft, [d.key]: v as never })} />))}
           <div className="row end vf-actions">
-            <button type="button" onClick={() => setDraft(Object.fromEntries(Object.entries(draft).filter(([k]) => !defs.some((d) => d.key === k && d.group === open.group))))}>Reset</button>
-            <button type="button" className="primary" onClick={close}>Apply</button>
+            <button type="button" onClick={() => setDraft(Object.fromEntries(Object.entries(draft).filter(([k]) => !defs.some((d) => d.key === k && d.group === open.group))))}>{tr('Reset')}</button>
+            <button type="button" className="primary" onClick={close}>{tr('Apply')}</button>
           </div>
         </Popover>)}
     </div>);
@@ -59,21 +60,21 @@ function clean(v: FilterValues): FilterValues {
 function FilterControl({ def, value, onChange }: { def: FilterDef; value: unknown; onChange: (v: unknown) => void }) {
   const id = `vf-${def.key}`;
   if (def.kind === 'bool') {
-    return <label className="vs-check"><input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked || undefined)} /> {def.label}</label>;
+    return <label className="vs-check"><input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked || undefined)} /> {trd(def.label)}</label>;
   }
   if (def.kind === 'enum') {
     return (
-      <label>{def.label}<select value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value || undefined)}>
-        <option value="">{def.group === 'sort' ? 'Default' : 'Any'}</option>
+      <label>{trd(def.label)}<select value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value || undefined)}>
+        <option value="">{def.group === 'sort' ? tr('Default') : tr('Any')}</option>
         {def.values!.map((v) => <option key={v} value={v}>{label(v)}</option>)}
       </select></label>);
   }
   if (def.kind === 'int') {
-    return <label>{def.label}<input type="number" min={0} max={def.max} value={typeof value === 'number' ? value : ''} onChange={(e) => onChange(e.target.value === '' ? undefined : Math.max(0, Math.min(def.max ?? 1e6, Math.round(Number(e.target.value)))))} /></label>;
+    return <label>{trd(def.label)}<input type="number" min={0} max={def.max} value={typeof value === 'number' ? value : ''} onChange={(e) => onChange(e.target.value === '' ? undefined : Math.max(0, Math.min(def.max ?? 1e6, Math.round(Number(e.target.value)))))} /></label>;
   }
   if (def.kind === 'text') {
     return (
-      <label>{def.label}<input list={def.suggest ? id : undefined} value={typeof value === 'string' ? value : ''} placeholder="Any" maxLength={100} onChange={(e) => onChange(e.target.value || undefined)} />
+      <label>{trd(def.label)}<input list={def.suggest ? id : undefined} value={typeof value === 'string' ? value : ''} placeholder={tr('Any')} maxLength={100} onChange={(e) => onChange(e.target.value || undefined)} />
         {def.suggest && <datalist id={id}>{def.suggest.map((s) => <option key={s} value={s}>{label(s)}</option>)}</datalist>}</label>);
   }
   // A list: the common values as chips to toggle, and any other value typed in.
@@ -82,7 +83,7 @@ function FilterControl({ def, value, onChange }: { def: FilterDef; value: unknow
   const extra = list.filter((v) => !(def.suggest ?? def.values ?? []).includes(v));
   return (
     <div className="vf-list">
-      <div className="vf-list-label">{def.label} <span className="muted small">(any of them)</span></div>
+      <div className="vf-list-label">{trd(def.label)} <span className="muted small">{tr('(any of them)')}</span></div>
       <div className="vf-chips">
         {[...(def.suggest ?? def.values ?? []), ...extra].map((v) => (
           <button key={v} type="button" className={'vf-chip' + (list.includes(v) ? ' on' : '')} onClick={() => toggle(v)}>{label(v)}</button>))}
@@ -95,9 +96,9 @@ function AddValue({ onAdd }: { onAdd: (v: string) => void }) {
   const [v, setV] = useState('');
   return (
     <div className="row vf-add">
-      <input value={v} maxLength={50} placeholder="Other…" onChange={(e) => setV(e.target.value)}
+      <input value={v} maxLength={50} placeholder={tr('Other…')} onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (v.trim()) { onAdd(v.trim()); setV(''); } } }} />
-      <button type="button" disabled={!v.trim()} onClick={() => { onAdd(v.trim()); setV(''); }}>Add</button>
+      <button type="button" disabled={!v.trim()} onClick={() => { onAdd(v.trim()); setV(''); }}>{tr('Add')}</button>
     </div>);
 }
 

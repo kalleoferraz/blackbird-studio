@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { api, assetUrl } from './api.ts';
 import { Dialog, errorText, Message } from './ui.tsx';
@@ -89,11 +90,11 @@ export function CoverCropDialog({ projectId, assetId, crop, onSaved, onClose }: 
   };
 
   return (
-    <Dialog title="List view area" onClose={onClose}>
-      <p className="muted small">Drag the frame to move it, or a corner to resize it. The framed part is shown in the Projects list.</p>
+    <Dialog title={tr('List view area')} onClose={onClose}>
+      <p className="muted small">{tr('Drag the frame to move it, or a corner to resize it. The framed part is shown in the Projects list.')}</p>
       <div className="crop-stage">
         <div className="crop-frame" ref={frame}>
-          <img src={assetUrl(assetId, true)} alt="Cover" draggable={false} onLoad={(e) => loaded(e.currentTarget)} onError={() => setError('The cover could not be loaded.')} />
+          <img src={assetUrl(assetId, true)} alt={tr('Cover')} draggable={false} onLoad={(e) => loaded(e.currentTarget)} onError={() => setError(tr('The cover could not be loaded.'))} />
           {area && <div className="crop-shade"><div style={place(area)} /></div>}
           {area && <div className="crop-area" style={place(area)}
             onPointerDown={(e) => start(e, null)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
@@ -103,9 +104,9 @@ export function CoverCropDialog({ projectId, assetId, crop, onSaved, onClose }: 
       </div>
       <Message text={error} onClose={() => setError('')} />
       <div className="row end">
-        <button className="crop-reset" disabled={k === null || busy} onClick={() => { setArea(centred(k!)); setChosen(false); }}>Reset</button>
-        <button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={!area || busy} onClick={() => void save()}>Save</button>
+        <button className="crop-reset" disabled={k === null || busy} onClick={() => { setArea(centred(k!)); setChosen(false); }}>{tr('Reset')}</button>
+        <button onClick={onClose}>{tr('Cancel')}</button>
+        <button className="primary" disabled={!area || busy} onClick={() => void save()}>{tr('Save')}</button>
       </div>
     </Dialog>
   );

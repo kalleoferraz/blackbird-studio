@@ -1,6 +1,7 @@
 // "Generate speeches with this voice" (Bible, decision log 2026-11-23; named "Regenerate" until 2026-12-02): the character's speech cues, chosen with
 // checkboxes, are spoken again with the Voice card's current settings; each new take becomes the one its cue plays.
 // The browser runs it, one cue at a time.
+import { numberLocale, sceneTitle, tr, trd } from './i18n.ts';
 import { Spinner } from './Spinner.tsx';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api.ts';
@@ -27,9 +28,9 @@ type State = { s: 'queued' } | { s: 'running' } | { s: 'done' } | { s: 'failed';
 
 /** The menu above the list: picking an entry chooses exactly the cues it names; the checkboxes can change that after. */
 const WHICH = {
-  all: { label: 'All cues', fits: () => true },
-  ungenerated: { label: 'Only cues without a generated take', fits: (c: SpeechCue) => c.generatedTakes === 0 },
-  empty: { label: 'Only cues without any take', fits: (c: SpeechCue) => c.takes === 0 },
+  all: { label: tr('All cues'), fits: () => true },
+  ungenerated: { label: tr('Only cues without a generated take'), fits: (c: SpeechCue) => c.generatedTakes === 0 },
+  empty: { label: tr('Only cues without any take'), fits: (c: SpeechCue) => c.takes === 0 },
 };
 type Which = keyof typeof WHICH;
 
@@ -79,7 +80,7 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   const chosen = shown.filter((c) => picked.has(c.cueId));
   const chars = chosen.reduce((s, c) => s + c.chars, 0);
   const tags = audioTags(direction); // spoken before each cue, and charged with it
-  const cost = costs && voiceCost('speech', costs.model, [[`${chosen.length} cue${chosen.length === 1 ? '' : 's'}`, chars], ['Directions', tags ? chosen.length * (tags.length + 1) : 0]], costs);
+  const cost = costs && voiceCost('speech', costs.model, [[(chosen.length === 1 ? tr('{0} cue', chosen.length) : tr('{0} cues', chosen.length)), chars], [tr('Directions'), tags ? chosen.length * (tags.length + 1) : 0]], costs);
   const done = Object.values(states).filter((x) => x.s === 'done').length;
   const failed = Object.values(states).filter((x) => x.s === 'failed').length;
   const total = Object.keys(states).length;
@@ -126,10 +127,10 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   const mark = (id: string) => {
     const st = states[id];
     if (!st) return null;
-    if (st.s === 'done') return <span className="rg-mark ok" title="New take saved and chosen">✓</span>;
-    if (st.s === 'failed') return <span className="rg-mark bad" title={st.message}>✗</span>;
-    if (st.s === 'running') return <span className="rg-mark run" title="Generating…">…</span>;
-    return <span className="rg-mark wait" title="Waiting">·</span>;
+    if (st.s === 'done') return <span className="rg-mark ok" title={tr('New take saved and chosen')}>✓</span>;
+    if (st.s === 'failed') return <span className="rg-mark bad" title={trd(st.message ?? '')}>✗</span>;
+    if (st.s === 'running') return <span className="rg-mark run" title={tr('Generating…')}>…</span>;
+    return <span className="rg-mark wait" title={tr('Waiting')}>·</span>;
   };
   /** Plays one take in the player bar (only that take: the playhead does not move and nothing follows). */
   const playTake = async (c: SpeechCue, k: TakeRef) => {
@@ -141,49 +142,49 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
   };
   const takesIcon = (c: SpeechCue) => {
     const kind = c.clips.some((k) => isGenerated(k.origin)) ? 'gen' : c.clips.length ? 'rec' : 'none';
-    const title = kind === 'gen' ? 'Has a generated take' : kind === 'rec' ? 'Has only recorded or uploaded takes' : 'No audio yet';
+    const title = kind === 'gen' ? tr('Has a generated take') : kind === 'rec' ? tr('Has only recorded or uploaded takes') : tr('No audio yet');
     // The shape of the take the cue plays, as on the cue (the colour says whether any take is generated).
     const shape = takeShape(c.clips.find((k) => k.id === c.clipId)?.origin);
     if (!c.clips.length) return <span className={`rg-audio ${kind}`} title={title}><AudioIcon /></span>;
-    const items: MenuItem[] = [{ heading: 'Takes' }, ...c.clips.map((k): MenuItem => ({ label: `${takeLabel(k.origin)} ${formatTakeTime(k.createdAt)}`, checked: k.id === c.clipId, onClick: () => void playTake(c, k) }))];
-    return <MenuButton className={`rg-audio ${kind}`} items={items} title={`${title} – play a take`}><AudioIcon shape={shape} /></MenuButton>;
+    const items: MenuItem[] = [{ heading: tr('Takes') }, ...c.clips.map((k): MenuItem => ({ label: `${takeLabel(k.origin)} ${formatTakeTime(k.createdAt)}`, checked: k.id === c.clipId, onClick: () => void playTake(c, k) }))];
+    return <MenuButton className={`rg-audio ${kind}`} items={items} title={tr('{0} – play a take', title)}><AudioIcon shape={shape} /></MenuButton>;
   };
 
   return (
-    <Dialog title={`Generate speeches with ${character.name}'s voice`} wide onClose={() => { if (!running) onClose(); }}>
-      <p className="muted small">Each chosen cue gets a new take with {character.voice?.name ?? 'this voice'} and the settings now in the Voice card (saved or not); the new take becomes the one the cue plays. Earlier takes stay.</p>
+    <Dialog title={tr("Generate speeches with {0}'s voice", character.name)} wide onClose={() => { if (!running) onClose(); }}>
+      <p className="muted small">{tr('Each chosen cue gets a new take with {0} and the settings now in the Voice card (saved or not); the new take becomes the one the cue plays. Earlier takes stay.', character.voice?.name ?? tr('this voice'))}</p>
       <div className="row rg-tools">
-        <select aria-label="Cues to choose" value={which} disabled={running || !cues} onChange={(e) => choose(e.target.value as Which)}>
+        <select aria-label={tr('Cues to choose')} value={which} disabled={running || !cues} onChange={(e) => choose(e.target.value as Which)}>
           {(Object.keys(WHICH) as Which[]).map((w) => <option key={w} value={w}>{WHICH[w].label}</option>)}
         </select>
         <span className="grow" />
-        <button type="button" disabled={running} onClick={() => choose('all')}>All</button>
-        <button type="button" disabled={running} onClick={() => pickOnly(() => false)}>None</button>
+        <button type="button" disabled={running} onClick={() => choose('all')}>{tr('All')}</button>
+        <button type="button" disabled={running} onClick={() => pickOnly(() => false)}>{tr('None')}</button>
       </div>
       {!cues && !error && <Spinner />}
-      {cues && !shown.length && <p className="muted">{character.name} has no speech cues yet.</p>}
+      {cues && !shown.length && <p className="muted">{tr('{0} has no speech cues yet.', character.name)}</p>}
       <ul className="voice-list fill rg-list">
         {chapters.map(([title, list]) => {
           const ids = list.map((c) => c.cueId), on = ids.filter((id) => picked.has(id)).length, open = !folded.has(title);
           const rows = [
             <li key={title} className="rg-chapter">
-              <button type="button" className="rg-fold" aria-expanded={open} title={open ? 'Fold' : 'Unfold'}
+              <button type="button" className="rg-fold" aria-expanded={open} title={open ? tr('Fold') : tr('Unfold')}
                 onClick={() => setFolded((f) => { const n = new Set(f); if (open) n.add(title); else n.delete(title); return n; })}>{open ? '▾' : '▸'}</button>
               <input type="checkbox" checked={on === ids.length} ref={(el) => { if (el) el.indeterminate = on > 0 && on < ids.length; }} disabled={running}
-                onChange={(e) => setAll(ids, e.target.checked)} aria-label={`All of ${title}`} />
-              <b className="grow">{title}</b><span className="muted small">{on} of {ids.length}</span>
+                onChange={(e) => setAll(ids, e.target.checked)} aria-label={tr('All of {0}', title)} />
+              <b className="grow">{title}</b><span className="muted small">{tr('{0} of {1}', on, ids.length)}</span>
             </li>];
           if (!open) return rows;
           let seg = '', scn = '';
           for (const c of list) {
             const s1 = `${c.segment.position}. ${c.segment.title}`, s2 = `${s1}|${c.scene.position}`;
             if (s1 !== seg) { seg = s1; scn = ''; rows.push(<li key={`g${c.cueId}`} className="rg-seg">{s1}</li>); }
-            if (s2 !== scn) { scn = s2; rows.push(<li key={`s${c.cueId}`} className="rg-scene">{c.scene.label ?? `Scene ${c.scene.position}`}</li>); }
+            if (s2 !== scn) { scn = s2; rows.push(<li key={`s${c.cueId}`} className="rg-scene">{sceneTitle(c.scene.label, c.scene.position)}</li>); }
             rows.push(
               <li key={c.cueId} className="rg-cue">
                 {takesIcon(c)}
                 <input type="checkbox" checked={picked.has(c.cueId)} disabled={running} onChange={() => setAll([c.cueId], !picked.has(c.cueId))} aria-label={c.text} />
-                <div className={`grow rg-text${played === c.cueId ? ' full' : ''}`}>{c.text || <span className="muted">(no text)</span>}</div>
+                <div className={`grow rg-text${played === c.cueId ? ' full' : ''}`}>{c.text || <span className="muted">{tr('(no text)')}</span>}</div>
                 {mark(c.cueId)}
               </li>);
           }
@@ -191,18 +192,18 @@ export function GenerateSpeechesDialog({ projectId, character, direction, settin
         })}
       </ul>
       {total > 0 && <div className="quota rg-progress">
-        <div className="quota-head"><span>{running ? 'Generating…' : 'Finished'}</span><span className="muted small">{done} of {total} done{failed ? ` · ${failed} failed` : ''}</span></div>
+        <div className="quota-head"><span>{running ? tr('Generating…') : tr('Finished')}</span><span className="muted small">{tr('{0} of {1} done', done, total)}{failed ? ` ${tr('· {0} failed', failed)}` : ''}</span></div>
         <div className="quota-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done + failed}><div className="quota-fill" style={{ width: `${((done + failed) / total) * 100}%` }} /></div>
       </div>}
-      <Message text={fatal && `Stopped: ${fatal}`} onClose={() => setFatal('')} />
+      <Message text={fatal && tr('Stopped: {0}', fatal)} onClose={() => setFatal('')} />
       <Message text={error} onClose={() => { if (cues) setError(''); else onClose(); }} />
-      <p className="muted small rg-sum">{chosen.length} cue{chosen.length === 1 ? '' : 's'} · {chars.toLocaleString()} characters</p>
+      <p className="muted small rg-sum">{(chosen.length === 1 ? tr('{0} cue · {1} characters', chosen.length, chars.toLocaleString(numberLocale())) : tr('{0} cues · {1} characters', chosen.length, chars.toLocaleString(numberLocale())))}</p>
       <div className="row rg-foot">
         <span className="grow" />
         {running
-          ? <button type="button" className="danger" onClick={() => { stop.current = true; }}>Stop</button>
-          : <button type="button" onClick={onClose}>Close</button>}
-        <button type="button" className="primary" disabled={running || !chosen.length || !character.voice} onClick={() => void start()}>Generate selected</button>
+          ? <button type="button" className="danger" onClick={() => { stop.current = true; }}>{tr('Stop')}</button>
+          : <button type="button" onClick={onClose}>{tr('Close')}</button>}
+        <button type="button" className="primary" disabled={running || !chosen.length || !character.voice} onClick={() => void start()}>{tr('Generate selected')}</button>
         <VoiceCoin cost={cost} />
       </div>
     </Dialog>);

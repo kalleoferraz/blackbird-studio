@@ -1,5 +1,6 @@
 import { ensureOriginalEditions } from './editions.js';
 import { buildApp } from './app.js';
+import { makeLocaleFiles } from './locales.js';
 import { watchCommit } from './env.js';
 import { bootstrapAccounts } from '../auth/accounts.js';
 import { sessionConfigured } from '../auth/session.js';
@@ -42,6 +43,8 @@ try {
   } else {
     app.log.warn('DB_HOST is not set: skipping database migrations');
   }
+  // The texts of the interface that the admin changed, put into this version's.
+  await makeLocaleFiles(app.log);
   if (!sessionConfigured()) {
     app.log.error('SESSION_SECRET is missing or shorter than 32 characters: login is disabled');
   }
