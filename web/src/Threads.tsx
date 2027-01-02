@@ -15,6 +15,7 @@ import { ChatCount, DecisionCount, HeartIcon, SearchIcon } from './icons.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import { ownNumbers } from '../../src/shared/suggestions.ts';
 import { formatMoney, type Currency } from '../../src/shared/llm.ts';
+import { AssistantsHelp } from './TimelineHelp.tsx';
 import { TeamMenu, type TeamActions } from './TeamMenu.tsx';
 import { AgentName, Names, Receivers, shortNames, WhoAnswers, tookIn } from './WhoAnswers.tsx';
 import { ThreadEvent, ThreadMark, threadName, useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
@@ -36,7 +37,7 @@ function ThreadCard({ t, edition, away, assistants, onOpen }: { t: ThreadView; /
   return (
     <article className={'ai-thread' + (t.unread ? ' new' : '') + (t.title && t.opening ? '' : ' bare')} onClick={(e) => { if (there && !(e.target as Element).closest('button')) onOpen(); }}>
       {/* The whole card opens the thread; the names and the counters, with their hints, lie above this button. */}
-      <button type="button" className="ai-thread-open" aria-label={tr('Open {0}', threadName(t))} {...needsOnline(there)} onClick={onOpen} />
+      <button type="button" className="ai-thread-open" data-thread-id={t.id} aria-label={tr('Open {0}', threadName(t))} {...needsOnline(there)} onClick={onOpen} />
       <div className="ai-thread-top"><b>{threadName(t)}</b>{t.unread > 0 && <span className="ai-unread" role="img" aria-label={plural(t.unread, 'unread message')} title={plural(t.unread, 'unread message')}>{t.unread}</span>}<span className="ai-when muted small" title={tr('Last changed {0}', formatDateTime(t.updatedAt))}>{t.answering ? tr('answering…') : ago(t.updatedAt)}</span></div>
       {edition && <div className="ai-thread-edition muted small" title={`${edition.languageLabel} · ${edition.title}${away ? tr('. Opening the thread shows the script in this edition') : ''}`}><span className="flag" aria-hidden="true">{edition.flag}</span> {edition.nickname || edition.title}</div>}
       {t.title && t.opening && <div className="ai-thread-text muted small">{t.opening}</div>}
@@ -54,7 +55,7 @@ interface Left { shown: number; top: number; text: string; found: { words: strin
 const places = new Map<string, Left>();
 /** The panel's first page: all threads, more of them as one scrolls down; those of some assistants, or with some words. */
 export function AllThreads({ listKey, projectId, assistants, actions, teamWanted, onTeamShown, notice, onOpen, onNew }: { listKey: string; projectId: string; assistants: AssistantView[]; actions: TeamActions; /** Open the assistants' menu. */ teamWanted: boolean; onTeamShown: () => void; /** Above the threads. */ notice?: ReactNode; onOpen: (id: string) => void; onNew: (assistantIds?: string[]) => void }) {
-  const online = useOnline(), box = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), asked = useRef(0), sought = useRef('');
+  const online = useOnline(), mobile = useIsMobile(), box = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), asked = useRef(0), sought = useRef('');
   const ai = useAi(), several = ai.editions.length > 1, here = useEdition()?.id;
   const [onlyHere, setOnlyHere] = useLocalState(`rs.aiHere.${projectId}`, false), wide = several && !onlyHere; // threads of all editions; kept in this browser
   const all = useMemo(() => (wide ? [...ai.threads, ...ai.others].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id)) : ai.threads), [wide, ai.threads, ai.others]);
@@ -102,6 +103,7 @@ export function AllThreads({ listKey, projectId, assistants, actions, teamWanted
     <div className="ai-chat">
       <header className="ai-all-head">
         <TeamMenu assistants={assistants} threads={all} only={only} onChange={choose} actions={actions} wanted={teamWanted} onShown={onTeamShown} />
+        {!mobile && all.length > 0 && <AssistantsHelp />}
       </header>
       <form className="ai-search" role="search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
         <input type="search" value={text} maxLength={200} enterKeyHint="search" placeholder={assistants.length ? tr('Search in threads with selected assistants') : tr('Search in threads')} aria-label={tr('Search in threads')} title={tr('Finds threads with all these words, in any order, also parts of words')} onChange={(e) => { setText(e.target.value); setTyping(!!e.target.value.trim()); if (!e.target.value) { asked.current++; sought.current = ''; setBusy(false); setError(''); if (found) { setFound(null); again(); } } }} />

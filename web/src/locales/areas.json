@@ -2739,7 +2739,6 @@
    "none",
    "all",
    "and manage",
-   "Add new assistant",
    "Deselect all",
    "Select {0}, the most that can be chosen",
    "Name/Model",
@@ -2759,6 +2758,31 @@
    "{0} of {1} answers were well done",
    "{0} of {1} suggestions were accepted",
    "{0} of {1} suggestions were rejected"
+  ]
+ ],
+ [
+  "AI assistants",
+  "Shortcuts and tips",
+  "app",
+  [
+   "Previous or next thread",
+   "Open the thread",
+   "In the menu of assistants: from the names to the counters, where Enter sorts",
+   "Round the search and the buttons, and back to the list",
+   "In a thread or a chat",
+   "Previous or next message or suggestion",
+   "Open or close the suggestions of a message, or one of them",
+   "Go to the cue it names",
+   "Like the answer, or take it back",
+   "Accept the suggestion",
+   "Reject the suggestion: a reason if you like, then Enter",
+   "To the message field, round its options, and back",
+   "Back to the list; what you were writing stays",
+   "New line",
+   "On a suggestion: shows it whole and goes to its cue",
+   "On a part named in a message: goes there",
+   "Assistants: shortcuts and tips",
+   "Click here to learn shortcuts and how to use the assistants"
   ]
  ],
  [

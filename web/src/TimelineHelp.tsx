@@ -82,6 +82,34 @@ const SCRIPT: Section[] = [
   PAGE,
 ];
 
+const ASSISTANTS: Section[] = [
+  [tr('Threads'), [
+    [['↑', '↓'], tr('Previous or next thread')],
+    [['Enter'], tr('Open the thread')],
+    [['Tab', 'Shift+Tab'], tr('Round the search and the buttons, and back to the list')],
+    [['Tab'], tr('In the menu of assistants: from the names to the counters, where Enter sorts')],
+  ]],
+  [tr('In a thread or a chat'), [
+    [['↑', '↓'], tr('Previous or next message or suggestion')],
+    [['→', '←'], tr('Open or close the suggestions of a message, or one of them')],
+    [['Enter'], tr('Go to the cue it names')],
+    [['L'], tr('Like the answer, or take it back')],
+    [['A'], tr('Accept the suggestion')],
+    [['X'], tr('Reject the suggestion: a reason if you like, then Enter')],
+    [['Tab', 'Shift+Tab'], tr('To the message field, round its options, and back')],
+    [['Esc'], tr('Back to the list; what you were writing stays')],
+  ]],
+  [tr('While writing'), [
+    [['Enter'], tr('Send')],
+    [['Shift+Enter'], tr('New line')],
+  ]],
+  [tr('Mouse'), [
+    [[tr('Click')], tr('On a suggestion: shows it whole and goes to its cue')],
+    [[tr('Click')], tr('On a part named in a message: goes there')],
+  ]],
+  PAGE,
+];
+
 const AUDIO: Section[] = [
   [tr('Sliders'), [
     [['−', '+'], tr('One step; hold to repeat')],
@@ -104,6 +132,8 @@ const AUDIO: Section[] = [
 export const TimelineHelp = () => <Help title={tr('Timeline: shortcuts and tips')} tip={tr('Click here to learn shortcuts and how to use the timeline')} sections={TIMELINE} />;
 /** The same for the script, at its top right corner. */
 export const ScriptHelp = () => <Help title={tr('Script: shortcuts and tips')} tip={tr('Click here to learn shortcuts and how to use the script')} sections={SCRIPT} />;
+/** The same for the assistants, in the head of their panel. */
+export const AssistantsHelp = () => <Help title={tr('Assistants: shortcuts and tips')} tip={tr('Click here to learn shortcuts and how to use the assistants')} sections={ASSISTANTS} />;
 /** The same for a cue's audio settings, in the panel's head. */
 export const AudioHelp = () => <Help title={tr('Audio settings: shortcuts and tips')} tip={tr('Click here to learn shortcuts and how to edit the envelope')} sections={AUDIO} />;
 

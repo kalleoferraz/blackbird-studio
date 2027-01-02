@@ -3,6 +3,7 @@
 // key does what the mouse does. Text fields, dialogs and a take being recorded keep their own keys.
 import { useCallback, useEffect, useRef } from 'react';
 import type { PlaybackStore } from '../playback.ts';
+import { assistElse, assistKey, assistName, assistRows, assistStart, inTalk, lastWhere, teamKey } from './assistKeys.ts';
 import { cueActOf, gridMove, nextSection, sectionStep, treeMove, type Arrow, type CueAct, type Section } from './moves.ts';
 
 const FIELD = 'input, textarea, select, [contenteditable="true"]';
@@ -139,30 +140,37 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
     current = 'script';
     // The row or control last used in each part. A list that is read again makes its rows anew: then the one in its place.
-    const last: Partial<Record<Section, { el: HTMLElement; text: string; at: number }>> = {};
+    const last: Partial<Record<Section | 'talk', { el: HTMLElement; text: string; at: number }>> = {};
     let burger = false, before: Section = 'script';
     const timers = new Set<number>();
     const later = (fn: () => void, ms: number) => { const t = window.setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
     const active = () => document.activeElement as HTMLElement | null;
     const mark = (s: Section | null) => { const root = $('.script'); if (s) root?.setAttribute('data-keys', s); else root?.removeAttribute('data-keys'); };
 
-    const items = (s: Section) => (isTree(s) ? rowsOf(s) : s === 'characters' ? cards() : []);
+    const items = (s: Section) => (isTree(s) ? rowsOf(s) : s === 'characters' ? cards() : s === 'assistants' ? assistRows() : []);
+    /** Under what the last row is kept: the list of threads has its own, also while one of them is open. */
+    const placeOf = (s: Section) => (s === 'assistants' && inTalk() ? 'talk' : s);
+    const nameOf = (s: Section, r: HTMLElement) => (s === 'assistants' ? assistName(r) : r.textContent ?? '');
+    /** The row that holds it; of a message and a suggestion in it, the suggestion. */
+    const holding = (list: HTMLElement[], el: Element | null) => lastWhere(list, (r) => r.contains(el));
     const keep = (s: Section, el: HTMLElement | null) => {
-      const list = items(s), at = list.findIndex((r) => r.contains(el));
-      if (at >= 0) last[s] = { el: list[at]!, text: list[at]!.textContent ?? '', at };
+      const list = items(s), at = el ? holding(list, el) : -1;
+      if (s === 'assistants' && !inTalk()) delete last.talk; // another thread begins at its end
+      if (at >= 0) last[placeOf(s)] = { el: list[at]!, text: nameOf(s, list[at]!), at };
       else if (el && s === 'characters' && el.closest('.char-editor')) last[s] = { el, text: '', at: 0 };
     };
     /** The place in the list: where the focus is, else where it was, else the one shown as open; -1 when there is none. */
     const placeIn = (s: Section, list: HTMLElement[]) => {
-      const now = list.findIndex((r) => r.contains(active()));
+      const now = active() ? holding(list, active()) : -1;
       if (now >= 0) return now;
-      const was = last[s];
+      const was = last[placeOf(s)];
       if (was) {
         const same = list.indexOf(was.el);
         if (same >= 0) return same;
-        const alike = list.findIndex((r) => r.textContent === was.text);
+        const alike = list.findIndex((r) => nameOf(s, r) === was.text);
         return alike >= 0 ? alike : Math.min(was.at, list.length - 1);
       }
+      if (s === 'assistants') return assistStart(list);
       return list.findIndex((r) => r.matches('.current, .on, .marked, .here, .here > .note-node-row'));
     };
 
@@ -172,7 +180,11 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
       let el: HTMLElement | null = null;
       if (s === 'script') el = $(`.centre [data-view-id="${CSS.escape(ref.current.viewId())}"]`);
       else if (s === 'timeline') el = $('.timeline');
-      else if (s === 'assistants') el = $('.right[data-tab="assistants"]');
+      else if (s === 'assistants') {
+        // A thread or the list is read first: its rows are waited for.
+        const list = $('.right[data-tab="assistants"]') ? assistRows() : [];
+        el = list[Math.max(0, placeIn(s, list))] ?? (tries <= 1 ? assistElse() : null);
+      }
       else if ($(`.right[data-tab="${s}"]`) || ((s === 'index' || s === 'documents') && sectionOf($('.story')) === s)) {
         const editor = s === 'characters' ? $('.right .char-editor') : null, list = items(s);
         el = editor ? (last[s]?.el.isConnected && editor.contains(last[s]!.el) ? last[s]!.el : stopsOf(editor)[0] ?? null) : list[Math.max(0, placeIn(s, list))] ?? null;
@@ -224,6 +236,7 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
         later(() => { if (!topMenu() && (active() === document.body || !active())) enter(back); }, 30);
         return false; // the menu closes itself
       }
+      if (menu.matches('.ai-team-menu') && teamKey(e, menu)) return true;
       if (t.closest(FIELD)) return false;
       if (e.key === 'Tab' && burger) { go(e.shiftKey ? -1 : 1); return true; }
       const step = e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey) ? 1 : e.key === 'ArrowUp' || e.key === 'Tab' ? -1 : 0;
@@ -346,6 +359,7 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
       let took = false;
       if (s === 'notes') took = notesKey(e);
       else if (s === 'characters') took = characterKey(e);
+      else if (s === 'assistants') took = assistKey(e, { place: (rows) => placeIn('assistants', rows), land: () => { later(() => land('assistants', 50), 30); }, later });
       else if (e.key === 'Tab' && (s === 'script' || s === 'index' || s === 'documents')) {
         // The next view, also from a title or a cue being written (it stays open in its view), and from the panel that opened
         // it. A document's text has the key first, to indent a list or go to the next cell of a table (see onTab).

@@ -73,9 +73,9 @@ export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onD
     const p = refs[link.slice(1, -1)];
     return p ? <RefLink p={p} onOpenPart={onOpenPart} /> : tr('a part that is gone');
   };
-  const place = (s: Suggestion): ReactNode => (s.place === 'none' || !s.beside ? s.part === 'chapter' ? ` ${tr('at the end')}` : null : <> {s.part === 'note' ? <>{tr('on {0}', name(s.beside))}</> : s.place === 'in' ? <>{tr('at the end of {0}', name(s.beside))}</> : s.place === 'before' ? <>{tr('before {0}', name(s.beside))}</> : <>{tr('after {0}', name(s.beside))}</>}</>);
-  const head = (s: Suggestion): ReactNode => s.action === 'add' ? <>{tr('Add a {0}{1}', tr(PART[s.type] ?? PART[s.part] ?? s.part), place(s))}</>
-    : s.action === 'edit' ? <>{tr('Change the {0} of {1}', tr(s.property), name(s.link))}</> : s.action === 'move' ? <>{tr('Move {0}{1}', name(s.link), place(s))}</> : <>{tr('Remove {0}', name(s.link))}</>;
+  const place = (s: Suggestion): ReactNode => (s.place === 'none' || !s.beside ? s.part === 'chapter' ? ` ${tr('at the end')}` : null : <> {s.part === 'note' ? <>{trx('on {0}', name(s.beside))}</> : s.place === 'in' ? <>{trx('at the end of {0}', name(s.beside))}</> : s.place === 'before' ? <>{trx('before {0}', name(s.beside))}</> : <>{trx('after {0}', name(s.beside))}</>}</>);
+  const head = (s: Suggestion): ReactNode => s.action === 'add' ? <>{trx('Add a {0}{1}', tr(PART[s.type] ?? PART[s.part] ?? s.part), place(s))}</>
+    : s.action === 'edit' ? <>{trx('Change the {0} of {1}', tr(s.property), name(s.link))}</> : s.action === 'move' ? <>{trx('Move {0}{1}', name(s.link), place(s))}</> : <>{trx('Remove {0}', name(s.link))}</>;
   /** What a part is called in the list's lines. */
   const nameOf = (link: string) => {
     const by = m.suggestions.find((x) => x.newCode && x.newCode === link), p = refs[link.slice(1, -1)];
@@ -121,12 +121,12 @@ export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onD
           {error?.no === s.no && <p className="ai-problem small" role="alert">{error.text}</p>}
           <div className="ai-suggestion-foot small">
             {s.state === 'open' ? onTake ? <button type="button" {...needsOnline(online)} onClick={() => onTake(s.no)}>{tr('Take to a thread')}</button> : allowed(s) ? rejecting === s.no ? <RejectRow what={tr('suggestion {0}', called(s))} busy={busy === s.no} online={online} onBack={() => setRejecting(null)} onClose={() => setRejecting(null)} onReject={(why) => void send([s], 'reject', s.no, why)} /> : <>
-              <button type="button" disabled={!!busy || !online} onClick={() => { setRejecting(s.no); focus(s); }}>{tr('Reject')}</button>
-              <button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send([s], 'accept', s.no)}>{busy === s.no ? tr('Working…') : tr('Accept')}</button></> : <span className="muted">{tr('Your role cannot make this change.')}</span>
+              <button type="button" data-do="reject" disabled={!!busy || !online} onClick={() => { setRejecting(s.no); focus(s); }}>{tr('Reject')}</button>
+              <button type="button" className="primary" data-do="accept" disabled={!!busy || !online} onClick={() => void send([s], 'accept', s.no)}>{busy === s.no ? tr('Working…') : tr('Accept')}</button></> : <span className="muted">{tr('Your role cannot make this change.')}</span>
               : s.state === 'applying' ? <span className="muted">{tr('Being made…')}</span> : s.state === 'invalid' ? <span className="ai-problem">{s.problem ? trd(s.problem) : tr('It cannot be made.')}</span>
                 : s.state === 'accepted' ? <span className="ai-yes">{trx('{0} Accepted{1}', <span aria-hidden="true">{'✔\uFE0E'}</span>, by(s))}</span>
                   : rejecting === s.no ? <RejectRow what={tr('suggestion {0}', called(s))} was={s.rejection ?? ''} busy={busy === s.no} online={online} onBack={() => void send([s], 'reopen', s.no)} onClose={() => setRejecting(null)} onReject={(why) => void send([s], 'reject', s.no, why)} />
-                    : <>{!onTake && allowed(s) ? <button type="button" className="ai-no" {...needsOnline(online, !!busy)} {...(online ? { title: tr('Change the reason, or take the rejection back') } : {})} onClick={() => { setRejecting(s.no); focus(s); }}>{tr('{0}Rejected{1}', NO, by(s))}</button> : <span className="ai-no">{tr('{0}Rejected{1}', NO, by(s))}</span>}
+                    : <>{!onTake && allowed(s) ? <button type="button" className="ai-no" {...needsOnline(online, !!busy)} {...(online ? { title: tr('Change the reason, or take the rejection back') } : {})} onClick={() => { setRejecting(s.no); focus(s); }}>{trx('{0}Rejected{1}', NO, by(s))}</button> : <span className="ai-no">{trx('{0}Rejected{1}', NO, by(s))}</span>}
                       {s.rejection && <p className="ai-why"><b>{trd(REJECTION_LABEL)}</b> {s.rejection}</p>}</>}
           </div>
         </article>))}

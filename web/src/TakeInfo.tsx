@@ -1,4 +1,4 @@
-import { tr } from './i18n.ts';
+import { tr, trx } from './i18n.ts';
 import { Spinner } from './Spinner.tsx';
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent as RMouseEvent } from 'react';
 import { api, assetUrl } from './api.ts';
@@ -111,7 +111,7 @@ export function TakeInfo({ clip, chosen, onUse, onRemove, onDone }: { clip: Clip
     }
     const g = i.generation;
     if (!g) return <>{tr('No generation details')}</>;
-    if (g.kind === 'voice_change') return g.source ? <>{tr('Voice over of {0}', link(g.source))}</> : <>{tr('Voice over; the original file is no longer in the library')}</>;
+    if (g.kind === 'voice_change') return g.source ? <>{trx('Voice over of {0}', link(g.source))}</> : <>{tr('Voice over; the original file is no longer in the library')}</>;
     return <>{g.kind === 'speech' ? tr('Generated from the text') : tr('Generated from the prompt')}{g.textSent && <blockquote className="take-text">{g.textSent}</blockquote>}</>;
   };
   return (

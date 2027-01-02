@@ -282,7 +282,7 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
           const chosen = picked?.includes(m.id);
           const heart = !picked && canPraise(m) && <Heart m={m} onPraise={(on) => praise(m.id, on)} />;
           return (
-            <article key={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
+            <article key={m.id} data-message-id={m.id} className={`ai-msg ${m.kind}${m.kind === 'user' ? ' mine' : ''}${chosen ? ' chosen' : ''}`} aria-busy={pending(m)} onClick={picked && !pending(m) ? () => setPicked(chosen ? picked.filter((x) => x !== m.id) : [...picked, m.id]) : undefined}>
               {picked && <div className="ai-by small"><input type="checkbox" checked={!!chosen} disabled={pending(m)} readOnly aria-label={tr('Take this message along')} /></div>}
               {(m.text || (!picked && m.suggestions.length > 0)) && <div className={'ai-bubble' + (heart && !m.suggestions.length ? ' hearted' : '')}>{m.text && (m.kind === 'user' ? <div className="ai-text said">{m.text}</div> : <AnswerText m={m} refs={data!.refs} onOpenPart={onOpenPart} />)}
               {!picked && <Suggestions heart={heart} m={m} number={number} refs={data!.refs} onOpenPart={onOpenPart} onTake={(no) => { const n = no === undefined ? m.suggestions.filter((s) => s.state === 'open').length : 1; ai.start({ suggestion: { messageId: m.id, no }, assistantIds: [assistant.id], about: (n === 1 ? tr('{0} suggestion of your private chat; the rest stays private', n) : tr('{0} suggestions of your private chat; the rest stays private', n)) }); }} />}
