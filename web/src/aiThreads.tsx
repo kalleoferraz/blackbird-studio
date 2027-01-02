@@ -87,6 +87,12 @@ export function useAiThreads(projectId: string, editionId: string | null, on: bo
 
 export const threadName = (t: Pick<ThreadView, 'title' | 'opening'>): string => t.title || (t.opening.length > 60 ? `${t.opening.slice(0, 58).trimEnd()}…` : t.opening) || 'Thread';
 
+/** In a talk, where another thread began or is: its name (without one, its first words) and the way there. */
+export function ThreadEvent({ what, thread }: { what: string; thread: { id: string; title: string | null } }) {
+  const ai = useAi(), known = ai.threads.find((t) => t.id === thread.id) ?? ai.others.find((t) => t.id === thread.id), name = thread.title || (known ? threadName(known) : 'without a name');
+  return <div className="ai-event small"><div>{what}: <b>{name}</b></div><button type="button" aria-label={`Open the thread ${name}`} onClick={() => ai.open(thread.id)}>Open it</button></div>;
+}
+
 /** The mark on a cue or note that is discussed in threads: opens the thread, or a list of them. */
 export function ThreadMark({ threads, words }: { threads: ThreadView[] | undefined; words?: boolean }) {
   const ai = useAi();

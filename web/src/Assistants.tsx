@@ -18,7 +18,7 @@ import { Suggestions } from './Suggestions.tsx';
 import { ownNumbers } from '../../src/shared/suggestions.ts';
 import { AllThreads, NewThread, PickedBar, ThreadPane } from './Threads.tsx';
 import { AnswerText, Dot, Foot, Heart, canPraise, Loading, pending, silent, spentOn, pricesOf, useFirstReads, useReads, useTail, type OpenPart, type Refs, EstimateCoin, OfflineNote } from './aiParts.tsx';
-import { useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
+import { ThreadEvent, useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { UsageDialog } from './AiUsage.tsx';
 import { NEEDS_ONLINE, isOnline, needsOnline, useOnline } from './offline/status.ts';
 import { keep, keepFor, keptOf } from './aiKeep.ts';
@@ -274,7 +274,7 @@ function Chat({ assistant, models, projectId, story, onBack, onOpenPart }: { ass
       <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
         {data && !data.messages.length && !sending && <p className="muted small ai-hint">Ask {assistant.nickname} anything about the project. Nothing in it can be changed from here: for that, take a suggestion or messages to a thread.</p>}
         {items.map((m) => {
-          if (m.event) return <button key={m.id} type="button" className="ai-event small" onClick={() => ai.open(m.id)}>Thread: {m.title || 'open it'}</button>;
+          if (m.event) return <ThreadEvent key={m.id} what="Thread" thread={m} />;
           if (m.kind === 'topic') return <div key={m.id} className="ai-topic">New topic: {assistant.nickname} no longer reads what is above</div>;
           const stop = () => void api('POST', `/api/ai-messages/${m.id}/stop`, {}).catch((e) => setError(errorText(e)));
           if (silent(m)) return <Loading key={`${m.id}:loading`} name={assistant.nickname} colour={assistant.colour} onStop={picked || !online ? undefined : stop} />;

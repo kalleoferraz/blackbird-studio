@@ -16,7 +16,7 @@ import { ownNumbers } from '../../src/shared/suggestions.ts';
 import { formatMoney, type Currency } from '../../src/shared/llm.ts';
 import { TeamMenu, type TeamActions } from './TeamMenu.tsx';
 import { AgentName, Names, Receivers, shortNames, WhoAnswers, tookIn } from './WhoAnswers.tsx';
-import { ThreadMark, threadName, useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
+import { ThreadEvent, ThreadMark, threadName, useAi, type Aim, type ThreadSeed } from './aiThreads.tsx';
 import { api } from './api.ts';
 import { editionParam, useEdition } from './edition.ts';
 import { ago, formatDateTime } from './format.ts';
@@ -293,7 +293,7 @@ export function ThreadPane({ id, aim, models, projectId, meId, story, assistants
       <OfflineNote />
       <div className="ai-talk" ref={tail.box} onScroll={tail.onScroll}>
         {items.map((m) => {
-          if (m.event) return <button key={m.id} type="button" className="ai-event small" onClick={() => ai.open(m.id)}>New thread from here: {m.title || 'open it'}</button>;
+          if (m.event) return <ThreadEvent key={m.id} what="New thread from here" thread={m} />;
           const bot = m.assistantId ? page.assistants[m.assistantId] : undefined, known = m.assistantId ? assistants.find((a) => a.id === m.assistantId) : undefined, mine = m.kind === 'user' && m.userId === meId;
           const who = bot ? bot.nickname : m.kind === 'user' ? (mine ? 'You' : page.people[m.userId ?? ''] ?? 'Someone who left') : 'Assistant';
           if (m.removed) return <div key={m.id} className="ai-topic plain">A message by {who === 'You' ? 'you' : who} was removed</div>;
