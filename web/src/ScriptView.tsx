@@ -16,6 +16,7 @@ import { EditionCtx, chooseEdition, chosenEdition, editionParam } from './editio
 import { NotesContext, badgesOf, type NotesInfo } from './notesContext.tsx';
 import { AddNoteDialog } from './NotesPanel.tsx';
 import { StoryIndex } from './StoryIndex.tsx';
+import { usePanelWidth, useWidthSlide } from './panelWidths.ts';
 import { holdUpdates } from './updates.ts';
 import { Spinner } from './Spinner.tsx';
 import { useSceneImport } from './ImportScene.tsx';
@@ -139,10 +140,15 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
   }, [preparing, segments, setContent]);
   const [characters, setCharacters] = useState<Character[]>([]);
   const [error, setError] = useState('');
-  const [leftW, setLeftW] = useLocalState('rs.leftW', 280);
-  const [rightW, setRightW] = useLocalState('rs.rightW', 320);
+  // Each tab of the side panels has its own width.
+  const [rightTab, setRightTab] = useState<RightTab | null>(null);
+  const [leftW, setLeftW] = usePanelWidth('rs.leftWidths', 'rs.leftW', leftTab, 280);
+  const [rightW, setRightW] = usePanelWidth('rs.rightWidths', 'rs.rightW', rightTab, 320);
   const [leftFolded, setLeftFolded] = useLocalState('rs.leftFolded', false);
   const [rightFolded, setRightFolded] = useLocalState('rs.rightFolded', false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useWidthSlide(bodyRef, '--lw', leftTab, leftW, leftFolded);
+  useWidthSlide(bodyRef, '--rw', rightTab, rightW, rightFolded);
   const [dialog, setDialog] = useState<CharacterDialogState>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState('');
@@ -848,7 +854,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
       <Message text={error} onClose={() => setError('')} />
       {sceneImport.dialog}
       {scriptExport.dialogs}
-      <div className={'script-body' + (foldRight ? ' right-folded' : '')} data-mview={isMobile ? mview : undefined}
+      <div ref={bodyRef} className={'script-body' + (foldRight ? ' right-folded' : '')} data-mview={isMobile ? mview : undefined}
         style={{ '--lw': foldLeft ? `${STRIP}px` : `${leftW}px`, '--rw': foldRight ? `${STRIP}px` : `${rightW}px` } as CSSProperties}>
         {!isMobile && !foldLeft && <Splitter side="left" width={leftW} onChange={setLeftW} />}
         {!isMobile && !foldRight && <Splitter side="right" width={rightW} onChange={setRightW} />}
@@ -931,7 +937,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           editor={dialog} allCharacters={characters}
           onCloseEditor={() => closeEditor(!!dialog?.then)}
           onEditorSaved={() => { void loadCharacters(); void loadNotes(); reloadSegments(); }}
-          go={rightGo} folded={foldRight} onFold={isMobile ? undefined : setRightFolded}
+          go={rightGo} onTab={setRightTab} folded={foldRight} onFold={isMobile ? undefined : setRightFolded}
           notes={notes} story={story} noteFocus={shownFocus} noteRequest={noteRequest} onNotesChanged={() => { void loadNotes(); void loadProject(); }} onAssetChanged={refreshAfterEdit} onOpenCue={showCue}
           onOpenPart={(p) => { if (p.cueId) showCue({ segmentId: p.segmentId, cueId: p.cueId }, p.stay); else { showView('script'); openSegment(p.segmentId); } }} onIntegrations={() => setIntegrations(true)}
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
@@ -1029,19 +1035,20 @@ function ColumnDivider({ at, onChange }: { at: number; onChange: (shares: number
     onPointerDown={start} onDoubleClick={() => onChange(null)} title={tr('Drag to resize (double-click to even out)')} />;
 }
 
-/** A draggable divider between a side panel and the writing panel; the width is remembered in the browser. */
+/** A draggable divider between a side panel and the writing panel; the width is remembered in the browser, per tab (panelWidths.ts). */
 function Splitter({ side, width, onChange }: { side: 'left' | 'right'; width: number; onChange: (w: number) => void }) {
   const start = (e: RPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const x0 = e.clientX, w0 = width;
     let latest = w0;
     const body = e.currentTarget.parentElement!;
+    for (const a of body.getAnimations()) if (a.id === 'panel-width') a.cancel();
     const move = (m: PointerEvent) => {
       const delta = side === 'left' ? m.clientX - x0 : x0 - m.clientX;
       latest = Math.max(180, Math.min(640, w0 + delta));
       body.style.setProperty(side === 'left' ? '--lw' : '--rw', `${latest}px`);
     };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.classList.remove('resizing'); onChange(latest); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.classList.remove('resizing'); if (latest !== w0) onChange(latest); };
     document.body.classList.add('resizing');
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

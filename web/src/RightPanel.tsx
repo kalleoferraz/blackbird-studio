@@ -1,7 +1,7 @@
 import { tr, trx, trd } from './i18n.ts';
 import { AssistantIcon, ChevronIcon, FolderIcon, NoteIcon, PersonIcon } from './icons.tsx';
 import { PanelTabs, type PanelTab } from './PanelTabs.tsx';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api, assetUrl, uploadFile } from './api.ts';
 import { editionParam, useEdition } from './edition.ts';
 import { BinIcon, TrashPanel, useTrash } from './Trash.tsx';
@@ -177,7 +177,7 @@ export function CharacterEditor({ projectId, state, characters, readOnly, transl
   );
 }
 
-export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, onOpenPart, onIntegrations, mobileTab, libFocus, onLibFocused, folded, onFold, edition, go }: {
+export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, onCharacters, onError, openDialog, editor, onCloseEditor, onEditorSaved, allCharacters, notes, story, noteFocus, noteRequest, onNotesChanged, onAssetChanged, onOpenCue, onOpenPart, onIntegrations, mobileTab, libFocus, onLibFocused, folded, onFold, edition, go, onTab }: {
   projectId: string; meId: string; characters: Character[]; readOnly: boolean;
   /** The characters speaking in the scene under the playhead, with their number of cues there; null when no scene is there. */
   sceneCast?: Map<string, number> | null;
@@ -196,6 +196,8 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   libFocus: LibFocus | null; onLibFocused: () => void;
   /** A tab the keyboard goes to; n makes going twice to the same one count. */
   go?: { tab: RightTab; n: number } | null;
+  /** Told which tab is open, before it is painted (not on a phone). */
+  onTab?: (tab: RightTab) => void;
   /** Folded to a strip of icons; no `onFold`, no folding. */
   folded?: boolean; onFold?: (folded: boolean) => void;
 }) {
@@ -228,6 +230,7 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   // A thread asked for from a cue or a note.
   useEffect(() => { if (ai.request && Date.now() - ai.request.n < 3000 && !mobileTab) { setTab('assistants'); onFold?.(false); } }, [ai.request?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const tab = mobileTab ?? (storedTab === 'assistants' && !assists ? 'characters' : storedTab);
+  useLayoutEffect(() => { if (!mobileTab) onTab?.(tab); }, [tab, mobileTab]); // eslint-disable-line react-hooks/exhaustive-deps
   // Looked at again whenever the tab changes, so a placeholder uploaded in the Library shows when you come back here.
   useEffect(loadPlaceholder, [projectId, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening the editor (also from a cue's "New character…") brings the Characters tab forward.
