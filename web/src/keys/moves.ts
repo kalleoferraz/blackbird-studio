@@ -46,11 +46,24 @@ export function treeMove(rows: readonly TreeRow[], at: number, key: Arrow): numb
   return null;
 }
 
-/** In a grid filled row by row. Down from above a gap in the last row goes to its last item. */
-export function gridMove(count: number, columns: number, at: number, key: Arrow): number | null {
-  const to = at + { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[key];
-  if (to >= 0 && to < count) return to;
-  return key === 'ArrowDown' && Math.floor(at / columns) < Math.floor((count - 1) / columns) ? count - 1 : null;
+/**
+ * In a grid, by where its items stand, whatever order fills it: Left and Right stay in the row, Up and Down go to the
+ * nearest item of the next row, also from above a gap.
+ */
+export function gridMove(places: readonly { x: number; y: number }[], at: number, key: Arrow): number | null {
+  const from = places[at];
+  if (!from) return null;
+  const [main, cross] = key === 'ArrowLeft' || key === 'ArrowRight' ? ['x', 'y'] as const : ['y', 'x'] as const;
+  const step = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1;
+  let best: number | null = null;
+  places.forEach((p, i) => {
+    const far = (p[main] - from[main]) * step, off = Math.abs(p[cross] - from[cross]);
+    if (far <= 0 || (main === 'x' && off)) return;
+    const b = best === null ? null : places[best]!;
+    const bFar = b && (b[main] - from[main]) * step;
+    if (!b || far < bFar! || (far === bFar && off < Math.abs(b[cross] - from[cross]))) best = i;
+  });
+  return best;
 }
 
 interface LaneCue { laneId: string; startMs: number; lengthMs: number }

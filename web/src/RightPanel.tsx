@@ -262,7 +262,7 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
       {tab === 'characters' && !(editor && editorOpen) && (
         <div className="char-pane"><div className="panel-body">
           {onlyScene && !orderedCharacters.length && <p className="muted small">{sceneCast ? tr('No character speaks in this scene.') : tr('Put the playhead in a scene of the open segment.')}</p>}
-          <CharacterGrid order={orderedCharacters.map((c) => c.id).join()}>
+          <CharacterGrid order={[...orderedCharacters.map((c) => c.id), ...(readOnly ? [] : ['new'])].join()}>
             {orderedCharacters.map((c) => {
               const open = !readOnly || isMine(c.id) || translator;
               return (
@@ -299,7 +299,7 @@ export function RightPanel({ projectId, meId, characters, sceneCast, readOnly, o
   );
 }
 
-/** The characters' faces; they slide to their places when their order changes. */
+/** The characters' faces in a zig-zag; they slide to their places when their order or the number of columns changes. */
 function CharacterGrid({ order, children }: { order: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useSlide(ref, order);
