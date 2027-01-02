@@ -20,6 +20,7 @@ type WritingProps = ComponentProps<typeof Writing>;
  * open, shown or not, follows its playhead, and gives that playhead the segment it is in.
  */
 import { usePerms } from './permissions.tsx';
+import { ScriptHelp } from './TimelineHelp.tsx';
 
 /** The script's width at most (.doc in styles.css), and what lies between a cue and its character's circle. */
 const DOC_WIDTH = 750, FACE_GAP = 16;
@@ -264,7 +265,10 @@ export function ScriptColumn({ tab, store, content: found, shown, style, follow,
         {content ? (
           <div className="doc">
             <div className="seg-titles">
-              <TitleEdit className="chapter-title" value={content.segment.chapterTitle} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('chapter', content.segment.chapterId, v)} />
+              <div className="chapter-line">
+                <TitleEdit className="chapter-title" value={content.segment.chapterTitle} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('chapter', content.segment.chapterId, v)} />
+                {!narrow && <ScriptHelp />}
+              </div>
               <div className={'title-field' + (readOnly ? '' : ' with-import')}>
                 <TitleEdit className="segment-title" value={content.segment.title} disabled={readOnly && !perms.can('script.translate')} onSave={(v) => onRename('segment', content.segment.id, v)} />
                 {!readOnly && <MenuButton className="title-import" title={tr('Import a scene before the first one')} items={importItems(content.segment, 'start')}><ImportIcon size={20} /></MenuButton>}

@@ -40,6 +40,42 @@ const TIMELINE: Section[] = [
   ]],
 ];
 
+const SCRIPT: Section[] = [
+  [tr('Cue under the playhead'), [
+    [['Enter'], tr('Edit text')],
+    [['N'], tr('Add cue below')],
+    [['Shift+N'], tr('Add cue above')],
+    [['Alt+↑', 'Alt+↓'], tr('Move it up or down, also into the scene beside')],
+    [['T', 'Shift+T'], tr('Next or previous take')],
+    [['R', 'Ctrl+R'], tr('Record a take for it')],
+    [['G'], tr('Generate audio…')],
+    [['M', 'Ctrl+M'], tr('Mute or unmute its audio')],
+  ]],
+  [tr('While writing'), [
+    [['Ctrl/Cmd+Enter'], tr('Save, and go on to the next cue')],
+    [['Esc'], tr('Close without saving')],
+    [['Tab'], tr('Next view; the text stays open')],
+  ]],
+  [tr('Moving around'), [
+    [['↓', '→'], tr('Next cue')],
+    [['↑', '←'], tr('Previous cue')],
+    [['Shift+←', 'Shift+→'], tr('Previous or next scene')],
+    [['Alt+←', 'Alt+→'], tr('Previous or next segment')],
+    [['Tab', 'Shift+Tab'], tr('Next or previous open script or document')],
+    [['Space'], tr('Play or pause')],
+  ]],
+  [tr('Mouse'), [
+    [[tr('Click')], tr('Put the playhead on the cue')],
+    [[tr('Double-click')], tr('Edit text')],
+    [[tr('Drag')], tr('Move the cue')],
+    [[tr('Drag a character')], tr('Onto a cue: it becomes its speaker')],
+  ]],
+  [tr('Whole page'), [
+    [['Option+Tab', 'Alt+Q'], tr('Next panel, on a Mac and elsewhere (with Shift: the one before)')],
+    [['Ctrl/Cmd+Z'], tr('Undo (with Shift: redo)')],
+  ]],
+];
+
 const AUDIO: Section[] = [
   [tr('Sliders'), [
     [['−', '+'], tr('One step; hold to repeat')],
@@ -60,6 +96,8 @@ const AUDIO: Section[] = [
 
 /** The info button in the timeline's head, and the reference it opens. */
 export const TimelineHelp = () => <Help title={tr('Timeline: shortcuts and tips')} tip={tr('Click here to learn shortcuts and how to use the timeline')} sections={TIMELINE} />;
+/** The same for the script, at its top right corner. */
+export const ScriptHelp = () => <Help title={tr('Script: shortcuts and tips')} tip={tr('Click here to learn shortcuts and how to use the script')} sections={SCRIPT} />;
 /** The same for a cue's audio settings, in the panel's head. */
 export const AudioHelp = () => <Help title={tr('Audio settings: shortcuts and tips')} tip={tr('Click here to learn shortcuts and how to edit the envelope')} sections={AUDIO} />;
 

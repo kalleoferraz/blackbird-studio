@@ -17,6 +17,9 @@ import type { Character, Cue, CueType, Lane, SegmentContent, Scene } from './typ
 import { formatClock, formatDateTime, formatMinutes, formatMs, formatSeconds, formatTenths, parseLength } from './format.ts';
 import { CHARACTER_DRAG, Confirm, Dialog, Menu, MenuButton, Message, errorText, useIsMobile, type MenuItem } from './ui.tsx';
 import { useNav, useStoreValue } from './playback.ts';
+import { toNav } from './nav.ts';
+import { onCueKey } from './keys/cueKeys.ts';
+import type { CueAct } from './keys/moves.ts';
 import { AudioPicker } from './AudioPicker.tsx';
 import { GenerateDialog, type GeneratePreset } from './GenerateAudio.tsx';
 import { useVoiceStatus } from './voiceStatus.ts';
@@ -119,6 +122,20 @@ export function Writing({ content, characters, importItems, readOnly, onContent,
     return true;
   };
 
+  // N and Shift+N: a new cue below or above the one under the playhead; the first one of a scene without cues. One that is
+  // being written already is gone on with.
+  const box = useRef<HTMLDivElement>(null);
+  const addByKey = (act: CueAct, sceneId: string, cueId: string): boolean => {
+    const scene = content.scenes.find((s) => s.id === sceneId);
+    if ((act !== 'below' && act !== 'above') || readOnly || !scene || scene.hidden) return false;
+    if (draft) { box.current?.querySelector<HTMLElement>('[data-draft] textarea')?.focus(); return true; }
+    const at = scene.cues.findIndex((c) => c.id === cueId);
+    startDraft(scene.id, at < 0 ? null : act === 'below' ? cueId : scene.cues[at - 1]?.id ?? null);
+    return true;
+  };
+  const addRef = useRef(addByKey); addRef.current = addByKey;
+  useEffect(() => onCueKey(() => box.current, (k) => addRef.current(k.act, k.sceneId, k.cueId)), []);
+
   const total = content.scenes.length;
   const capture = useCapture();
   const voice = useVoiceStatus();
@@ -148,7 +165,7 @@ export function Writing({ content, characters, importItems, readOnly, onContent,
   const removedCue = (r: RemovedCueView, sceneId: string) => <RemovedCue key={r.cueId} cue={r} segmentId={content.segment.id} onList={removed.setList} onRestore={() => call('POST', `/api/scenes/${sceneId}/removed-cues/${r.cueId}/restore`, {})} />;
   return (
     <GenerateCtx.Provider value={(cue, preset) => setGenerating({ cue, preset })}>
-    <div className="writing">
+    <div className="writing" ref={box}>
       {content.scenes.map((seg, i) => (
         <SceneBlock key={seg.id} seg={seg} index={i} total={total} prevScene={content.scenes[i - 1]} nextScene={content.scenes[i + 1]} segmentId={content.segment.id} chapterId={content.segment.chapterId} place={{ projectTitle: content.project.title, chapterIndex: content.segment.chapterIndex, chapterTitle: content.segment.chapterTitle, segment: content.segment.position, segmentTitle: content.segment.title }} lanes={lanes} characters={characters} readOnly={readOnly}
           draft={draft} setDraft={setDraft} startDraft={startDraft} saveDraft={saveDraft} uploadDraft={perms.can('take.add') && online ? uploadDraft : undefined}
@@ -238,7 +255,7 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
     void call('POST', `/api/cues/${id}/move`, { sceneId: seg.id, afterCueId: afterId });
   };
   // The cue menu's Move: one place up or down in the scene, to the end of the previous scene, or to the start of the next (made when there is none).
-  const moveTo = (id: string, sceneId: string, afterCueId: string | null) => void call('POST', `/api/cues/${id}/move`, { sceneId, afterCueId });
+  const moveTo = (id: string, sceneId: string, afterCueId: string | null) => call('POST', `/api/cues/${id}/move`, { sceneId, afterCueId });
   const moveOf = (i: number): CueMove => {
     const id = seg.cues[i]!.id;
     // A song moves with its lyrics: they are not places to move it to.
@@ -250,8 +267,11 @@ function SceneBlock({ seg, index, total, prevScene, nextScene, segmentId, chapte
       nextScene: async () => {
         let to = nextScene?.id;
         if (!to) to = (await call('POST', `/api/segments/${segmentId}/scenes`, {}))?.created as string | undefined;
-        if (to) moveTo(id, to, null);
+        if (to) void moveTo(id, to, null);
       },
+      // By key it goes on into the scene beside, when there is one and it is not hidden.
+      over: { up: prevScene && !prevScene.hidden ? () => moveTo(id, prevScene.id, prevScene.cues[prevScene.cues.length - 1]?.id ?? null) : undefined,
+        down: nextScene && !nextScene.hidden ? () => moveTo(id, nextScene.id, null) : undefined },
     };
   };
   const dragOn = (e: RDragEvent) => !readOnly && dragCue.id !== null && e.dataTransfer.types.includes(CUE_DRAG);
@@ -343,7 +363,8 @@ function Gap({ seg, afterId, canSplit, nextId, call, onAdd, onAddScene, onRecord
 }
 
 /** A cue's moves; absent where that move is not possible. */
-interface CueMove { up?: () => void; down?: () => void; prevScene?: () => void; nextScene: () => void }
+type Moving = () => Promise<SegmentContent | null>;
+interface CueMove { up?: Moving; down?: Moving; prevScene?: Moving; nextScene: () => Promise<void>; over: { up?: Moving; down?: Moving } }
 
 function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, startDraft, around, move, drafting, setConfirm, setPicking, setRemoving, onNewCharacter, onOpenCharacter, onSeek, place }: {
   cue: Cue; lane?: Lane; characters: Character[]; /** The characters who speak in the cue's scene. */ sceneCast: Set<string>; readOnly: boolean; call: Call; isLast: boolean; startDraft: () => void;
@@ -539,6 +560,60 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
   // Offline: choosing among the takes and anything else with audio needs the server; the audio itself still plays.
   const online = useOnline();
   const audioMenu = online ? allowed : allowed.map((i) => (typeof i === 'string' || !('label' in i) ? i : { ...i, disabled: true, hint: tr('offline') } as MenuItem));
+  // The keys on the cue under the playhead (Bible, section 13, Keyboard): what its menus do, for those who may do it.
+  const moving = useRef(false);
+  const onAct = (act: CueAct): boolean => {
+    const audio = canTake && online && !cue.lyrics;
+    if (act === 'edit') {
+      if (!canText) return false;
+      if (editing) area.current?.focus(); else { clearTimeout(seekTimer.current); setEditing(true); }
+      root.current?.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+    if (act === 'up' || act === 'down') {
+      const go = move?.[act] ?? move?.over[act];
+      if (!go || readOnly || editing || !perms.can('script.edit')) return false;
+      if (moving.current) return true; // a held key: one place at a time
+      moving.current = true;
+      const view = root.current?.closest('[data-view-id]');
+      void go().then((next) => {
+        moving.current = false;
+        const scene = next ? next.scenes.findIndex((s) => s.cues.some((q) => q.id === cue.id)) : -1;
+        if (!next || scene < 0) return;
+        // The playhead stays on the cue, so that the next key moves it further.
+        if (nav && !nav.store.playing) { nav.store.setData(toNav(next)); nav.store.seek({ segmentId: next.segment.id, scene, ms: next.scenes[scene]!.cues.find((q) => q.id === cue.id)!.startMs }); }
+        setTimeout(() => view?.querySelector(`[data-cue-id="${cue.id}"]`)?.scrollIntoView({ block: 'nearest' }), 60);
+      });
+      return true;
+    }
+    if (act === 'take' || act === 'takeBack') {
+      const n = cue.clips.length, at = cue.clips.findIndex((k) => k.id === cue.clipId);
+      if (!audio || n < (at < 0 ? 1 : 2)) return false;
+      const to = at < 0 ? 0 : (at + (act === 'take' ? 1 : n - 1)) % n;
+      void patch2('POST', `/api/cues/${cue.id}/choose-clip`, { clipId: cue.clips[to]!.id });
+      return true;
+    }
+    if (act === 'record') {
+      if (!audio || cue.type !== 'speech' || !nav) return false;
+      nav.record(cue.id);
+      return true;
+    }
+    if (act === 'generate') {
+      if (!audio || !voice?.enabled || !openGenerate || !perms.can('ai.generate')) return false;
+      openGenerate(cue, cue.type === 'sfx' ? 'sfx' : 'custom'); // the dialog; nothing is made, or paid, before it says so
+      setTimeout(() => document.querySelector<HTMLElement>('.backdrop .dialog :is(input:not([type=radio]), textarea, select, button):not(:disabled)')?.focus(), 60);
+      return true;
+    }
+    if (act === 'mute') {
+      if (!audio || !chosenClip) return false;
+      void patch({ muted: !cue.muted });
+      return true;
+    }
+    return false; // a new cue: see Writing
+  };
+  const actRef = useRef(onAct); actRef.current = onAct;
+  const sceneId = place?.sceneId;
+  useEffect(() => (sceneId ? onCueKey(() => root.current, (k) => k.cueId === cue.id && k.sceneId === sceneId && actRef.current(k.act)) : undefined), [cue.id, sceneId]);
   // A length that is only an estimate (no audio, not set by hand) is shown in gray.
   const estimated = !chosenClip && cue.lengthAuto ? ' est' : '';
   // The chosen take's audio file is gone from the server: the audio icon turns red.
@@ -614,7 +689,7 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
     {flagging && <span onClick={(e) => e.stopPropagation()}><FlagDialog review={flagging} onClose={() => setFlagging(null)}
       onFlag={(comment) => { setFlagging(null); void patch({ review: flagging, ...(comment ? { reviewComment: comment } : {}) }); }} /></span>}</>;
   return (
-    <div ref={root} draggable={!readOnly && !editing && !drafting}
+    <div ref={root} data-draft={drafting ? '' : undefined} draggable={!readOnly && !editing && !drafting}
       onDragStart={(e) => { if ((e.target as HTMLElement).closest('textarea, input')) return; dragCue.id = cue.id; e.dataTransfer.setData(CUE_DRAG, cue.id); e.dataTransfer.effectAllowed = 'move'; }}
       onDragEnd={() => { dragCue.id = null; }}
       onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHere(true); } }}
@@ -707,9 +782,9 @@ function CueBlock({ cue, lane, characters, sceneCast, readOnly, call, isLast, st
                 { label: tr('Add cue below'), onClick: startDraft } as MenuItem,
                 { label: tr('Split scene here'), disabled: !around.split, onClick: () => around.split?.() } as MenuItem] : []),
               ...(move && !readOnly && perms.can('script.edit') ? [{ label: tr('Move'), sub: (close: () => void) => <MenuList onDone={close} items={[
-                { label: tr('One cue above'), disabled: !move.up, onClick: () => move.up?.() },
-                { label: tr('One cue below'), disabled: !move.down, onClick: () => move.down?.() },
-                { label: tr('To previous scene'), disabled: !move.prevScene, onClick: () => move.prevScene?.() },
+                { label: tr('One cue above'), disabled: !move.up, onClick: () => void move.up?.() },
+                { label: tr('One cue below'), disabled: !move.down, onClick: () => void move.down?.() },
+                { label: tr('To previous scene'), disabled: !move.prevScene, onClick: () => void move.prevScene?.() },
                 { label: tr('To next scene'), onClick: () => void move.nextScene() },
               ]} /> } as MenuItem] : []),
               { label: tr('Versions'), disabled: !online, sub: (close: () => void) => <CueVersions cueId={cue.id} onPick={(text) => { close(); void patch({ text }); }} /> },

@@ -61,3 +61,18 @@ export function cueBeside<T extends LaneCue>(cues: readonly T[], laneId: string,
   const side = cues.filter((c) => c.laneId === laneId && (c.startMs - ms) * step > 0).sort((a, b) => (a.startMs - b.startMs) * step);
   return side[0];
 }
+
+/** What a key does to the cue under the playhead while the script is in use. */
+export type CueAct = 'edit' | 'below' | 'above' | 'up' | 'down' | 'take' | 'takeBack' | 'record' | 'generate' | 'mute';
+/** Recording and muting are on Ctrl with their letter, too, as on the timeline (not Cmd, whose letters are the system's). */
+export function cueActOf(e: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): CueAct | null {
+  const k = e.key.toLowerCase(), shift = e.shiftKey;
+  if (e.metaKey || (e.altKey && e.ctrlKey)) return null;
+  if (e.altKey) return shift ? null : k === 'arrowup' ? 'up' : k === 'arrowdown' ? 'down' : null;
+  if (k === 'n' && !e.ctrlKey) return shift ? 'above' : 'below';
+  if (k === 't' && !e.ctrlKey) return shift ? 'takeBack' : 'take';
+  if (shift) return null;
+  if (k === 'r') return 'record';
+  if (k === 'm') return 'mute';
+  return e.ctrlKey ? null : k === 'enter' ? 'edit' : k === 'g' ? 'generate' : null;
+}

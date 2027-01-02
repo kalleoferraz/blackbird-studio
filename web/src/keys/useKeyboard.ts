@@ -3,7 +3,7 @@
 // key does what the mouse does. Text fields, dialogs and a take being recorded keep their own keys.
 import { useCallback, useEffect, useRef } from 'react';
 import type { PlaybackStore } from '../playback.ts';
-import { gridMove, nextSection, sectionStep, treeMove, type Arrow, type Section } from './moves.ts';
+import { cueActOf, gridMove, nextSection, sectionStep, treeMove, type Arrow, type CueAct, type Section } from './moves.ts';
 
 const FIELD = 'input, textarea, select, [contenteditable="true"]';
 const ROWS = {
@@ -124,6 +124,8 @@ export interface KeyboardPage {
   /** The playhead when the view in use is a script; null for a document, or while a library sound plays in the bar. */
   store: () => PlaybackStore | null;
   viewId: () => string;
+  /** Does it to the cue under the playhead, or says that it cannot. */
+  onCue: (act: CueAct) => void;
   /** Esc while a library sound is in the bar: closes it and goes back to its file. False when there is none. */
   leaveSound: () => boolean;
 }
@@ -329,6 +331,12 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
       waiting++;
       const step = sectionStep(e, mac);
       if (step) { take(e); go(step); return; }
+      const act = cueActOf(e);
+      if (act && (sectionOf(t) ?? current) === 'script' && !t.closest(FIELD) && !topMenu() && p.store() && !(act === 'edit' && t.closest('button, a, summary'))) {
+        take(e); current = 'script'; mark('script');
+        if (!e.repeat || act === 'up' || act === 'down') p.onCue(act);
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const menu = topMenu();
       if (menu) { if (menuKey(e, menu)) take(e); return; }

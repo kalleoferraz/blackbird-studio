@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cueAt, cueBeside, gridMove, nextSection, sectionStep, treeMove, type Section, type TreeRow } from '../web/src/keys/moves.ts';
+import { cueActOf, cueAt, cueBeside, gridMove, nextSection, sectionStep, treeMove, type Section, type TreeRow } from '../web/src/keys/moves.ts';
 
 test('the parts follow each other around the ends, without those not there', () => {
   const there = (s: Section) => s !== 'flagged' && s !== 'timeline';
@@ -67,4 +67,19 @@ test('the cues of a lane around the playhead', () => {
   assert.equal(cueBeside(cues, 'l', 5000, 1), undefined);
   assert.equal(cueBeside(cues, 'l', 5000, -1)?.id, 'a');
   assert.equal(cueBeside(cues, 'l', 1000, -1), undefined);
+});
+
+test('the keys on the cue under the playhead', () => {
+  const act = (key: string, held: Partial<Record<'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey', true>> = {}) => cueActOf({ key, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...held });
+  assert.equal(act('Enter'), 'edit');
+  assert.equal(act('n'), 'below');
+  assert.equal(act('N', { shiftKey: true }), 'above');
+  assert.equal(act('N'), 'below'); // Caps Lock
+  assert.equal(act('T', { shiftKey: true }), 'takeBack');
+  assert.equal(act('ArrowUp', { altKey: true }), 'up');
+  assert.equal(act('ArrowUp'), null);
+  assert.equal(act('ArrowUp', { ctrlKey: true, altKey: true }), null);
+  for (const [k, what] of [['r', 'record'], ['m', 'mute']] as const) { assert.equal(act(k), what); assert.equal(act(k, { ctrlKey: true }), what); assert.equal(act(k, { metaKey: true }), null); assert.equal(act(k, { shiftKey: true }), null); }
+  for (const k of ['n', 't', 'g', 'Enter']) assert.equal(act(k, { ctrlKey: true }), null); // the browser's, and saving a text
+  assert.equal(act('g'), 'generate');
 });

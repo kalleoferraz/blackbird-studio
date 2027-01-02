@@ -56,6 +56,8 @@ import { IntegrationsDialog } from './Integrations.tsx';
 import { ContentSink } from './contentSink.ts';
 import { currentSection, useKeyboard } from './keys/useKeyboard.ts';
 import type { Section } from './keys/moves.ts';
+import { sendCueKey } from './keys/cueKeys.ts';
+import { wrongSound } from './keys/wrong.ts';
 
 /** The width of a folded side panel. */
 const STRIP = 44;
@@ -727,6 +729,10 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
     switchView: (step) => { const to = neighbourId(viewsRef.current, step); if (to !== viewsRef.current.active) switchRef.current(to); },
     store: () => (lib.track || activeTab(viewsRef.current).kind !== 'script' ? null : playbackNow.current),
     viewId: () => viewsRef.current.active,
+    onCue: (act) => {
+      const store = playbackNow.current;
+      if (!sendCueKey({ act, cueId: store.currentCueId(), sceneId: store.currentSceneId(), viewId: viewsRef.current.active })) wrongSound();
+    },
     leaveSound: () => leaveSound(),
   });
   // Opening the timeline takes the keyboard into it (not when it was open already, as when the page loads or a document leaves the front).
