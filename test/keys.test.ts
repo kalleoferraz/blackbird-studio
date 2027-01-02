@@ -49,13 +49,21 @@ test('a tree: Up and Down go through the rows as shown, Right opens and enters, 
   assert.equal(treeMove([{ level: 0, open: true }], 0, 'ArrowRight'), null);
 });
 
-test('a grid', () => {
-  assert.equal(gridMove(8, 3, 0, 'ArrowLeft'), null);
-  assert.equal(gridMove(8, 3, 2, 'ArrowRight'), 3);
-  assert.equal(gridMove(8, 3, 1, 'ArrowDown'), 4);
-  assert.equal(gridMove(8, 3, 5, 'ArrowDown'), 7); // the last row is shorter
-  assert.equal(gridMove(8, 3, 6, 'ArrowDown'), null);
-  assert.equal(gridMove(8, 3, 1, 'ArrowUp'), null);
+test('a grid filled in a zig-zag', () => {
+  // 0 1 2
+  // 5 4 3
+  // 6 7
+  const places = [[0, 0], [1, 0], [2, 0], [2, 1], [1, 1], [0, 1], [0, 2], [1, 2]].map(([x, y]) => ({ x: x! * 110, y: y! * 150 }));
+  assert.equal(gridMove(places, 0, 'ArrowLeft'), null);
+  assert.equal(gridMove(places, 2, 'ArrowRight'), null);
+  assert.equal(gridMove(places, 2, 'ArrowDown'), 3);
+  assert.equal(gridMove(places, 3, 'ArrowLeft'), 4);
+  assert.equal(gridMove(places, 5, 'ArrowRight'), 4);
+  assert.equal(gridMove(places, 0, 'ArrowDown'), 5);
+  assert.equal(gridMove(places, 3, 'ArrowDown'), 7); // the last row is shorter
+  assert.equal(gridMove(places, 6, 'ArrowDown'), null);
+  assert.equal(gridMove(places, 7, 'ArrowUp'), 4);
+  assert.equal(gridMove(places, 1, 'ArrowUp'), null);
 });
 
 test('the cues of a lane around the playhead', () => {

@@ -280,8 +280,7 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
         const list = cards(), at = placeIn('characters', list);
         if (key) {
           if (!list.length) return false;
-          const top = list[0]!.offsetTop, below = list.findIndex((c) => c.offsetTop > top);
-          const to = at < 0 ? 0 : gridMove(list.length, below < 0 ? list.length : below, at, key) ?? at;
+          const to = at < 0 ? 0 : gridMove(list.map((c) => ({ x: c.offsetLeft, y: c.offsetTop })), at, key) ?? at;
           focusOn(list[to]!);
           return true;
         }
