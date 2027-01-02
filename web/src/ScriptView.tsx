@@ -45,7 +45,7 @@ import { NavContext, type PlaybackStore } from './playback.ts';
 import { toNav, type Pos } from './nav.ts';
 import { CaptureContext, RecordCuePanel, useCaptureController } from './RecordCue.tsx';
 import { useLandscapeLock } from './useLandscapeLock.ts';
-import { Timeline } from './Timeline.tsx';
+import { Timeline, TimelinePlace } from './Timeline.tsx';
 import { MobileLanesPanel } from './MobileLanes.tsx';
 import { Playbacks } from './playbacks.ts';
 import { ViewTabs } from './ViewTabs.tsx';
@@ -943,6 +943,7 @@ export function ScriptView({ me, projectId, segmentId: routeSegment, docId: rout
           libFocus={libFocus} onLibFocused={() => setLibFocus(null)}
           mobileTab={isMobile && (mview === 'assistants' || mview === 'characters' || mview === 'flagged' || mview === 'library' || mview === 'notes') ? mview : undefined} />
       </div>
+      {!content && segmentId && !isMobile && fullTimeline && !covered && project.type !== 'textbook' && <TimelinePlace />}
       {content && timelineOn && <Timeline key={views.lastScript} windowFollows={windowFollows} characters={characters} content={content} readOnly={!!readOnly} onContent={onContent} onError={setError} audioEdit={audioEdit} onAudioEdit={setAudioEdit} />}
       {libTrack && libInfo && <FileInfoPanel file={libTrack} notes={notes} onClose={() => setLibInfo(false)} onError={setError}
         onOpenCue={(c) => { lib.close(); showCue(c); }} onShowNote={() => notesInfo.show({ assetId: libTrack.id })} />}

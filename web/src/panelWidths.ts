@@ -2,8 +2,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useLocalState } from './ui.tsx';
 
-const MS = 300;
-const EASE = 'cubic-bezier(.65, 0, .35, 1)';
+export const MS = 300;
+export const EASE = 'cubic-bezier(.65, 0, .35, 1)';
 
 /** The first width set by hand on a side (`all`), and those set later for one tab. */
 export interface Widths { all?: number; tabs?: Record<string, number> }

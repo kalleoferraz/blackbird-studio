@@ -40,6 +40,7 @@ import { lyricsAlong, sameRow, songsOf } from '../../src/shared/lyrics.ts';
 import { cueAt, cueBeside, editOf, roomFor } from './keys/moves.ts';
 import { currentSection, timelineKeys } from './keys/useKeyboard.ts';
 import { wrongSound } from './keys/wrong.ts';
+import { EASE, MS } from './panelWidths.ts';
 
 const LANE_H = 54;
 /** The row for lyrics below the music of a lane that has some. */
@@ -60,6 +61,15 @@ export const laneColour = (c: string) => (c.toLowerCase() === '#000000' ? '#EDE4
 interface Drag { cueId: string; kind: 'move' | 'resize'; startMs: number; lengthMs: number; shift: number; /** The cues of a selection moving together: id to new start. */ group?: Map<string, number>; /** Cues of the lane pushed ahead of a cue moved to the right: id to new start. */ pushed?: Map<string, number> }
 /** A resized speech cue waiting for the answer to "shift the later cues too?". */
 interface Ask { drag: Drag; later: number; x: number; y: number; clamped: boolean; /** The lanes with later cues, and the ones among them whose cues stay. */ lanes: { id: string; title: string; colour: string; n: number }[]; off: string[] }
+
+/** The scene last shown by a timeline, also by one that has since left the page (another script view, a segment being read). */
+let lastScene: string | null = null;
+
+/** Keeps the timeline's place while the segment to show is being read, so that the next timeline goes on from its height. */
+export function TimelinePlace() {
+  const [height] = useLocalState('rs.timelineH', 240);
+  return lastScene === null ? null : <div className="timeline" style={{ height }} aria-hidden="true" />;
+}
 
 export function Timeline({ content, readOnly, onContent, onError, audioEdit, onAudioEdit, windowFollows = true, characters = [] }: {
   /** The project's characters: the Narrator's lane comes first among the speech lanes. */
@@ -778,16 +788,31 @@ export function Timeline({ content, readOnly, onContent, onError, audioEdit, onA
     const bar = sc ? sc.offsetHeight - sc.clientHeight : 0; // the horizontal scroll bar (0 where scroll bars float over the content)
     return Math.round(chrome + bar + RULER_H + lanes.reduce((h, l) => h + LANE_H + lyricsH(l.id), 0) + 2);
   };
+  // The panel goes smoothly to a height it is given (not one it is dragged to).
+  const growing = useRef<Animation[]>([]);
+  const slideTo = (to: number) => {
+    const sec = sectionRef.current, sc = scroller.current, from = sec?.offsetHeight ?? to; // also halfway through the move before
+    for (const a of growing.current) a.cancel();
+    growing.current = [];
+    setHeight(to);
+    if (!sec || !sc || from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timing = { duration: MS, easing: EASE };
+    growing.current = [sec.animate([{ height: `${from}px` }, { height: `${to}px` }], timing)];
+    // No vertical scroll bar on the way to a height that shows all lanes.
+    if (to >= fitHeight()) growing.current.push(sc.animate([{ overflowY: 'hidden' }, { overflowY: 'hidden' }], timing));
+  };
   // Moving to another scene sets the panel to the height that shows all its lanes, at most half the window; resizing by hand works afterwards.
   // A scene opened on load keeps the height the author left, unless that is more than the lanes need. Gaining or losing a lane in the same scene only shortens the panel.
-  const shownScene = useRef(scene.id);
+  const shownScene = useRef(lastScene ?? scene.id);
   useEffect(() => {
     const fit = fitHeight();
-    if (shownScene.current !== scene.id) { shownScene.current = scene.id; setHeight(Math.min(fit, Math.floor(window.innerHeight / 2))); }
-    else if (height > fit) setHeight(fit);
+    lastScene = scene.id;
+    if (shownScene.current !== scene.id) { shownScene.current = scene.id; slideTo(Math.min(fit, Math.floor(window.innerHeight / 2))); }
+    else if (height > fit) slideTo(fit);
   }, [lanes.length, sung.size, scene.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const startResize = (e: RPointerEvent) => {
     e.preventDefault();
+    for (const a of growing.current) a.cancel();
     const y0 = e.clientY, h0 = height;
     const max = Math.min(600, Math.max(fitHeight(), 100)), min = Math.min(120, max);
     let latest = h0;
