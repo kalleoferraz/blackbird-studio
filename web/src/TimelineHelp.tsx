@@ -5,6 +5,12 @@ import { Dialog } from './ui.tsx';
 /** One line of the help: the keys or gestures (each in its own box), and what they do. */
 type Line = [string[], string];
 type Section = [string, Line[]];
+/** What the keys do in every part of the page. A browser's tab keeps Ctrl+Tab for itself; the installed app lets it through. */
+const PAGE: Section = [tr('Whole page'), [
+  [['Option+Tab', 'Alt+Q'], tr('Next panel, on a Mac and elsewhere (with Shift: the one before)')],
+  [['Ctrl+Tab'], tr('Next panel, in the installed app (with Shift: the one before)')],
+  [['Ctrl/Cmd+Z'], tr('Undo (with Shift: redo)')],
+]];
 const TIMELINE: Section[] = [
   [tr('Cues'), [
     [[tr('Drag')], tr('Move a cue; it is drawn to other cues and the playhead (with Ctrl: no magnet)')],
@@ -40,6 +46,7 @@ const TIMELINE: Section[] = [
     [['Ctrl/Cmd +', 'Ctrl/Cmd −'], tr('Zoom in or out')],
     [['Ctrl/Cmd+0'], tr('Fit the scene')],
   ]],
+  PAGE,
 ];
 
 const SCRIPT: Section[] = [
@@ -72,10 +79,7 @@ const SCRIPT: Section[] = [
     [[tr('Drag')], tr('Move the cue')],
     [[tr('Drag a character')], tr('Onto a cue: it becomes its speaker')],
   ]],
-  [tr('Whole page'), [
-    [['Option+Tab', 'Alt+Q'], tr('Next panel, on a Mac and elsewhere (with Shift: the one before)')],
-    [['Ctrl/Cmd+Z'], tr('Undo (with Shift: redo)')],
-  ]],
+  PAGE,
 ];
 
 const AUDIO: Section[] = [

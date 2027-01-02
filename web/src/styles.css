@@ -1138,7 +1138,7 @@ label.bal-lift { display: flex; gap: 8px; align-items: flex-start; margin: 10px 
 .help-cols h3 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; color: var(--primary); }
 .help-cols dl { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr); gap: 7px 12px; margin: 0; align-items: baseline; font-size: .86rem; }
 .help-cols dt { display: flex; flex-wrap: wrap; gap: 4px; } .help-cols dd { margin: 0; }
-.help-cols kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--panel2); white-space: nowrap; }
+.help-cols kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--panel2); min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 
 /* The master level meter beside the timeline */
 .tl-main { flex: 1; display: flex; min-height: 0; } .tl-main > .tl-body { flex: 1; min-width: 0; }
