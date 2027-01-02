@@ -289,5 +289,5 @@ function TitleEdit({ value, onSave, className, disabled }: { value: string; onSa
   useEffect(() => setV(value), [value]);
   if (disabled) return <div className={className}>{value}</div>;
   return <input className={'inline ' + className} value={v} onChange={(e) => setV(e.target.value)}
-    onBlur={() => v.trim() && v !== value && onSave(v.trim())} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
+    onBlur={() => { if (!v.trim()) setV(value); else if (v !== value) onSave(v.trim()); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
 }

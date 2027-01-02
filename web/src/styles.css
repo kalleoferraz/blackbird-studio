@@ -1704,6 +1704,9 @@ button.ai-fold { display: flex; align-items: center; gap: 7px; flex: 1; min-heig
 .row-item:focus, .tree-row:focus, .note-node-row:focus, .note-thread:focus, .char-card:focus, .lib-section-head:focus, .lib-character > summary:focus, .char-editor > :focus { outline: 0; }
 .script[data-keys] :is(.row-item, .tree-row, .note-node-row, .note-thread, .review-entry, .char-card, .lib-section-head, .lib-character > summary, .char-editor > .card, .char-editor > .char-files):focus,
 .script[data-keys] .right :is(button, input, select):focus { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 6px; }
+.seg-titles input[data-rest="1"] { caret-color: transparent; } .script[data-keys] .seg-titles :is(button, input[data-rest="1"]):focus { outline: 2px solid var(--primary); outline-offset: 1px; border-radius: 6px; }
+/* A checkbox is yolk itself when checked: its ring stands outside it, and its words take the colour, too. */
+input[type=checkbox]:focus-visible, .script[data-keys] .right input[type=checkbox]:focus { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; } label:has(> input[type=checkbox]:focus-visible) { color: var(--primary); }
 .script[data-keys] .right textarea:focus { outline: 2px solid var(--primary); outline-offset: -2px; } .ai-msg:focus, .ai-suggestion:focus { outline: none; } .script[data-keys] .ai-msg:focus > .ai-bubble, .script[data-keys] .ai-suggestion:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
 .script[data-keys] :is(.row-item, .tree-row, .note-node-row):focus { background: rgba(239,155,11,.14); }
 /* Its own children would cover an outline. */

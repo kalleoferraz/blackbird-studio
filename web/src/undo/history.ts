@@ -80,5 +80,12 @@ export function moved(h: History, dir: 'undo' | 'redo', n: number): History {
 /** The list without the line that holds a step which can no longer be applied. */
 export const without = (h: History, step: string): History => ({ undo: h.undo.filter((e) => !e.steps.includes(step)), redo: h.redo.filter((e) => !e.steps.includes(step)) });
 
+/** Steps that were taken back elsewhere (an accepted suggestion) leave the list; a line with others keeps those. */
+export function forgetSteps(projectId: string, editionId: string | null, steps: string[]): void {
+  const at = editionId ?? chosenEdition(projectId), h = historyOf(projectId, at);
+  const rest = h.undo.map((e) => ({ ...e, steps: e.steps.filter((s) => !steps.includes(s)) })).filter((e) => e.steps.length);
+  setHistory(projectId, at, { undo: rest, redo: h.redo });
+}
+
 export const useHistory = (projectId: string, editionId: string | null): History =>
   useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => historyOf(projectId, editionId));

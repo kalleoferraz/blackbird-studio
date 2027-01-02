@@ -1,17 +1,19 @@
 import { tr } from './i18n.ts';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Dialog } from './ui.tsx';
 
 /** One line of the help: the keys or gestures (each in its own box), and what they do. */
 type Line = [string[], string];
-type Section = [string, Line[]];
+export type Section = [string, Line[]];
 /** What the keys do in every part of the page. A browser's tab keeps Ctrl+Tab for itself; the installed app lets it through. */
-const PAGE: Section = [tr('Whole page'), [
+export const PAGE: Section = [tr('Whole page'), [
   [['Option+Tab', 'Alt+Q'], tr('Next panel, on a Mac and elsewhere (with Shift: the one before)')],
   [['Ctrl+Tab'], tr('Next panel, in the installed app (with Shift: the one before)')],
-  [['Ctrl/Cmd+Z'], tr('Undo (with Shift: redo)')],
+  [['Ctrl/Cmd+Z'], tr('Undo')],
+  [['Ctrl+Y', 'Shift+Ctrl/Cmd+Z'], tr('Redo')],
+  [['Ctrl+?'], tr('This list, for the panel in use')],
 ]];
-const TIMELINE: Section[] = [
+export const TIMELINE: Section[] = [
   [tr('Cues'), [
     [[tr('Drag')], tr('Move a cue; it is drawn to other cues and the playhead (with Ctrl: no magnet)')],
     [['Shift'], tr('Select several')],
@@ -49,7 +51,7 @@ const TIMELINE: Section[] = [
   PAGE,
 ];
 
-const SCRIPT: Section[] = [
+export const SCRIPT: Section[] = [
   [tr('Cue under the playhead'), [
     [['Enter'], tr('Edit text')],
     [['N'], tr('Add cue below')],
@@ -60,6 +62,12 @@ const SCRIPT: Section[] = [
     [['G'], tr('Generate audio…')],
     [['M', 'Ctrl+M'], tr('Mute or unmute its audio')],
   ]],
+  [tr('On the titles and their buttons'), [
+    [['↑', '↓', '←', '→'], tr('From one to the other; down from the last, to the first cue')],
+    [['Enter', 'Space'], tr('Write at the end of the title, or press the button')],
+    [[tr('Any character')], tr('Replaces the title')],
+    [['Esc'], tr('Back to the script; while writing, the title stays as it was')],
+  ]],
   [tr('While writing'), [
     [['Ctrl/Cmd+Enter'], tr('Save, and go on to the next cue')],
     [['Esc'], tr('Close without saving')],
@@ -69,6 +77,8 @@ const SCRIPT: Section[] = [
     [['↓', '→'], tr('Next cue')],
     [['↑', '←'], tr('Previous cue')],
     [['Shift+←', 'Shift+→'], tr('Previous or next scene')],
+    [['Page Up', 'Page Down'], tr('The same; above the first scene are the titles')],
+    [['Home'], tr('To the titles above the script')],
     [['Alt+←', 'Alt+→'], tr('Previous or next segment')],
     [['Tab', 'Shift+Tab'], tr('Next or previous open script or document')],
     [['Space'], tr('Play or pause')],
@@ -82,7 +92,7 @@ const SCRIPT: Section[] = [
   PAGE,
 ];
 
-const ASSISTANTS: Section[] = [
+export const ASSISTANTS: Section[] = [
   [tr('Threads'), [
     [['↑', '↓'], tr('Previous or next thread')],
     [['Enter'], tr('Open the thread')],
@@ -94,10 +104,12 @@ const ASSISTANTS: Section[] = [
     [['→', '←'], tr('Open or close the suggestions of a message, or one of them')],
     [['Enter'], tr('Go to the cue it names')],
     [['L'], tr('Like the answer, or take it back')],
-    [['A'], tr('Accept the suggestion')],
-    [['X'], tr('Reject the suggestion: a reason if you like, then Enter')],
-    [['Tab', 'Shift+Tab'], tr('To the message field, round its options, and back')],
-    [['Esc'], tr('Back to the list; what you were writing stays')],
+    [['A'], tr('Accept the suggestion; again: take it back')],
+    [['X'], tr('Reject the suggestion (a reason if you like, then Enter); again: take it back')],
+    [['Tab', 'Shift+Tab'], tr('To who answers, their names, the message field, the options under it, and back')],
+    [['←', '→'], tr('Along the names above the field, or the options under it')],
+    [['Esc', 'Backspace'], tr('Back to the list; what you were writing stays')],
+    [['↑', '↓', '→', '←'], tr('In the tree of what is read: through its rows, and open or close them; Space ticks')],
   ]],
   [tr('While writing'), [
     [['Enter'], tr('Send')],
@@ -110,7 +122,7 @@ const ASSISTANTS: Section[] = [
   PAGE,
 ];
 
-const AUDIO: Section[] = [
+export const AUDIO: Section[] = [
   [tr('Sliders'), [
     [['−', '+'], tr('One step; hold to repeat')],
     [['←', '→'], tr('One step, while the slider has the focus')],
@@ -126,6 +138,7 @@ const AUDIO: Section[] = [
     [['C'], tr('Split it at the playhead')],
     [['Esc'], tr('Close the audio settings')],
   ]],
+  PAGE,
 ];
 
 /** The info button in the timeline's head, and the reference it opens. */
@@ -139,16 +152,22 @@ export const AudioHelp = () => <Help title={tr('Audio settings: shortcuts and ti
 
 function Help({ title, tip, sections }: { title: string; tip: string; sections: Section[] }) {
   const [open, setOpen] = useState(false);
-  const tipId = useId();
+  const tipId = useId(), button = useRef<HTMLButtonElement>(null);
   return <>
     <span className="tl-help-wrap">
-    <button type="button" className="tl-help" aria-describedby={tipId} aria-label={tr('Shortcuts and tips')} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button ref={button} type="button" className="tl-help" aria-describedby={tipId} aria-label={tr('Shortcuts and tips')} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v4" /><circle cx="8" cy="4.9" r=".5" fill="currentColor" /></svg>
     </button>
     <span className="tl-ap-tip" id={tipId} role="tooltip">{tip}</span>
     </span>
-    {open && (
-      <Dialog title={title} onClose={() => setOpen(false)}>
+    {open && <Sheet title={title} sections={sections} onClose={() => { setOpen(false); setTimeout(() => button.current?.focus({ preventScroll: true }), 0); }} />}
+  </>;
+}
+
+/** The reference itself. */
+export function Sheet({ title, sections, onClose }: { title: string; sections: Section[]; onClose: () => void }) {
+  return (
+      <Dialog title={title} onClose={onClose}>
         <div className="help-body" tabIndex={0}>
           <div className="help-cols">
             {sections.map(([title, lines]) => (
@@ -164,8 +183,6 @@ function Help({ title, tip, sections }: { title: string; tip: string; sections: 
             ))}
           </div>
         </div>
-        <div className="row end"><button type="button" autoFocus onClick={() => setOpen(false)}>{tr('Close')}</button></div>
-      </Dialog>
-    )}
-  </>;
+        <div className="row end"><button type="button" autoFocus onClick={onClose}>{tr('Close')}</button></div>
+      </Dialog>);
 }

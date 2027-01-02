@@ -2,6 +2,8 @@
 // chat. Like the other parts (see useKeyboard.ts) they read the rows and controls from the page and click them.
 import { wrongSound } from './wrong.ts';
 
+/** Tells a suggestion that A or X was pressed on it. */
+export const SUGGESTION_KEY = 'rs-suggestion-key';
 const PANEL = '.right[data-tab="assistants"]';
 const $ = (sel: string, from: ParentNode | null = document) => from?.querySelector<HTMLElement>(sel) ?? null;
 const $$ = (sel: string, from: ParentNode | null = document) => [...(from?.querySelectorAll<HTMLElement>(sel) ?? [])];
@@ -22,8 +24,25 @@ export const assistStart = (rows: HTMLElement[]): number => (inTalk() ? lastWher
 /** What has the focus when there are no rows: the message's field, or the first button. */
 export const assistElse = (): HTMLElement | null => $(`${PANEL} .ai-composer textarea`) ?? controls()[0] ?? $(PANEL);
 
-const controls = (): HTMLElement[] => $$('button, input, select, textarea', $(PANEL))
+const controls = (): HTMLElement[] => $$('button, input, select, textarea, [tabindex="0"]', $(PANEL))
   .filter((c) => !(c as HTMLButtonElement).disabled && c.getClientRects().length > 0 && !c.closest('.panel-tabs, .panel-strip, .ai-thread, .ai-talk'));
+
+/** Controls that stand together above and below the message's field: one stop of Tab each, and Right and Left go between them. */
+const GROUPS = ['.ai-who-bar', '.ai-bar'];
+const PICK = '.ai-who-pick';
+const groupOf = (c: HTMLElement): HTMLElement | null => GROUPS.map((g) => c.closest<HTMLElement>(g)).find(Boolean) ?? null;
+/** The stops of Tab. Of a group only its first; the button that chooses who answers is a stop before the names beside it. */
+const stopsOf = (all: HTMLElement[]) => all.filter((c, i) => { const g = groupOf(c), before = all[i - 1]; return !g || !before || groupOf(before) !== g || before.matches(PICK); });
+const goTo = (c: HTMLElement | undefined) => { c?.focus({ preventScroll: true }); c?.scrollIntoView({ block: 'nearest' }); };
+
+/** In the menu of who answers Tab goes on to the names of those chosen, above the field, and Shift+Tab back to its button. */
+export function whoKey(e: KeyboardEvent, close: () => void, later: (fn: () => void, ms: number) => void): boolean {
+  if (e.key !== 'Tab' && e.key !== 'Escape') return false;
+  const on = e.key === 'Tab' && !e.shiftKey;
+  close();
+  later(() => { const all = controls(), at = all.findIndex((c) => c.matches(PICK)); goTo(all[on ? at + 1 : at]); }, 30);
+  return true;
+}
 
 /** Puts the focus on a row and shows it: the beginning of one taller than the window, or its end when one comes from below. */
 function focusRow(r: HTMLElement, up = false) {
@@ -73,21 +92,31 @@ export function assistKey(e: KeyboardEvent, go: {
     return false;
   }
   if (e.key === 'Tab') {
-    // Round: the rows as one, then the controls below and above them. In a talk the message's field comes first.
-    const all = controls(), from = talk ? Math.max(0, all.findIndex((c) => c.matches('.ai-composer textarea'))) : 0;
+    // Round: the rows as one, then the controls below and above them. In a talk: who answers, the message's field, what is under it, the head.
+    const every = controls(), all = stopsOf(every), from = talk ? Math.max(0, all.findIndex((c) => c.closest('.ai-composer'))) : 0;
     const ring = [...all.slice(from), ...all.slice(0, from)], stops = rows.length ? [row ?? rows[Math.max(0, assistStart(rows))]!, ...ring] : ring;
-    const now = inRow ? 0 : stops.findIndex((c) => c === t || (c !== row && c.contains(t))), step = e.shiftKey ? -1 : 1;
+    // Of a group with the focus further in, the place is that of its last stop.
+    const held = every.slice(0, every.indexOf(t) + 1).reverse().find((c) => stops.includes(c)), now = inRow ? 0 : held ? stops.indexOf(held) : -1, step = e.shiftKey ? -1 : 1;
     const to = now < 0 ? stops[step > 0 ? 0 : stops.length - 1] : stops[(now + step + stops.length) % stops.length];
     if (!to) return false;
-    if (rows.includes(to)) focusRow(to); else { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
+    if (rows.includes(to)) focusRow(to); else goTo(to);
     return true;
   }
-  if (e.key === 'Escape') {
+  // Backspace does the same where it has no text to delete.
+  if (e.key === 'Escape' || (e.key === 'Backspace' && talk && !e.repeat && !t.closest('textarea, input:not([type=checkbox]), [contenteditable="true"]'))) {
     if (!talk) return false;
+    if (e.key === 'Escape' && t.closest('.ai-who-bar') && $('.ai-cost-pop')) { goTo($(`${PANEL} .ai-composer textarea`) ?? undefined); return true; } // the balloon about a name closes
     if (picking) { $(`${PANEL} .ai-picked button`)?.click(); go.later(go.land, 30); return true; }
     const back = $(`${PANEL} .ai-chat > header > button`);
     if (!back) return false;
     back.click(); go.land(); // what was being written stays in the field
+    return true;
+  }
+  const group = e.shiftKey ? null : groupOf(t), side = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (group && side) {
+    const all = controls().filter((c) => groupOf(c) === group), to = all[all.indexOf(t) + side];
+    if (!to) return wrong();
+    goTo(to);
     return true;
   }
   if (field || e.shiftKey) return false;
@@ -144,9 +173,8 @@ export function assistKey(e: KeyboardEvent, go: {
   const what = e.key.toLowerCase() === 'a' ? 'accept' : e.key.toLowerCase() === 'x' ? 'reject' : null;
   if (!what) return false;
   if (e.repeat) return true;
-  if (isMessage || !row.matches('.open')) return wrong();
-  // The buttons are in the suggestion when it is shown whole. It says itself what a role may not do.
-  const press = () => { const b = $(`.ai-suggestion[data-no="${row.dataset.no}"] [data-do="${what}"]:not(:disabled)`, message); if (b) b.click(); else wrongSound(); };
-  if (whole) press(); else { row.click(); go.later(press, 40); }
+  if (isMessage) return wrong();
+  // The suggestion knows what it was decided, and by whom that may be changed.
+  row.dispatchEvent(new CustomEvent(SUGGESTION_KEY, { bubbles: true, detail: { no: Number(row.dataset.no), act: what } }));
   return true;
 }

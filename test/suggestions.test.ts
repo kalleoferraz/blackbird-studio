@@ -139,6 +139,31 @@ describe('suggestions', () => {
     for (const what of ['reject', 'reopen']) assert.equal((await decide('ann', first.id, 1, what)).status, 409);
     assert.deepEqual(await cues(), [['Mudei.']]);
   });
+  it('can be taken back and turned round, while nothing they made was changed', async () => {
+    says({ action: 'edit', part: 'cue', code: code(cue), property: 'text', value: 'Chove.' }, { action: 'add', part: 'cue', value: 'E venta.', type: 'speech', character: 'narrator', place: 'after', beside: code(cue) });
+    const m = await ask(), [edit, add] = m.suggestions.map((s: any) => s.no), before = await cues();
+    const state = async (no: number) => (await p.call('ann', 'GET', `/api/ai-messages/${m.id}`)).body.suggestions.find((s: any) => s.no === no);
+    assert.equal((await decide('ann', m.id, edit)).status, 200);
+    assert.equal((await decide('ann', m.id, add)).status, 200);
+    assert.deepEqual(await cues(), [['Chove.', 'E venta.']]);
+    const back = await decide('ann', m.id, add, 'unaccept');
+    assert.deepEqual([back.status, back.body.suggestion.state, back.body.took.steps.length, back.body.suggestion.created], [200, 'open', 1, undefined]);
+    assert.deepEqual(await cues(), [['Chove.']]);
+    // An accepted one rejected: out of the script again; and a rejected one accepted.
+    const no = await p.call('ann', 'POST', `/api/ai-messages/${m.id}/suggestions/${edit}/reject`, { reason: 'Seco.' });
+    assert.deepEqual([no.status, no.body.suggestion.state, no.body.suggestion.rejection], [200, 'rejected', 'Seco.']);
+    assert.deepEqual(await cues(), before);
+    assert.equal((await decide('ann', m.id, edit)).status, 200);
+    assert.deepEqual(await cues(), [['Chove.']]);
+    assert.equal((await state(edit)).rejection, undefined);
+    // Changed by hand since: it stays accepted, and so does the script.
+    await p.call('ann', 'PATCH', `/api/cues/${cue}`, { text: 'Chove muito.' });
+    assert.deepEqual(((r) => [r.status, r.body.error])(await decide('ann', m.id, edit, 'unaccept')), [409, 'changed_since']);
+    assert.equal((await state(edit)).state, 'accepted');
+    assert.equal((await decide('rui', m.id, edit, 'unaccept')).status, 403);
+    await p.call('ann', 'PATCH', `/api/cues/${cue}`, { text: before[0]![0] });
+    assert.deepEqual(await cues(), before);
+  });
   it('can build on one another, and add, move and remove every kind of part', async () => {
     const chapter = (await p.call('ann', 'GET', `/api/projects/${book}/story`)).body.chapters[0].id;
     says({ action: 'add', part: 'segment', value: 'O cais', place: 'before', beside: code(segment), new_code: 'N1' }, { action: 'add', part: 'scene', value: 'Noite', place: 'in', beside: 'N1', new_code: 'N2' },

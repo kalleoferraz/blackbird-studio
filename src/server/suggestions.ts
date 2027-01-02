@@ -1,7 +1,7 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { inTransaction, withDb } from '../db/client.js';
-import { aiMessage, aiThread, chapter, character, cue, lane, scene, segment } from '../db/schema.js';
+import { aiMessage, aiThread, chapter, character, cue, lane, scene, segment, undoStep } from '../db/schema.js';
 import { partRefs, type PartRef } from '../llm/refs.js';
 import { REJECTION_MAX, needsOf, type Suggestion } from '../shared/suggestions.js';
 import { assistantAccess } from './assistants.js';
@@ -34,8 +34,8 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
   }
   const isOpen = (s: Suggestion) => s.state === 'open' || (s.state === 'applying' && Date.now() - Date.parse(s.at ?? '') > STUCK_MS);
 
-  /** `also`: a state in which it may be changed besides open. */
-  async function reach(request: FastifyRequest, also?: Suggestion['state']) {
+  /** `also`: states in which it may be changed besides open. */
+  async function reach(request: FastifyRequest, ...also: Suggestion['state'][]) {
     const { id, no } = request.params as { id: string; no: string }, userId = request.account!.id;
     return withDb(async (db) => {
       const r = (await db.select({ m: aiMessage, t: aiThread }).from(aiMessage).innerJoin(aiThread, eq(aiThread.id, aiMessage.threadId)).where(eq(aiMessage.id, checkId(id))).limit(1))[0];
@@ -44,18 +44,49 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
       const { access } = await assistantAccess(db, userId, r.t.projectId, r.t.editionId!), s = r.m.suggestions?.find((x) => x.no === Number(no));
       if (!s || r.m.removedAt) throw notFound();
       if (!access.can(PERMISSION[needsOf(s)])) throw new HttpError(403, 'forbidden', 'Your role does not allow this change.');
-      if (!isOpen(s) && s.state !== also) throw new HttpError(409, 'not_open', s.state === 'invalid' ? 'This suggestion cannot be made.' : 'This suggestion was already decided.');
+      if (!isOpen(s) && !also.includes(s.state)) throw new HttpError(409, 'not_open', s.state === 'invalid' ? 'This suggestion cannot be made.' : 'This suggestion was already decided.');
       return { m: r.m, t: r.t, s, userId };
     });
+  }
+
+  const headersOf = (request: FastifyRequest): Record<string, string> => {
+    const { cookie, origin, host, 'user-agent': agent, 'x-undo-group': group, 'x-forwarded-for': from, 'x-forwarded-proto': proto } = request.headers;
+    return Object.fromEntries(Object.entries({ cookie, origin, host, 'user-agent': agent, 'x-undo-group': group, 'x-forwarded-for': from, 'x-forwarded-proto': proto }).filter(([, v]) => v !== undefined)) as Record<string, string>;
+  };
+  /**
+   * Takes an acceptance back: the steps it made are undone as with Undo, all or none, and the suggestion is open again.
+   * Like there, only by who accepted it, while the steps are kept and nothing it made was changed since. `took`: for the
+   * browser's list of steps.
+   */
+  async function takeBack(request: FastifyRequest, messageId: string, s: Suggestion, userId: string): Promise<{ suggestion: Suggestion; took: { steps: string[]; projectId: string; editionId: string | null } | null }> {
+    if (s.by !== userId) throw new HttpError(403, 'not_yours', 'Only the person who accepted it can take it back.');
+    await change(messageId, s.no, (x) => { if (x.state !== 'accepted') throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'applying', at: new Date().toISOString() }; });
+    try {
+      const known = s.steps?.length ? await withDb((db) => db.select({ id: undoStep.id, undone: undoStep.undone, projectId: undoStep.projectId, editionId: undoStep.editionId }).from(undoStep).where(inArray(undoStep.id, s.steps!))) : [];
+      if (!s.steps || known.length < s.steps.length) throw new HttpError(410, 'step_gone', 'It was accepted too long ago to be taken back. Change the script by hand.');
+      // Undone with Undo already: then only the suggestion is left.
+      const steps = s.steps.filter((id) => !known.find((x) => x.id === id)!.undone).reverse();
+      if (steps.length) {
+        const res = await app.inject({ method: 'POST', url: '/api/undo', headers: headersOf(request), remoteAddress: request.ip, payload: { steps } });
+        if (res.statusCode >= 400) { let body: any = null; try { body = res.json(); } catch { /* none */ } throw new HttpError(res.statusCode, body?.error ?? 'failed', body?.error === 'changed_since' ? 'What it made was changed since, so it cannot be taken back.' : body?.message ?? 'It could not be taken back.'); }
+      }
+      return { suggestion: await change(messageId, s.no, () => ({ state: 'open', by: null, at: null, created: undefined, steps: undefined })), took: steps.length ? { steps, projectId: known[0]!.projectId, editionId: known[0]!.editionId } : null };
+    } catch (e) { await change(messageId, s.no, () => ({ state: 'accepted', at: s.at })); throw e; }
   }
 
   app.post('/api/ai-messages/:id/suggestions/:no/reject', { ...auth, bodyLimit: 8192 }, async (request) => {
     const given = (request.body as { reason?: unknown } | null)?.reason ?? '';
     if (typeof given !== 'string' || given.length > REJECTION_MAX) throw badRequest('invalid_request', `A reason has at most ${REJECTION_MAX} characters.`);
     const rejection = given.replace(/\s+/g, ' ').trim();
-    // One that is rejected already gets another reason.
-    const { m, s, userId } = await reach(request, 'rejected');
-    return { suggestion: await change(m.id, s.no, (x) => { if (!isOpen(x) && x.state !== 'rejected') throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'rejected', by: userId, at: new Date().toISOString(), rejection: rejection || undefined }; }) };
+    // One that is rejected already gets another reason; an accepted one is taken back first.
+    const { m, s, userId } = await reach(request, 'rejected', 'accepted');
+    const took = s.state === 'accepted' ? (await takeBack(request, m.id, s, userId)).took : null;
+    return { took, suggestion: await change(m.id, s.no, (x) => { if (!isOpen(x) && x.state !== 'rejected') throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'rejected', by: userId, at: new Date().toISOString(), rejection: rejection || undefined }; }) };
+  });
+
+  app.post('/api/ai-messages/:id/suggestions/:no/unaccept', auth, async (request) => {
+    const { m, s, userId } = await reach(request, 'accepted');
+    return s.state === 'accepted' ? takeBack(request, m.id, s, userId) : { suggestion: s, took: null };
   });
 
   /** Takes a rejection back: the suggestion is open again. */
@@ -65,12 +96,10 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
   });
 
   app.post('/api/ai-messages/:id/suggestions/:no/accept', auth, async (request, reply) => {
-    const { m, t, s, userId } = await reach(request);
+    const { m, t, s, userId } = await reach(request, 'rejected'); // a rejected one without opening it first
     const told: unknown[] = [];
     const call = async (method: 'POST' | 'PATCH' | 'DELETE', url: string, payload?: Record<string, unknown>): Promise<any> => {
-      const { cookie, origin, host, 'user-agent': agent, 'x-undo-group': group, 'x-forwarded-for': from, 'x-forwarded-proto': proto } = request.headers;
-      const headers = Object.fromEntries(Object.entries({ cookie, origin, host, 'user-agent': agent, 'x-undo-group': group, 'x-forwarded-for': from, 'x-forwarded-proto': proto }).filter(([, v]) => v !== undefined)) as Record<string, string>;
-      const res = await app.inject({ method, url, headers, remoteAddress: request.ip, ...(payload ? { payload } : {}) });
+      const res = await app.inject({ method, url, headers: headersOf(request), remoteAddress: request.ip, ...(payload ? { payload } : {}) });
       let body: any = null;
       try { body = res.json(); } catch { /* none */ }
       if (res.statusCode >= 400) throw new HttpError(res.statusCode, body?.error ?? 'failed', body?.error === 'changed' ? 'This part was changed since the suggestion was made. Ask again, or change it by hand.' : body?.message ?? 'It could not be made.');
@@ -78,20 +107,20 @@ export function registerSuggestionRoutes(app: FastifyInstance): void {
       if (typeof steps === 'string') told.push(...(JSON.parse(decodeURIComponent(steps)) as unknown[]));
       return body;
     };
-    await change(m.id, s.no, (x) => { if (!isOpen(x)) throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'applying', by: userId, at: new Date().toISOString() }; });
+    await change(m.id, s.no, (x) => { if (!isOpen(x) && x.state !== 'rejected') throw new HttpError(409, 'not_open', 'This suggestion was already decided.'); return { state: 'applying', by: userId, at: new Date().toISOString() }; });
     let made: string | null;
     const since = new Date();
     try { made = await apply(call, m.suggestions!, s, t.projectId, t.editionId!); } catch (e) {
       // What was done before the failure stays, and can be undone.
       if (told.length) reply.header('x-undo', encodeURIComponent(JSON.stringify(told)));
-      await change(m.id, s.no, () => ({ state: 'open', by: null, at: null }));
+      await change(m.id, s.no, () => (s.state === 'rejected' ? { state: 'rejected', by: s.by, at: s.at } : { state: 'open', by: null, at: null }));
       throw e;
     }
     // The cue's version says who suggested it.
     const words = s.part === 'cue' && (s.action === 'add' ? made : s.action === 'edit' && s.property === 'text' ? (told.at(-1) as { cueId?: string | null } | undefined)?.cueId : null);
     if (words) await inTransaction((tx) => markSuggested(tx, words, m.assistantId, since));
     if (told.length) reply.header('x-undo', encodeURIComponent(JSON.stringify(told)));
-    return { suggestion: await change(m.id, s.no, () => ({ state: 'accepted', by: userId, at: new Date().toISOString(), ...(made ? { created: `[${made.slice(-6)}]` } : {}) })) };
+    return { suggestion: await change(m.id, s.no, () => ({ state: 'accepted', by: userId, at: new Date().toISOString(), rejection: undefined, steps: (told as { id: string }[]).map((x) => x.id), ...(made ? { created: `[${made.slice(-6)}]` } : {}) })) };
   });
 
   /** Lyrics are a kind of music cue. */

@@ -13,7 +13,9 @@ import { PartLinks, inlineMd } from './md.tsx';
 import { DecisionCount, DecisionIcon } from './icons.tsx';
 import { needsOnline, useOnline } from './offline/status.ts';
 import { useNav } from './playback.ts';
-import { undoGroup } from './undo/history.ts';
+import { SUGGESTION_KEY } from './keys/assistKeys.ts';
+import { wrongSound } from './keys/wrong.ts';
+import { forgetSteps, undoGroup } from './undo/history.ts';
 import { errorText } from './ui.tsx';
 
 const PART: Record<string, string> = { chapter: 'chapter', segment: 'segment', scene: 'scene', cue: 'cue', note: tr('note'), comment: 'comment', task: 'task', speech: 'cue', sfx: tr('sound cue'), music: tr('music cue'), lyrics: tr('lyrics cue') };
@@ -67,7 +69,6 @@ export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onD
     if (!s?.created || !refs[s.created.slice(1, -1)]) return;
     setAdded(null); focus(s);
   }, [added, m, refs]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!m.suggestions.length) return null;
   const name = (link: string): ReactNode => {
     if (/^N\d+$/.test(link)) { const by = m.suggestions.find((s) => s.newCode === link); return by ? tr('the new {0} of suggestion {1}', tr(by.part), called(by)) : link; }
     const p = refs[link.slice(1, -1)];
@@ -84,21 +85,40 @@ export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onD
   const shown = (s: Suggestion, v: string) => (s.property === 'type' ? trd(KIND[v] ?? v) : v);
   const by = (s: Suggestion) => (s.by && people?.[s.by] ? ` ${tr('by {0}', people[s.by])}` : '');
   const allowed = (s: Suggestion) => !!can?.[needsOf(s)], open = openOnes(m), mine = open.filter(allowed);
-  const send = async (list: Suggestion[], what: 'accept' | 'reject' | 'reopen', key: number | 'all', reason = '') => {
+  const send = async (list: Suggestion[], what: 'accept' | 'reject' | 'reopen' | 'unaccept', key: number | 'all', reason = '') => {
     setBusy(key); setError(null);
-    if (what === 'accept' && list.length === 1) { if (list[0]!.action === 'add') setAdded(list[0]!.no); else if (list[0]!.action !== 'remove') focus(list[0]!); }
+    if ((what === 'accept' || what === 'unaccept') && list.length === 1) { if (list[0]!.action === 'add') { if (what === 'accept') setAdded(list[0]!.no); } else if (list[0]!.action !== 'remove') focus(list[0]!); }
     const group = list.length > 1 ? undoGroup('Accepted suggestions') : undefined;
     let at = list[0]!.no;
     const done: number[] = [];
-    try { for (const s of list) { at = s.no; await api('POST', `/api/ai-messages/${m.id}/suggestions/${s.no}/${what}`, what === 'reject' ? { reason } : {}, group); done.push(s.no); } } catch (e) { setError({ no: at, text: errorText(e) }); expand(at); }
-    if (what === 'accept') ai.changed();
+    let undone = false; // what an acceptance had made is gone from the script
+    try { for (const s of list) { at = s.no; const r = await api<{ took?: { steps: string[]; projectId: string; editionId: string | null } | null }>('POST', `/api/ai-messages/${m.id}/suggestions/${s.no}/${what}`, what === 'reject' ? { reason } : {}, group); if (r.took) { forgetSteps(r.took.projectId, r.took.editionId, r.took.steps); undone = true; } done.push(s.no); } } catch (e) { setError({ no: at, text: errorText(e) }); if (key !== 'all') refocus.current = at; setExpanded((x) => [...x.filter((no) => no !== at), at]); }
+    if (what === 'accept' || undone) ai.changed();
     await onDone?.();
     ai.reload();
     setRejecting(null);
     setBusy(null);
     // Decided: back to a line of the list, which shows how.
-    if (what !== 'reopen' && done.length) { if (key !== 'all') refocus.current = key; setExpanded((x) => x.filter((no) => !done.includes(no))); }
+    if (what !== 'reopen' && what !== 'unaccept' && done.length) { if (key !== 'all') refocus.current = key; setExpanded((x) => x.filter((no) => !done.includes(no))); }
   };
+  // A and X on a suggestion: the same key again takes the decision back, the other one turns it round. A rejection asks why first.
+  const keys = useRef<(no: number, act: 'accept' | 'reject') => void>(() => undefined);
+  keys.current = (no, act) => {
+    const s = m.suggestions.find((x) => x.no === no);
+    if (!s || onTake || busy || !online || !allowed(s) || s.state === 'applying' || s.state === 'invalid') { wrongSound(); return; }
+    if (act === 'accept') void send([s], s.state === 'accepted' ? 'unaccept' : 'accept', no);
+    else if (s.state === 'rejected') void send([s], 'reopen', no);
+    else { expand(no); setRejecting(no); focus(s); }
+  };
+  const there = !!m.suggestions.length;
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const on = (e: Event) => { const { no, act } = (e as CustomEvent<{ no: number; act: 'accept' | 'reject' }>).detail; keys.current(no, act); };
+    el.addEventListener(SUGGESTION_KEY, on);
+    return () => el.removeEventListener(SUGGESTION_KEY, on);
+  }, [there]);
+  if (!there) return null;
   return (
     <section ref={list} className="ai-suggestions" aria-label={tr('Suggested changes')}>
       <header className={heart ? 'small hearted' : 'small'}>
@@ -121,9 +141,10 @@ export function Suggestions({ m, number, aim, refs, can, people, onOpenPart, onD
           {error?.no === s.no && <p className="ai-problem small" role="alert">{error.text}</p>}
           <div className="ai-suggestion-foot small">
             {s.state === 'open' ? onTake ? <button type="button" {...needsOnline(online)} onClick={() => onTake(s.no)}>{tr('Take to a thread')}</button> : allowed(s) ? rejecting === s.no ? <RejectRow what={tr('suggestion {0}', called(s))} busy={busy === s.no} online={online} onBack={() => setRejecting(null)} onClose={() => setRejecting(null)} onReject={(why) => void send([s], 'reject', s.no, why)} /> : <>
-              <button type="button" data-do="reject" disabled={!!busy || !online} onClick={() => { setRejecting(s.no); focus(s); }}>{tr('Reject')}</button>
-              <button type="button" className="primary" data-do="accept" disabled={!!busy || !online} onClick={() => void send([s], 'accept', s.no)}>{busy === s.no ? tr('Working…') : tr('Accept')}</button></> : <span className="muted">{tr('Your role cannot make this change.')}</span>
+              <button type="button" disabled={!!busy || !online} onClick={() => { setRejecting(s.no); focus(s); }}>{tr('Reject')}</button>
+              <button type="button" className="primary" disabled={!!busy || !online} onClick={() => void send([s], 'accept', s.no)}>{busy === s.no ? tr('Working…') : tr('Accept')}</button></> : <span className="muted">{tr('Your role cannot make this change.')}</span>
               : s.state === 'applying' ? <span className="muted">{tr('Being made…')}</span> : s.state === 'invalid' ? <span className="ai-problem">{s.problem ? trd(s.problem) : tr('It cannot be made.')}</span>
+                : s.state === 'accepted' && rejecting === s.no ? <RejectRow what={tr('suggestion {0}', called(s))} busy={busy === s.no} online={online} onBack={() => setRejecting(null)} onClose={() => setRejecting(null)} onReject={(why) => void send([s], 'reject', s.no, why)} />
                 : s.state === 'accepted' ? <span className="ai-yes">{trx('{0} Accepted{1}', <span aria-hidden="true">{'✔\uFE0E'}</span>, by(s))}</span>
                   : rejecting === s.no ? <RejectRow what={tr('suggestion {0}', called(s))} was={s.rejection ?? ''} busy={busy === s.no} online={online} onBack={() => void send([s], 'reopen', s.no)} onClose={() => setRejecting(null)} onReject={(why) => void send([s], 'reject', s.no, why)} />
                     : <>{!onTake && allowed(s) ? <button type="button" className="ai-no" {...needsOnline(online, !!busy)} {...(online ? { title: tr('Change the reason, or take the rejection back') } : {})} onClick={() => { setRejecting(s.no); focus(s); }}>{trx('{0}Rejected{1}', NO, by(s))}</button> : <span className="ai-no">{trx('{0}Rejected{1}', NO, by(s))}</span>}

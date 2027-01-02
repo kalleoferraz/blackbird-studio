@@ -3,7 +3,9 @@
 // key does what the mouse does. Text fields, dialogs and a take being recorded keep their own keys.
 import { useCallback, useEffect, useRef } from 'react';
 import type { PlaybackStore } from '../playback.ts';
-import { assistElse, assistKey, assistName, assistRows, assistStart, inTalk, lastWhere, teamKey } from './assistKeys.ts';
+import { assistElse, assistKey, assistName, assistRows, assistStart, inTalk, lastWhere, teamKey, whoKey } from './assistKeys.ts';
+import { headerKey, inHeader, rest, toHeader } from './headerKeys.ts';
+import { wrongSound } from './wrong.ts';
 import { cueActOf, gridMove, nextSection, sectionStep, treeMove, type Arrow, type CueAct, type Section } from './moves.ts';
 
 const FIELD = 'input, textarea, select, [contenteditable="true"]';
@@ -31,6 +33,16 @@ function sectionOf(el: Element | null): Section | null {
   if (el.closest('.centre, .viewtabs')) return 'script';
   if (el.closest('.story')) return $('.documents-index') ? 'documents' : 'index';
   return (el.closest<HTMLElement>('.right')?.dataset.tab as Section | undefined) ?? null;
+}
+
+export type Part = Section | 'audio' | 'document' | 'other';
+/** What the list of shortcuts is about: the part the focus is in, or the one last used, as behind a dialog. */
+export function partInUse(): Part {
+  if (!$('.script')) return 'other';
+  const a = document.activeElement, s = sectionOf(a) ?? current;
+  if (a?.closest('.tl-audio-panel')) return 'audio';
+  if (a?.closest('.topbar, body > .menu:not(.ai-who-menu)')) return 'menu';
+  return s === 'script' && (a?.closest('.doc-view') || !$('.centre .script-col:not(.away)')) ? 'document' : s;
 }
 
 function focusOn(el: HTMLElement) {
@@ -142,6 +154,8 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
     // The row or control last used in each part. A list that is read again makes its rows anew: then the one in its place.
     const last: Partial<Record<Section | 'talk', { el: HTMLElement; text: string; at: number }>> = {};
     let burger = false, before: Section = 'script';
+    /** The button above the script whose menu is open. */
+    let headButton: HTMLElement | null = null;
     const timers = new Set<number>();
     const later = (fn: () => void, ms: number) => { const t = window.setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
     const active = () => document.activeElement as HTMLElement | null;
@@ -230,9 +244,11 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
     };
     const menuKey = (e: KeyboardEvent, menu: HTMLElement): boolean => {
       const t = e.target as HTMLElement;
+      if (menu.matches('.ai-who-menu:not(.ai-team-menu)') && whoKey(e, closeMenu, later)) return true;
       if (e.key === 'Escape') {
-        const back = burger ? before : current;
-        burger = false;
+        const back = burger ? before : current, button = headButton;
+        burger = false; headButton = null;
+        if (button?.isConnected && !menu.contains(button)) { later(() => rest(button), 30); return false; }
         later(() => { if (!topMenu() && (active() === document.body || !active())) enter(back); }, 30);
         return false; // the menu closes itself
       }
@@ -344,8 +360,15 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
       waiting++;
       const step = sectionStep(e, mac);
       if (step) { take(e); go(step); return; }
+      const view = () => $(`.centre [data-view-id="${CSS.escape(p.viewId())}"]`);
+      if (inHeader(t) && !topMenu()) {
+        const script = () => { t.blur(); enter('script'); };
+        const took = headerKey(e, { out: script, down: () => { const d = p.store()?.current(); script(); if (d) p.store()!.seek({ segmentId: d.id, scene: 0, ms: 0 }); } });
+        headButton = !took && t instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ') ? t : null;
+        if (took) { current = 'script'; mark('script'); take(e); return; }
+      }
       const act = cueActOf(e);
-      if (act && (sectionOf(t) ?? current) === 'script' && !t.closest(FIELD) && !topMenu() && p.store() && !(act === 'edit' && t.closest('button, a, summary'))) {
+      if (act && !inHeader(t) && (sectionOf(t) ?? current) === 'script' && !t.closest(FIELD) && !topMenu() && p.store() && !(act === 'edit' && t.closest('button, a, summary'))) {
         take(e); current = 'script'; mark('script');
         if (!e.repeat || act === 'up' || act === 'down') p.onCue(act);
         return;
@@ -375,6 +398,13 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
       else if (s === 'script') {
         const store = p.store();
         if (store && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { store.move('cue', e.key === 'ArrowUp' ? 'prev' : 'next'); took = true; }
+        else if (store && !e.shiftKey && (e.key === 'Home' || e.key === 'PageUp' || e.key === 'PageDown')) {
+          const d = store.current(), scene = store.pos?.scene ?? 0;
+          if (e.key === 'PageDown') { if (store.can('scene', 'next')) store.move('scene', 'next'); else wrongSound(); }
+          else if (e.key === 'PageUp' && d && scene > 0) store.seek({ segmentId: d.id, scene: scene - 1, ms: 0 });
+          else if (!toHeader(view())) wrongSound();
+          took = true;
+        }
       }
       if (took) { current = s; mark(s); take(e); }
     };
@@ -386,6 +416,7 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
       nextView(e); take(e);
     };
     const onPointer = (e: PointerEvent) => {
+      if (e.target instanceof HTMLInputElement) delete e.target.dataset.rest;
       const s = sectionOf(e.target as Element);
       waiting++;
       mark(null);
@@ -398,9 +429,11 @@ export function useKeyboard(page: KeyboardPage): (s: Section, assetId?: string) 
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keydown', onTab);
     window.addEventListener('pointerdown', onPointer, true);
+    const onBlur = (e: FocusEvent) => { if (e.target instanceof HTMLInputElement) delete e.target.dataset.rest; };
     window.addEventListener('focusin', onFocus);
+    window.addEventListener('focusout', onBlur);
     return () => {
-      window.removeEventListener('keydown', onKey, true); window.removeEventListener('keydown', onTab); window.removeEventListener('pointerdown', onPointer, true); window.removeEventListener('focusin', onFocus);
+      window.removeEventListener('keydown', onKey, true); window.removeEventListener('keydown', onTab); window.removeEventListener('pointerdown', onPointer, true); window.removeEventListener('focusin', onFocus); window.removeEventListener('focusout', onBlur);
       for (const x of timers) clearTimeout(x);
       mark(null);
     };

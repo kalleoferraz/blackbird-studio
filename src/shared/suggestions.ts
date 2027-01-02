@@ -37,6 +37,8 @@ export interface Suggestion {
   rejection?: string;
   /** What accepting it added. */
   created?: PartLink | null;
+  /** The steps of undo that accepting it made, to take it back by. */
+  steps?: string[];
 }
 const CODED = '[0-9A-HJKMNP-TV-Z]{6,26}';
 /** A reason without the code of the part it is about, which stands above it as a link. Codes of other parts stay. */

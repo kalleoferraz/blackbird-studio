@@ -12,6 +12,7 @@ import { OfflinePanel } from './offline/OfflineUi.tsx';
 import { Login, ForcedPassword } from './Login.tsx';
 import { AccountSettings } from './AccountSettings.tsx';
 import { Spinner } from './Spinner.tsx';
+import { ShortcutSheet } from './ShortcutSheet.tsx';
 import { UpdateWatch } from './UpdateWatch.tsx';
 import { Admin } from './Admin.tsx';
 import { Projects } from './Projects.tsx';
@@ -40,7 +41,7 @@ export const mayLeave = () => !unsaved.docs.size || window.confirm(unsaved.docs.
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  return <><Pages me={me} setMe={setMe} /><UpdateWatch who={me?.user.id} busy={() => unsaved.docs.size > 0} /></>;
+  return <><Pages me={me} setMe={setMe} /><UpdateWatch who={me?.user.id} busy={() => unsaved.docs.size > 0} />{me && <ShortcutSheet />}</>;
 }
 
 function Pages({ me, setMe }: { me: Me | null | undefined; setMe: (me: Me | null) => void }) {
